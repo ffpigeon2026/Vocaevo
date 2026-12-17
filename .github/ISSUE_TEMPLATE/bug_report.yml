@@ -1,0 +1,53 @@
+name: Bug 报告
+description: 报告文档、模板或（M1 起）应用中的缺陷
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先搜索现有 Issue。
+        **安全漏洞请勿在此公开**：请按 SECURITY.md 私下报告。
+        当前项目处于设计阶段（尚无应用代码）；如果问题涉及未来功能，请说明是“方案/文档问题”还是“已存在的代码问题”。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及领域
+      options:
+        - 文档 / 项目方案
+        - 应用代码（M1+）
+        - 数据库 / RLS / 多用户隔离
+        - AI / LLM / 语音
+        - 部署 / 工具 / 其他
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么，以及涉及的文件、页面或接口。
+      placeholder: 例如：docs/PROJECT_PLAN.md 某节与另一节存在矛盾；或阅读器在某某操作后报错。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+      placeholder: 你期望看到什么结果？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / 示例
+      description: 如适用，附上命令、浏览器版本、文件行号、截图或最小示例。**不要包含密钥、他人隐私数据或真实录音。**
+      placeholder: "1. 打开 ...\n2. 点击 ...\n3. 看到 ..."
+  - type: input
+    id: environment
+    attributes:
+      label: 环境（如适用）
+      placeholder: 例如：Windows 11 / Chrome 131 / Node 24 / 本地或部署环境
+  - type: textarea
+    id: additional
+    attributes:
+      label: 其他信息
+      description: 日志片段、相关 Issue、可能的原因或修复建议（请先脱敏）。
