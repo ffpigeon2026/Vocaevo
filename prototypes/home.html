@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>今日 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="home" data-title="今日" data-crumb="2026年12月17日 周四 · Asia/Shanghai">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <section class="hello-card">
+        <div>
+          <div class="eyebrow">周四 · 2026年12月17日 · Asia/Shanghai</div>
+          <h1>下午好，知夏。</h1>
+          <p class="sub">先清掉今天到期的 23 张卡片，再读一篇新闻。新词会自动进入你的时间线。</p>
+          <div class="actions">
+            <a class="btn btn-white btn-lg" href="review.html">开始复习 <span class="badge badge-green" style="margin-left:2px">23</span></a>
+            <a class="btn btn-glass btn-lg" href="library.html">导入文章</a>
+            <a class="btn btn-glass btn-lg" href="timeline.html">看时间线</a>
+          </div>
+        </div>
+        <div class="hello-side">
+          <div class="ring" style="--p:18"><span>18%</span></div>
+          <div>
+            <div class="due-num">23</div>
+            <div class="due-label">今日待复习 · 已完成 5 / 28</div>
+            <div class="due-label" style="margin-top:5px;color:#f0c067">继续保持，今天还剩 23 张</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="stat-row mt-16">
+        <div class="stat">
+          <div class="label">今日到期</div>
+          <div class="value">23 <small>张</small></div>
+          <div class="delta">复习 15 · 新卡 8</div>
+        </div>
+        <div class="stat">
+          <div class="label">今日已完成</div>
+          <div class="value">5 <small>张</small></div>
+          <div class="delta up">正确率 80% · 再接再厉</div>
+        </div>
+        <div class="stat">
+          <div class="label">连续学习</div>
+          <div class="value">12 <small>天</small></div>
+          <div class="delta">本周已学习 4 天 / 目标 5 天</div>
+        </div>
+        <div class="stat">
+          <div class="label">本周阅读</div>
+          <div class="value">3 <small>/ 5 篇</small></div>
+          <div class="delta">累计 87 篇 · 生词 412 条</div>
+        </div>
+      </div>
+
+      <div class="grid grid-2-1 mt-24">
+        <div class="stack">
+
+          <section>
+            <div class="section-head">
+              <h2>阅读工作台</h2>
+              <span class="small muted">导入 → 精读查词 → 笔记本 → FSRS 复习</span>
+            </div>
+            <div class="quick-grid">
+              <a class="quick-card" href="reader.html">
+                <div class="q-ico">读</div>
+                <div class="q-t">继续阅读</div>
+                <div class="q-d">Why adults can still become fluent…<br>题材：<span id="home-quick-topic">教育/语言</span> · 进度 62%</div>
+                <div class="q-go">打开阅读器 →</div>
+              </a>
+              <a class="quick-card" href="library.html">
+                <div class="q-ico">＋</div>
+                <div class="q-t">导入新文章</div>
+                <div class="q-d">粘贴 URL 抓取，或手动粘贴正文；AI 自动推荐题材分类。</div>
+                <div class="q-go">去内容库 →</div>
+              </a>
+              <a class="quick-card" href="notebook.html">
+                <div class="q-ico">记</div>
+                <div class="q-t">笔记本</div>
+                <div class="q-d">词条 412 条（已掌握 168）· 句子 24 句，都在一个本子里。</div>
+                <div class="q-go">打开笔记本 →</div>
+              </a>
+            </div>
+          </section>
+
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:6px">
+              <h2>最近内容</h2>
+              <a class="more" href="library.html">查看全部内容 →</a>
+            </div>
+            <div class="content-row">
+              <div class="thumb g1">W</div>
+              <div class="grow">
+                <div class="t"><a href="reader.html">Why adults can still become fluent in a new language</a></div>
+                <div class="m"><span>The Daily Lens</span><span>12月16日</span><span>642 词</span><span class="badge badge-green" id="home-topic-badge">题材 · 教育/语言</span><span class="badge badge-ai">AI 难度 B2</span></div>
+              </div>
+              <div class="right"><div class="small muted">阅读 62%</div><div class="progress thin" style="width:80px;margin-top:5px"><span style="width:62%"></span></div></div>
+            </div>
+            <div class="content-row">
+              <div class="thumb g2">I</div>
+              <div class="grow">
+                <div class="t"><a href="reader.html">Inside the race to build quieter cities</a></div>
+                <div class="m"><span>Northern Review</span><span>12月15日</span><span>1,104 词</span><span class="badge">阅读 100%</span></div>
+              </div>
+              <div class="right"><div class="small muted">生词 7 条</div><div class="small muted">已读完</div></div>
+            </div>
+            <div class="content-row">
+              <div class="thumb g3">M</div>
+              <div class="grow">
+                <div class="t"><a href="reader.html">The museum that lets you touch everything</a></div>
+                <div class="m"><span>Public Domain Weekly</span><span>12月14日</span><span>836 词</span><span class="badge">阅读 20%</span></div>
+              </div>
+              <div class="right"><div class="small muted">生词 2 条</div><div class="small muted">继续阅读 →</div></div>
+            </div>
+            <div class="content-row">
+              <div class="thumb g4">T</div>
+              <div class="grow">
+                <div class="t"><a href="reader.html">A short history of the humble paper cup</a></div>
+                <div class="m"><span>读本 · 手动粘贴</span><span>12月12日</span><span>518 词</span><span class="badge badge-outline">用户私有</span></div>
+              </div>
+              <div class="right"><div class="small muted">生词 4 条</div><div class="small muted">阅读 35%</div></div>
+            </div>
+          </section>
+
+        </div>
+
+        <div class="stack">
+
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:10px">
+              <h2>今日待复习</h2>
+              <a class="more" href="review.html">进入复习 →</a>
+            </div>
+            <div class="row gap-16">
+              <div class="ring" style="--p:18;--size:54px;background:conic-gradient(#1f6f54 calc(18 * 1%), #eeece4 0)"><span>5/28</span></div>
+              <div>
+                <div style="font-size:22px;font-weight:700">23 <span class="small muted" style="font-weight:500">张待完成</span></div>
+                <div class="small muted">到期复习 15 · 新卡 8</div>
+              </div>
+            </div>
+            <div class="divider"></div>
+            <div class="queue-box">
+              <div class="q-item"><span>认词卡 · 到期</span><b>15</b></div>
+              <div class="q-item"><span>认词卡 · 新卡</span><b>8</b></div>
+              <div class="q-item"><span>预计用时</span><b>约 6 分钟</b></div>
+            </div>
+            <a class="btn btn-primary mt-12" style="width:100%" href="review.html">开始复习 23 张</a>
+          </section>
+
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:4px">
+              <h2>本月 · 2026年12月</h2>
+              <a class="more" href="timeline.html">时间线 →</a>
+            </div>
+            <div class="row wrap gap-4 mb-8">
+              <span class="phase-chip" style="background:#e9f3ee;color:#1f6f54"><span class="swatch" style="background:#1f6f54"></span>赴爱尔兰准备<span class="range">2026.11–至今</span></span>
+              <span class="phase-chip" style="background:#fbf1e2;color:#b96d15"><span class="swatch" style="background:#b96d15"></span>毕业设计</span>
+            </div>
+            <div class="row gap-16">
+              <div><div style="font-size:18px;font-weight:700">9</div><div class="xsmall muted">阅读篇数</div></div>
+              <div><div style="font-size:18px;font-weight:700">38</div><div class="xsmall muted">新增词条</div></div>
+              <div><div style="font-size:18px;font-weight:700">214</div><div class="xsmall muted">复习完成</div></div>
+              <div><div style="font-size:18px;font-weight:700">13</div><div class="xsmall muted">活跃天数</div></div>
+            </div>
+            <div class="divider"></div>
+            <div class="mini-months" aria-hidden="true">
+              <div class="mini-month"><div class="bar" style="height:34px"></div>7月</div>
+              <div class="mini-month"><div class="bar" style="height:52px"></div>8月</div>
+              <div class="mini-month"><div class="bar" style="height:44px"></div>9月</div>
+              <div class="mini-month"><div class="bar" style="height:64px"></div>10月</div>
+              <div class="mini-month"><div class="bar" style="height:48px"></div>11月</div>
+              <div class="mini-month now"><div class="bar" style="height:46px"></div>12月</div>
+            </div>
+            <div class="xsmall muted mt-8">近 6 个月阅读篇数（自动汇总）· 阶段标签由你自由维护</div>
+          </section>
+
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:10px">
+              <h2>AI 用量</h2>
+              <a class="more" href="settings.html">设置 →</a>
+            </div>
+            <div class="quota">
+              <div class="q-row"><span>本月已用 / 预算</span><span><b>¥3.24</b> / ¥20.00</span></div>
+              <div class="progress"><span style="width:16%"></span></div>
+              <div class="q-row small muted"><span>查词 87 次 · 缓存命中 64 次</span><span>剩余 ¥16.76</span></div>
+            </div>
+            <div class="preview-banner mt-12" style="margin-bottom:0">
+              <span class="banner-ico">i</span>
+              <span>预算用尽后不会自动切换收费模型；阅读、笔记本与复习照常可用。</span>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var nodes = V.loadTagNodes();
+  var ids = V.getAssignedTagIds('article', 'c1');
+  var topic = null;
+  for (var i = 0; i < ids.length; i++) {
+    var n = V.getTagNode(nodes, ids[i]);
+    if (n && n.parentId === 'ielts') { topic = n.name; break; }
+  }
+  if (!topic) {
+    var def = V.getTagNode(nodes, 'topic_edu_lang') || V.tagChildren(nodes, 'ielts')[0] || null;
+    if (def) topic = def.name;
+  }
+  if (topic) {
+    var q = document.getElementById('home-quick-topic');
+    var b = document.getElementById('home-topic-badge');
+    if (q) q.textContent = topic;
+    if (b) b.textContent = '题材 · ' + topic;
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login">
+<div class="auth-page">
+  <aside class="auth-aside">
+    <div>
+      <div class="brand" style="padding:0">
+        <svg class="brand-mark" viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <circle cx="13.5" cy="13.5" r="9" fill="#7cc7a4" opacity="0.92"/>
+          <circle cx="26.5" cy="13.5" r="9" fill="#f0c067" opacity="0.95"/>
+          <circle cx="13.5" cy="26.5" r="9" fill="#5da5d8" opacity="0.9"/>
+          <circle cx="26.5" cy="26.5" r="9" fill="#dd8aa0" opacity="0.92"/>
+          <circle cx="20" cy="20" r="4.2" fill="#0f3328"/>
+          <circle cx="20" cy="20" r="1.7" fill="#fff"/>
+        </svg>
+        <div>
+          <div class="brand-name">Vocaevo</div>
+          <div class="brand-sub">Lifelong English · 原型</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <h1>每个月的积累，<br>都在同一条时间线上。</h1>
+      <p>读新闻、查词、加词、复习：把每一次遇见留在同一条时间线上，以时间为轴回看自己的成长。</p>
+      <div class="feature-list">
+        <div class="auth-feature"><div class="ico">读</div><div><div class="t">阅读闭环 · 第一个可用纵向</div><div class="d">导入文章 → 查词 → 加入笔记本 → FSRS 复习</div></div></div>
+        <div class="auth-feature"><div class="ico">时</div><div><div class="t">时间线为主轴</div><div class="d">按月自动汇总；阶段标签由你自由标注</div></div></div>
+        <div class="auth-feature"><div class="ico">隔</div><div><div class="t">多用户强隔离</div><div class="d">你的内容、生词、句子与复习记录只有你能看到</div></div></div>
+      </div>
+    </div>
+
+    <div class="xsmall" style="color:rgba(233,243,238,.45)">邀请制成人内测 · 阶段一仅桌面 Web · 所有数据为演示数据</div>
+  </aside>
+
+  <main class="auth-main">
+    <div class="auth-card">
+      <h2>欢迎回来</h2>
+      <p class="sub">使用邮箱登录你的 Vocaevo 学习空间。</p>
+
+      <div class="auth-tabs">
+        <button class="active" data-tab="password">密码登录</button>
+        <button data-tab="magic">魔法链接</button>
+      </div>
+
+      <form id="login-form" class="col gap-12" autocomplete="off">
+        <div class="field">
+          <label for="login-email">邮箱</label>
+          <input class="input" id="login-email" type="email" value="zhixia.lin@example.com" placeholder="you@example.com">
+        </div>
+
+        <div class="field" id="password-field">
+          <label for="login-password">密码</label>
+          <input class="input" id="login-password" type="password" value="vocaevo-demo" placeholder="输入密码">
+        </div>
+
+        <div class="field">
+          <label for="login-invite">邀请码 <span class="muted" style="font-weight:400">（可选）</span></label>
+          <input class="input" id="login-invite" type="text" value="EVO-2027-LINX" placeholder="首次加入需要有效邀请">
+          <div class="hint">内测期间仅有效邀请或邮箱白名单可注册；公开注册将在后续阶段开放。</div>
+        </div>
+
+        <div id="magic-note" class="import-status hidden">
+          <span>魔法链接已发送到演示邮箱，点击即可登录（原型演示直接跳转）。</span>
+        </div>
+
+        <button class="btn btn-primary btn-lg" type="submit" id="login-btn">登录并进入今日</button>
+      </form>
+
+      <div class="demo-note">
+        <b>原型提示：</b>点击「登录并进入今日」会以演示用户「林知夏」进入应用。也可以
+        <a class="link" href="onboarding.html">走一遍建档引导</a> 或
+        <a class="link" href="index.html">查看原型地图</a>。
+      </div>
+
+      <div class="auth-alt">没有账号？邀请制内测 · <a class="link link-underline" href="index.html">了解如何获得邀请</a></div>
+      <div class="auth-alt xsmall" style="margin-top:8px">未成年人注册需监护人同意流程，当前阶段暂不开放。</div>
+    </div>
+  </main>
+</div>
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var tabs = V.qsa('.auth-tabs button');
+  var passwordField = document.getElementById('password-field');
+  var magicNote = document.getElementById('magic-note');
+  var current = 'password';
+  tabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      tabs.forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      current = btn.getAttribute('data-tab');
+      if (current === 'magic') {
+        passwordField.classList.add('hidden');
+        magicNote.classList.remove('hidden');
+        document.getElementById('login-btn').textContent = '发送魔法链接';
+      } else {
+        passwordField.classList.remove('hidden');
+        magicNote.classList.add('hidden');
+        document.getElementById('login-btn').textContent = '登录并进入今日';
+      }
+    });
+  });
+  document.getElementById('login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = document.getElementById('login-email').value.trim();
+    if (!email) { V.toast('请先填写邮箱', 'warn'); return; }
+    if (current === 'magic') {
+      magicNote.classList.remove('hidden');
+      V.toast('魔法链接已发送到 ' + email);
+      return;
+    }
+    V.toast('登录成功，正在进入学习空间…');
+    setTimeout(function () { location.href = 'home.html'; }, 450);
+  });
+})();
+</script>
+</body>
+</html>

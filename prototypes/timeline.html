@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>时间线 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="timeline" data-title="时间线" data-crumb="按时间维度 / 按标签维度 · 阶段标签自主维护">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">时间线 · Timeline</div>
+          <h1>你的学习，按月连续回看。</h1>
+          <p class="lede">时间为主轴：月份按你的时区（Asia/Shanghai）自动生成，不需要先建阶段。阶段标签只是你写给某段时间的备注，可重叠、可留空、可改名、可删除，不影响任何学习数据。可以在<strong>按时间维度</strong>与<strong>按标签维度</strong>之间切换查看。</p>
+        </div>
+      </div>
+
+      <div class="tl-year-strip" id="year-strip"></div>
+
+      <div class="card card-pad mb-16">
+        <div class="section-head" style="margin-bottom:10px; align-items:flex-start; flex-wrap:wrap">
+          <div>
+            <h2>阶段标签覆盖</h2>
+            <div class="small muted" style="margin-top:3px">点击标签高亮它的覆盖区间；改名、改起止月份请用标签右侧单独的「编辑」按钮</div>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-add-phase">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            新增阶段标签
+          </button>
+        </div>
+        <div class="tl-phases-bar" id="phases-bar"></div>
+        <div class="row wrap gap-8 mt-12" id="phase-legend"></div>
+        <div class="row wrap gap-8 mt-12" id="phase-selection-bar" style="display:none"></div>
+      </div>
+
+      <div class="tl-toolbar">
+        <div class="seg" id="dimension-seg">
+          <button class="active" data-dim="time">按时间维度</button>
+          <button data-dim="tag">按标签维度</button>
+        </div>
+        <span class="small muted" id="dimension-note"></span>
+        <span class="spacer"></span>
+        <span class="small muted" id="tl-count"></span>
+      </div>
+
+      <div class="tl-list" id="tl-list"></div>
+      <div class="tl-tag-view hidden" id="tl-tag-view"></div>
+
+      <div class="preview-banner mt-24" style="margin-bottom:0">
+        <span class="banner-ico">i</span>
+        <span>时间线展示：阅读篇数、新增词条、复习完成、活跃天数（按用户时区、自然月实时聚合，不建 <span class="mono">daily_stats</span> 表）。按标签维度查看时，各标签独立汇总其覆盖月份；标签可以重叠，因此同一月份的学习数据可能同时出现在多个标签下。阶段标签不改变任何数据的归属。</span>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- 阶段标签管理弹窗 -->
+<div class="modal-backdrop hidden" id="phase-modal">
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="phase-modal-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="phase-modal-title">阶段标签</h3>
+        <p>自由文本 + 起止月份的个人备注；不是系统枚举，也不控制权限、内容或推荐。</p>
+      </div>
+      <button class="icon-btn" data-close="phase-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field-label mb-8">已维护的阶段标签</div>
+      <div id="phase-list"></div>
+      <div class="divider"></div>
+      <div class="card-title" id="phase-form-title">新增阶段标签</div>
+      <div class="form-grid mt-12">
+        <div class="field">
+          <label for="ph-name">名称</label>
+          <input class="input" id="ph-name" type="text" placeholder="例如：赴爱尔兰准备、大学四年级、Gap year" maxlength="20">
+        </div>
+        <div class="field">
+          <label for="ph-note">备注（可选）</label>
+          <input class="input" id="ph-note" type="text" placeholder="只给你自己看" maxlength="40">
+        </div>
+        <div class="field">
+          <label for="ph-start">开始月份</label>
+          <input class="input" id="ph-start" type="month" value="2026-12">
+        </div>
+        <div class="field">
+          <label for="ph-end">结束月份 <span class="muted" style="font-weight:400">（留空 = 至今 / 未结束）</span></label>
+          <input class="input" id="ph-end" type="month">
+        </div>
+      </div>
+      <div class="field mt-12">
+        <label>颜色</label>
+        <div class="swatches" id="ph-swatches"></div>
+      </div>
+      <div class="row wrap mt-16">
+        <button class="btn btn-soft" id="ph-save">添加标签</button>
+        <button class="btn btn-ghost hidden" id="ph-cancel">取消编辑</button>
+        <span class="small muted">月份会自动出现在时间线上；不需要为了使用产品先填写阶段。</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 月份详情抽屉 -->
+<div class="drawer-backdrop hidden" id="month-drawer" style="display:none">
+  <aside class="drawer" id="month-drawer-panel" role="dialog" aria-modal="true"></aside>
+</div>
+
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  /* ---------- 演示数据 ---------- */
+  var MONTHS = [
+    { m: '2025-09', read: 4, words: 13, reviews: 80, active: 8 },
+    { m: '2025-10', read: 5, words: 15, reviews: 100, active: 10 },
+    { m: '2025-11', read: 5, words: 17, reviews: 110, active: 11 },
+    { m: '2025-12', read: 4, words: 12, reviews: 90, active: 9 },
+    { m: '2026-01', read: 8, words: 36, reviews: 160, active: 18 },
+    { m: '2026-02', read: 0, words: 0, reviews: 0, active: 0 },
+    { m: '2026-03', read: 8, words: 26, reviews: 130, active: 15 },
+    { m: '2026-04', read: 6, words: 40, reviews: 180, active: 16 },
+    { m: '2026-05', read: 5, words: 24, reviews: 120, active: 12 },
+    { m: '2026-06', read: 5, words: 30, reviews: 150, active: 15 },
+    { m: '2026-07', read: 10, words: 46, reviews: 200, active: 18 },
+    { m: '2026-08', read: 5, words: 24, reviews: 120, active: 12 },
+    { m: '2026-09', read: 5, words: 26, reviews: 130, active: 12 },
+    { m: '2026-10', read: 7, words: 36, reviews: 170, active: 16 },
+    { m: '2026-11', read: 6, words: 32, reviews: 150, active: 14 },
+    { m: '2026-12', read: 4, words: 35, reviews: 160, active: 9 }
+  ];
+  var CURRENT = '2026-12';
+  var COLORS = ['#1f6f54', '#2c67a8', '#b96d15', '#b23c58', '#7a5ea8', '#4a7a3a', '#8a5a2b', '#4d648d'];
+  var DEFAULT_PHASES = [
+    { id: 'p1', name: '大三', start: '2025-09', end: '2026-06', color: '#2c67a8', note: '专业课与六级' },
+    { id: 'p2', name: '雅思备考', start: '2026-07', end: '2026-08', color: '#b96d15', note: '暑假冲刺 7.5' },
+    { id: 'p3', name: '大学四年级', start: '2026-09', end: '2027-06', color: '#b23c58', note: '在读' },
+    { id: 'p4', name: '毕业设计', start: '2026-09', end: '2027-05', color: '#7a5ea8', note: '与「大四」重叠' },
+    { id: 'p5', name: '赴爱尔兰准备', start: '2026-11', end: '', color: '#1f6f54', note: '申请、签证与行前准备' },
+    { id: 'p6', name: '春节假期', start: '2026-02', end: '2026-02', color: '#8a5a2b', note: '空白月也可以有标签' }
+  ];
+  /* 建档引导根据出生年月生成的阶段标签保存在 localStorage，这里优先读取 */
+  var storedPhases = V.store.get('vocaevo_life_phases_v1', null);
+  var phases = Array.isArray(storedPhases)
+    ? storedPhases.map(function (p) {
+        return {
+          id: p.id || ('p' + Math.random().toString(36).slice(2)),
+          name: p.name || '',
+          start: p.start || CURRENT,
+          end: p.end || '',
+          color: p.color || COLORS[0],
+          note: p.note || ''
+        };
+      }).filter(function (p) { return p.name && p.start; })
+    : DEFAULT_PHASES.map(function (p) { return Object.assign({}, p); });
+  function persistPhases() {
+    V.store.set('vocaevo_life_phases_v1', phases);
+  }
+  var editingId = null;
+  var editColor = COLORS[0];
+  var selectedPhaseId = null;
+  var dimension = 'time'; // time | tag
+
+  function monthLabel(m) {
+    var y = Number(m.slice(0, 4));
+    var mo = Number(m.slice(5, 7));
+    return { y: y, mo: mo, cn: y + '年' + mo + '月', short: mo + '月' };
+  }
+  /* 标签覆盖某个月：结束月份为空时只覆盖到当前月份（“至今”） */
+  function covers(phase, m) {
+    if (!phase || m < phase.start) return false;
+    if (phase.end) return m <= phase.end;
+    return m <= CURRENT;
+  }
+  function phasesOfMonth(m) {
+    return phases.filter(function (p) { return covers(p, m); });
+  }
+  function selectedPhase() {
+    return phases.filter(function (p) { return p.id === selectedPhaseId; })[0] || null;
+  }
+  function hexA(hex, alpha) {
+    var n = parseInt(hex.slice(1), 16);
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')';
+  }
+  function phaseChip(p, withRange) {
+    return '<span class="phase-chip" data-phase-id="' + p.id + '" style="background:' + hexA(p.color, 0.12) + ';color:' + p.color + '">' +
+      '<span class="swatch" style="background:' + p.color + '"></span>' + V.esc(p.name) +
+      (withRange ? '<span class="range">' + p.start + (p.end ? '–' + p.end : '–至今') + '</span>' : '') +
+      '</span>';
+  }
+  function rangeText(p) {
+    return p.start + ' 至 ' + (p.end || '至今');
+  }
+  function monthSequence(from, to) {
+    var out = [];
+    var y = Number(from.slice(0, 4)), mo = Number(from.slice(5, 7));
+    var ey = Number(to.slice(0, 4)), emo = Number(to.slice(5, 7));
+    while (y < ey || (y === ey && mo <= emo)) {
+      out.push(y + '-' + String(mo).padStart(2, '0'));
+      mo++;
+      if (mo > 12) { mo = 1; y++; }
+    }
+    return out;
+  }
+  function selectPhase(id) {
+    selectedPhaseId = selectedPhaseId === id ? null : id;
+    renderAll();
+  }
+
+  /* ---------- 年度汇总 ---------- */
+  function renderYearStrip() {
+    var year = 2026;
+    var ms = MONTHS.filter(function (x) { return x.m.slice(0, 4) === String(year); });
+    var sum = ms.reduce(function (a, x) {
+      a.read += x.read; a.words += x.words; a.reviews += x.reviews; a.active += x.active;
+      return a;
+    }, { read: 0, words: 0, reviews: 0, active: 0 });
+    document.getElementById('year-strip').innerHTML =
+      '<div class="tl-year-stat"><div class="v">' + year + ' 年（至今）</div><div class="l">12 个自然月 · 按 Asia/Shanghai 汇总</div></div>' +
+      '<div class="tl-year-stat"><div class="v">' + sum.read + ' 篇</div><div class="l">阅读内容</div></div>' +
+      '<div class="tl-year-stat"><div class="v">' + sum.words + ' 条</div><div class="l">新增词条</div></div>' +
+      '<div class="tl-year-stat"><div class="v">' + sum.reviews + ' 次</div><div class="l">复习完成 · 活跃 ' + sum.active + ' 天</div></div>';
+  }
+
+  /* ---------- 阶段覆盖条 ---------- */
+  function renderPhasesBar() {
+    var barStart = MONTHS[0].m;
+    var barEnd = CURRENT;
+    phases.forEach(function (p) {
+      var e = p.end || CURRENT;
+      if (e > barEnd) barEnd = e;
+    });
+    var sel = selectedPhase();
+    var seq = monthSequence(barStart, barEnd);
+    var html = seq.map(function (m) {
+      var ps = phasesOfMonth(m);
+      var segs = ps.length ? ps.map(function (p) {
+        return '<span class="seg' + (sel && p.id === sel.id ? ' selected' : '') + '" style="background:' + p.color + '" title="' + V.esc(p.name) + '"></span>';
+      }).join('') : '<span class="seg"></span>';
+      var lbl = m.slice(2, 4) + '.' + m.slice(5, 7);
+      var covered = sel && covers(sel, m);
+      var cls = 'tl-phase-cell' + (m === CURRENT ? ' now' : '') + (m > CURRENT ? ' future' : '') +
+        (sel ? (covered ? ' covered' : ' dimmed') : '');
+      var cellStyle = covered
+        ? 'background:' + hexA(sel.color, 0.10) + ';box-shadow:inset 0 0 0 1px ' + hexA(sel.color, 0.35) + ';'
+        : '';
+      return '<div class="' + cls + '" style="' + cellStyle + '" data-m="' + m + '" title="' + m + '"><div class="m">' + lbl + '</div><div class="track">' + segs + '</div></div>';
+    }).join('');
+    document.getElementById('phases-bar').innerHTML = html;
+  }
+
+  /* ---------- 标签图例：点击高亮，编辑用单独按钮 ---------- */
+  function renderLegend() {
+    var el = document.getElementById('phase-legend');
+    if (!phases.length) {
+      el.innerHTML = '<span class="small muted">还没有阶段标签。点击右上角「新增阶段标签」添加；不添加也能正常使用时间线。</span>';
+      return;
+    }
+    el.innerHTML = phases.map(function (p) {
+      var selected = p.id === selectedPhaseId;
+      return '<div class="phase-legend-item' + (selected ? ' selected' : '') + '"' +
+        (selected ? ' style="border-color:' + p.color + ';background:' + hexA(p.color, 0.08) + '"' : '') + '>' +
+        '<button type="button" class="phase-select" data-select-phase="' + p.id + '" aria-pressed="' + (selected ? 'true' : 'false') + '" title="点击高亮「' + V.esc(p.name) + '」覆盖的月份">' +
+          '<span class="swatch" style="width:8px;height:8px;border-radius:2px;background:' + p.color + '"></span>' +
+          V.esc(p.name) + ' · ' + p.start + (p.end ? '–' + p.end : '–至今') +
+        '</button>' +
+        '<button type="button" class="phase-edit-btn" data-edit-tag="' + p.id + '" title="编辑「' + V.esc(p.name) + '」的名称、起止月份、颜色或备注">✎ 编辑</button>' +
+      '</div>';
+    }).join('');
+    V.qsa('#phase-legend [data-select-phase]').forEach(function (b) {
+      b.addEventListener('click', function () { selectPhase(b.getAttribute('data-select-phase')); });
+    });
+    V.qsa('#phase-legend [data-edit-tag]').forEach(function (b) {
+      b.addEventListener('click', function () { openPhaseModal(b.getAttribute('data-edit-tag')); });
+    });
+  }
+  function renderSelectionBar() {
+    var bar = document.getElementById('phase-selection-bar');
+    var sel = selectedPhase();
+    if (!sel) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
+    bar.style.display = 'flex';
+    bar.innerHTML = '' +
+      '<span class="small"><b>当前高亮：</b><span style="color:' + sel.color + ';font-weight:650">' + V.esc(sel.name) + '</span> <span class="muted">' + sel.start + (sel.end ? '–' + sel.end : '–至今') + '</span></span>' +
+      '<span class="small muted">覆盖的月份已在上方覆盖条与下方' + (dimension === 'time' ? '月份列表' : '标签卡片') + '中强调显示</span>' +
+      '<button type="button" class="btn btn-ghost btn-sm" id="btn-clear-highlight">清除高亮</button>';
+    document.getElementById('btn-clear-highlight').addEventListener('click', function () {
+      selectedPhaseId = null;
+      renderAll();
+    });
+  }
+
+  /* ---------- 时间维度：月份列表 ---------- */
+  function renderList() {
+    var maxRead = Math.max.apply(null, MONTHS.map(function (x) { return x.read; })) || 1;
+    var list = MONTHS.slice().reverse();
+    var sel = selectedPhase();
+    var el = document.getElementById('tl-list');
+    el.innerHTML = list.map(function (x) {
+      var lb = monthLabel(x.m);
+      var ps = phasesOfMonth(x.m);
+      var empty = x.active === 0 && x.read === 0 && x.reviews === 0;
+      var covered = sel && covers(sel, x.m);
+      var chipHtml = ps.length ? ps.map(function (p) { return phaseChip(p, false); }).join('') : '<span class="no-phase">未标注阶段（不影响使用）</span>';
+      var cls = 'tl-month' + (x.m === CURRENT ? ' current' : '') + (sel ? (covered ? ' covered' : ' muted-out') : '');
+      var style = covered ? 'border-color:' + sel.color + ';box-shadow:0 0 0 2px ' + hexA(sel.color, 0.16) + ';' : '';
+      return '<article class="' + cls + '" data-month="' + x.m + '" tabindex="0" role="button" aria-label="' + lb.cn + '详情"' + (style ? ' style="' + style + '"' : '') + '>' +
+        '<div><div class="m-label">' + lb.short + '</div><div class="m-sub">' + lb.y + ' · ' + (x.m === CURRENT ? '进行中' : (x.m > CURRENT ? '未来' : '已汇总')) + '</div></div>' +
+        '<div class="m-body">' +
+          '<div class="m-phases">' + chipHtml + '</div>' +
+          (empty
+            ? '<div class="m-empty">这个月没有学习记录 · 时间线依然保留，可随时补一段回顾</div>'
+            : '<div class="m-metrics">' +
+                '<span class="' + (x.read ? '' : 'dim') + '"><b>' + x.read + '</b>读</span>' +
+                '<span class="' + (x.words ? '' : 'dim') + '"><b>' + x.words + '</b>新增词</span>' +
+                '<span class="' + (x.reviews ? '' : 'dim') + '"><b>' + x.reviews + '</b>复习</span>' +
+                '<span class="' + (x.active ? '' : 'dim') + '"><b>' + x.active + '</b>活跃天</span>' +
+              '</div>' +
+              '<div class="m-bar"><span style="width:' + Math.round((x.read / maxRead) * 100) + '%"></span></div>') +
+        '</div>' +
+        '<div class="m-arrow">›</div>' +
+      '</article>';
+    }).join('');
+    document.getElementById('tl-count').textContent = '共 ' + list.length + ' 个月';
+    document.getElementById('dimension-note').textContent = sel ? '高亮中：' + sel.name + '（' + rangeText(sel) + '）' : '按月自动聚合 · 点击上方标签可高亮覆盖区间';
+    V.qsa('#tl-list .tl-month').forEach(function (card) {
+      card.addEventListener('click', function () { openMonthDrawer(card.getAttribute('data-month')); });
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMonthDrawer(card.getAttribute('data-month')); }
+      });
+    });
+    V.qsa('#tl-list .phase-chip').forEach(function (chip) {
+      chip.addEventListener('click', function (e) {
+        e.stopPropagation();
+        selectPhase(chip.getAttribute('data-phase-id'));
+      });
+    });
+  }
+
+  /* ---------- 标签维度：按阶段标签汇总 ---------- */
+  function renderTagView() {
+    var el = document.getElementById('tl-tag-view');
+    var sel = selectedPhase();
+    var sorted = phases.slice().sort(function (a, b) {
+      return a.start.localeCompare(b.start) || a.name.localeCompare(b.name);
+    });
+    document.getElementById('tl-count').textContent = '共 ' + sorted.length + ' 个标签';
+    document.getElementById('dimension-note').textContent = sel ? '高亮中：' + sel.name + '（' + rangeText(sel) + '）' : '按标签查看 · 点击标签卡片可高亮其覆盖区间';
+    if (!sorted.length) {
+      el.innerHTML = '<div class="card card-pad"><div class="lib-empty">还没有阶段标签。<br>点击右上角「新增阶段标签」，给某段月份起个名字，然后回到这里按标签查看。</div></div>';
+      return;
+    }
+    var note = '<div class="preview-banner" style="margin-bottom:12px"><span class="banner-ico">i</span><span>按标签维度查看：每个标签独立汇总它覆盖的月份；标签可以重叠，所以同一月份的学习数据可能同时出现在多个标签下。点击卡片可高亮；编辑标签请用卡片上的「✎ 编辑标签」按钮。</span></div>';
+    el.innerHTML = note + sorted.map(function (p) {
+      var isSel = sel && sel.id === p.id;
+      var allMonths = monthSequence(p.start, p.end || CURRENT);
+      var dataMonths = MONTHS.filter(function (x) { return covers(p, x.m); });
+      var sum = dataMonths.reduce(function (a, x) {
+        a.read += x.read; a.words += x.words; a.reviews += x.reviews; a.active += x.active;
+        return a;
+      }, { read: 0, words: 0, reviews: 0, active: 0 });
+      function monthChip(m) {
+        var future = m > CURRENT;
+        return '<span class="tl-tag-month' + (future ? ' future' : '') + '">' + m.slice(2, 4) + '.' + m.slice(5, 7) + '</span>';
+      }
+      var chips = allMonths.length > 18
+        ? allMonths.slice(0, 6).map(monthChip).join('') +
+          '<span class="tl-tag-month future">…</span>' +
+          allMonths.slice(-6).map(monthChip).join('') +
+          '<span class="small muted">共 ' + allMonths.length + ' 个月</span>'
+        : allMonths.map(monthChip).join('');
+      var cardStyle = '--tag-color:' + p.color + ';' +
+        (isSel ? 'border-color:' + p.color + ';box-shadow:0 0 0 2px ' + hexA(p.color, 0.18) + ';background:' + hexA(p.color, 0.05) + ';' : '');
+      return '<article class="tl-tag-card' + (isSel ? ' selected' : '') + '" data-tag-id="' + p.id + '" tabindex="0" style="' + cardStyle + '">' +
+        '<div class="tl-tag-head">' +
+          '<span class="tl-tag-swatch" style="background:' + p.color + '"></span>' +
+          '<div class="grow"><h3>' + V.esc(p.name) + '</h3><div class="small muted">' + (p.note ? V.esc(p.note) : '无备注') + '</div></div>' +
+          '<span class="phase-range-badge" style="background:' + hexA(p.color, 0.12) + ';color:' + p.color + '">' + p.start + (p.end ? ' – ' + p.end : ' – 至今') + '</span>' +
+          '<button type="button" class="btn btn-ghost btn-sm" data-edit-tag="' + p.id + '">✎ 编辑标签</button>' +
+        '</div>' +
+        '<div class="tl-tag-months-row"><span class="small muted">覆盖月份（' + allMonths.length + '）</span><div class="tl-tag-months">' + chips + '</div></div>' +
+        (dataMonths.length
+          ? '<div class="tl-tag-metrics">' +
+              '<span><b>' + sum.read + '</b>读</span>' +
+              '<span><b>' + sum.words + '</b>新增词</span>' +
+              '<span><b>' + sum.reviews + '</b>复习</span>' +
+              '<span><b>' + sum.active + '</b>活跃天</span>' +
+              '<span class="muted">有记录 ' + dataMonths.length + ' 个月</span>' +
+            '</div>'
+          : '<div class="small muted mt-8">该标签覆盖的月份暂无学习记录。</div>') +
+        (isSel ? '<div class="tl-tag-selected-note" style="color:' + p.color + '">● 已高亮：' + V.esc(p.name) + ' 覆盖的区间</div>' : '') +
+      '</article>';
+    }).join('');
+    V.qsa('#tl-tag-view .tl-tag-card').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('[data-edit-tag]')) return;
+        selectPhase(card.getAttribute('data-tag-id'));
+      });
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectPhase(card.getAttribute('data-tag-id')); }
+      });
+    });
+    V.qsa('#tl-tag-view [data-edit-tag]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        openPhaseModal(b.getAttribute('data-edit-tag'));
+      });
+    });
+  }
+
+  /* ---------- 月份详情抽屉 ---------- */
+  function openMonthDrawer(m) {
+    var x = MONTHS.filter(function (d) { return d.m === m; })[0];
+    if (!x) return;
+    var lb = monthLabel(m);
+    var ps = phasesOfMonth(m);
+    var empty = x.active === 0 && x.read === 0 && x.reviews === 0;
+    var sampleByMonth = {
+      '2026-12': [
+        ['Why adults can still become fluent in a new language', 'The Daily Lens · 阅读 62% · 生词 5 条'],
+        ['Inside the race to build quieter cities', 'Northern Review · 已读完 · 生词 7 条']
+      ],
+      '2026-11': [
+        ['The museum that lets you touch everything', 'Public Domain Weekly · 已读完 · 生词 6 条']
+      ]
+    };
+    var samples = sampleByMonth[m] || (x.read > 0 ? [
+      [x.read + ' 篇内容（演示列表）', '该月阅读 ' + x.read + ' 篇 · 新增词条 ' + x.words + ' 条']
+    ] : []);
+    var html = '' +
+      '<div class="row" style="align-items:flex-start"><div><div class="eyebrow">月份详情</div><h2 style="font-size:24px;letter-spacing:-.02em;margin-top:4px">' + lb.cn + '</h2></div><span class="spacer"></span><button class="icon-btn" id="drawer-close" aria-label="关闭">×</button></div>' +
+      '<div class="row wrap gap-6 mt-12">' + (ps.length ? ps.map(function (p) { return phaseChip(p, true); }).join('') : '<span class="small muted">未标注阶段 · 可随时为这个月份添加标签</span>') + '</div>' +
+      '<div class="grid grid-2 mt-16" style="gap:10px">' +
+        '<div class="stat"><div class="label">阅读</div><div class="value">' + x.read + ' <small>篇</small></div></div>' +
+        '<div class="stat"><div class="label">新增词条</div><div class="value">' + x.words + ' <small>条</small></div></div>' +
+        '<div class="stat"><div class="label">复习完成</div><div class="value">' + x.reviews + ' <small>次</small></div></div>' +
+        '<div class="stat"><div class="label">活跃天数</div><div class="value">' + x.active + ' <small>天</small></div></div>' +
+      '</div>' +
+      '<div class="divider"></div>' +
+      '<div class="field-label mb-8">该月内容</div>' +
+      (empty
+        ? '<div class="card card-pad card-soft small muted" style="line-height:1.8">这个月没有学习活动。月份仍然自动出现在时间线上；你可以给它加一个阶段标签作为备注，或之后回来补记录。</div>'
+        : '<div class="list">' + samples.map(function (s) {
+            return '<div class="list-row"><div class="grow"><div class="list-title">' + V.esc(s[0]) + '</div><div class="list-sub">' + V.esc(s[1]) + '</div></div><a class="link small" href="reader.html">打开 →</a></div>';
+          }).join('') + '</div>') +
+      '<div class="divider"></div>' +
+      '<div class="row wrap gap-8">' +
+        '<button class="btn btn-soft btn-sm" data-drawer-add-phase="' + m + '">给这个月加阶段标签</button>' +
+        (ps.length ? '<button class="btn btn-ghost btn-sm" data-drawer-edit-phase="' + ps[0].id + '">管理阶段标签</button>' : '') +
+      '</div>' +
+      '<div class="preview-banner mt-16" style="margin-bottom:0"><span class="banner-ico">i</span><span>删除或修改阶段标签只会改变这里的备注展示，不会删除该月的阅读、词条或复习记录。</span></div>';
+
+    var backdrop = document.getElementById('month-drawer');
+    var panel = document.getElementById('month-drawer-panel');
+    panel.innerHTML = html;
+    backdrop.style.display = 'flex';
+    backdrop.classList.remove('hidden');
+    panel.querySelector('#drawer-close').addEventListener('click', closeDrawer);
+    panel.querySelectorAll('[data-drawer-add-phase]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        closeDrawer();
+        openPhaseModal(null, btn.getAttribute('data-drawer-add-phase'));
+      });
+    });
+    panel.querySelectorAll('[data-drawer-edit-phase]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        closeDrawer();
+        openPhaseModal(btn.getAttribute('data-drawer-edit-phase'));
+      });
+    });
+  }
+  function closeDrawer() {
+    var b = document.getElementById('month-drawer');
+    b.style.display = 'none';
+    b.classList.add('hidden');
+  }
+  document.getElementById('month-drawer').addEventListener('click', function (e) {
+    if (e.target.id === 'month-drawer') closeDrawer();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeDrawer();
+  });
+
+  /* ---------- 阶段标签弹窗 ---------- */
+  function renderSwatches() {
+    document.getElementById('ph-swatches').innerHTML = COLORS.map(function (c) {
+      return '<button type="button" class="swatch-btn' + (c === editColor ? ' selected' : '') + '" data-color="' + c + '" style="background:' + c + '" aria-label="颜色 ' + c + '"></button>';
+    }).join('');
+    V.qsa('#ph-swatches .swatch-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        editColor = b.getAttribute('data-color');
+        renderSwatches();
+      });
+    });
+  }
+  function renderPhaseList() {
+    var el = document.getElementById('phase-list');
+    if (!phases.length) {
+      el.innerHTML = '<div class="small muted" style="padding:6px 0">还没有阶段标签。可以不填，时间线照常使用。</div>';
+      return;
+    }
+    el.innerHTML = phases.map(function (p) {
+      return '<div class="phase-manage-row">' +
+        '<span class="swatch" style="background:' + p.color + '"></span>' +
+        '<div class="grow"><div class="nm">' + V.esc(p.name) + (p.note ? ' <span class="small muted" style="font-weight:400">· ' + V.esc(p.note) + '</span>' : '') + '</div><div class="rg">' + rangeText(p) + '</div></div>' +
+        '<button class="btn btn-ghost btn-sm" data-edit-phase="' + p.id + '">编辑</button>' +
+        '<button class="btn btn-danger btn-sm" data-del-phase="' + p.id + '">删除</button>' +
+      '</div>';
+    }).join('');
+    V.qsa('#phase-list [data-edit-phase]').forEach(function (b) {
+      b.addEventListener('click', function () { fillPhaseForm(b.getAttribute('data-edit-phase')); });
+    });
+    V.qsa('#phase-list [data-del-phase]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-del-phase');
+        var p = phases.filter(function (x) { return x.id === id; })[0];
+        phases = phases.filter(function (x) { return x.id !== id; });
+        persistPhases();
+        if (selectedPhaseId === id) selectedPhaseId = null;
+        if (editingId === id) resetPhaseForm();
+        V.toast('已删除阶段标签「' + (p ? p.name : '') + '」，学习记录不受影响');
+        renderAll();
+      });
+    });
+  }
+  function resetPhaseForm() {
+    editingId = null;
+    editColor = COLORS[0];
+    document.getElementById('ph-name').value = '';
+    document.getElementById('ph-note').value = '';
+    document.getElementById('ph-start').value = CURRENT;
+    document.getElementById('ph-end').value = '';
+    document.getElementById('phase-form-title').textContent = '新增阶段标签';
+    document.getElementById('ph-save').textContent = '添加标签';
+    document.getElementById('ph-cancel').classList.add('hidden');
+    renderSwatches();
+  }
+  function fillPhaseForm(id) {
+    var p = phases.filter(function (x) { return x.id === id; })[0];
+    if (!p) return;
+    editingId = id;
+    editColor = p.color;
+    document.getElementById('ph-name').value = p.name;
+    document.getElementById('ph-note').value = p.note || '';
+    document.getElementById('ph-start').value = p.start;
+    document.getElementById('ph-end').value = p.end || '';
+    document.getElementById('phase-form-title').textContent = '编辑阶段标签';
+    document.getElementById('ph-save').textContent = '保存修改';
+    document.getElementById('ph-cancel').classList.remove('hidden');
+    renderSwatches();
+    document.getElementById('phase-modal').querySelector('.modal').scrollTop = 420;
+  }
+  function openPhaseModal(editId, presetMonth) {
+    resetPhaseForm();
+    if (presetMonth) document.getElementById('ph-start').value = presetMonth;
+    if (editId) fillPhaseForm(editId);
+    V.openModal('phase-modal');
+  }
+  document.getElementById('ph-cancel').addEventListener('click', resetPhaseForm);
+  document.getElementById('ph-save').addEventListener('click', function () {
+    var name = document.getElementById('ph-name').value.trim();
+    var note = document.getElementById('ph-note').value.trim();
+    var start = document.getElementById('ph-start').value;
+    var end = document.getElementById('ph-end').value;
+    if (!name) { V.toast('请填写阶段名称', 'warn'); return; }
+    if (!start) { V.toast('请选择开始月份', 'warn'); return; }
+    if (end && end < start) { V.toast('结束月份不能早于开始月份', 'warn'); return; }
+    if (editingId) {
+      var p = phases.filter(function (x) { return x.id === editingId; })[0];
+      if (p) { p.name = name; p.note = note; p.start = start; p.end = end; p.color = editColor; }
+      V.toast('已保存阶段标签「' + name + '」');
+    } else {
+      phases.push({ id: 'p' + Date.now(), name: name, start: start, end: end, color: editColor, note: note });
+      V.toast('已添加阶段标签「' + name + '」；可重叠、可随时修改');
+    }
+    persistPhases();
+    resetPhaseForm();
+    renderAll();
+  });
+
+  /* ---------- 维度切换与交互绑定 ---------- */
+  document.getElementById('btn-add-phase').addEventListener('click', function () { openPhaseModal(null); });
+  V.qsa('#dimension-seg button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      dimension = b.getAttribute('data-dim');
+      V.qsa('#dimension-seg button').forEach(function (x) { x.classList.toggle('active', x === b); });
+      renderAll();
+    });
+  });
+
+  function renderAll() {
+    if (selectedPhaseId && !phases.some(function (p) { return p.id === selectedPhaseId; })) selectedPhaseId = null;
+    renderYearStrip();
+    renderPhasesBar();
+    renderLegend();
+    renderSelectionBar();
+    var showTime = dimension === 'time';
+    document.getElementById('tl-list').classList.toggle('hidden', !showTime);
+    document.getElementById('tl-tag-view').classList.toggle('hidden', showTime);
+    if (showTime) renderList(); else renderTagView();
+  }
+  renderAll();
+})();
+</script>
+</body>
+</html>

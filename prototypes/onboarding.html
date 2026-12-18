@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>建档引导 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="onboarding">
+<div style="background:var(--bg);min-height:100vh">
+  <header style="height:64px;display:flex;align-items:center;gap:14px;padding:0 38px;border-bottom:1px solid var(--line)">
+    <a class="brand" style="padding:0" href="index.html">
+      <svg class="brand-mark" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">
+        <circle cx="13.5" cy="13.5" r="9" fill="#7cc7a4" opacity="0.92"/>
+        <circle cx="26.5" cy="13.5" r="9" fill="#f0c067" opacity="0.95"/>
+        <circle cx="13.5" cy="26.5" r="9" fill="#5da5d8" opacity="0.9"/>
+        <circle cx="26.5" cy="26.5" r="9" fill="#dd8aa0" opacity="0.92"/>
+        <circle cx="20" cy="20" r="4.2" fill="#0f3328"/>
+        <circle cx="20" cy="20" r="1.7" fill="#fff"/>
+      </svg>
+      <div><div class="brand-name" style="color:var(--ink)">Vocaevo</div><div class="brand-sub" style="color:var(--ink-3)">建档引导 · 原型</div></div>
+    </a>
+    <div class="spacer"></div>
+    <span class="badge badge-green">M1</span>
+    <a class="link" href="home.html">跳过，直接进入今日 →</a>
+  </header>
+
+  <main class="onboard-wrap">
+    <div class="onboard-steps" id="steps">
+      <div class="st active" data-step="1"><span class="num">1</span>基本信息</div>
+      <div class="line"></div>
+      <div class="st" data-step="2"><span class="num">2</span>生成人生阶段</div>
+    </div>
+
+    <form class="onboard-card" id="onboard-form" autocomplete="off">
+      <!-- step 1 -->
+      <section class="onboard-step" data-step="1">
+        <h1>先简单认识一下你</h1>
+        <p class="lede">填写显示名、出生年月和时区。我们会根据你的年龄自动生成一些人生阶段标签，供之后的时间线使用。</p>
+        <div class="form-grid mt-24">
+          <div class="field">
+            <label for="ob-name">显示名</label>
+            <input class="input" id="ob-name" type="text" value="林知夏" placeholder="其他人不会看到你的数据">
+          </div>
+          <div class="field">
+            <label for="ob-birth">出生年月</label>
+            <input class="input" id="ob-birth" type="month" value="2005-03" min="1900-01" max="2026-12">
+            <div class="hint">用于自动生成适合你年龄的人生阶段；不会公开展示。</div>
+          </div>
+          <div class="field">
+            <label for="ob-tz">时区（IANA）</label>
+            <select class="select" id="ob-tz">
+              <option selected>Asia/Shanghai（UTC+8 · 中国标准时间）</option>
+              <option>Europe/Dublin（UTC+0 / 夏令时 +1）</option>
+              <option>Europe/London</option>
+              <option>Asia/Singapore</option>
+              <option>America/New_York</option>
+            </select>
+            <div class="hint">2027 年留学后可以切换为 Europe/Dublin，学习记录会自动按新时区汇总。</div>
+          </div>
+          <div class="field">
+            <label for="ob-lang">界面语言</label>
+            <select class="select" id="ob-lang">
+              <option selected>简体中文</option>
+              <option>English</option>
+            </select>
+            <div class="hint">界面语言只影响导航与提示，不影响学习内容。</div>
+          </div>
+        </div>
+        <div class="preview-banner green mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span><strong>不需要选择人生阶段。</strong>出生年月只用于自动推荐阶段标签（如小学、初中、高中、大学…）；这些标签之后可以在时间线里随时改名、调整起止月份或删除，不影响学习数据。</span>
+        </div>
+      </section>
+
+      <!-- step 2 -->
+      <section class="onboard-step hidden" data-step="2">
+        <h1>根据出生年月生成的人生阶段</h1>
+        <p class="lede" id="ob-summary"></p>
+        <div class="ob-phase-list" id="ob-phase-list"></div>
+        <div class="row wrap gap-8 mt-12">
+          <button type="button" class="btn btn-ghost btn-sm" id="ob-phase-all">全选</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ob-phase-none">全不选</button>
+          <span class="small muted">阶段标签只用于时间线回顾，不控制权限或内容推荐。</span>
+        </div>
+        <div class="preview-banner mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span>这些阶段会自动出现在你的时间线里，可重叠、可留空；即使全部取消也可以正常使用。之后在时间线里还可以继续新增、改名或删除。</span>
+        </div>
+      </section>
+
+      <div class="row mt-24" style="justify-content:space-between">
+        <button type="button" class="btn btn-ghost" id="ob-back" disabled>上一步</button>
+        <div class="row">
+          <span class="small muted" id="ob-step-hint">第 1 / 2 步</span>
+          <button type="button" class="btn btn-primary" id="ob-next">下一步</button>
+        </div>
+      </div>
+    </form>
+  </main>
+</div>
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var CURRENT = '2026-12';
+  var step = 1;
+  var total = 2;
+  var generated = [];
+  var back = document.getElementById('ob-back');
+  var next = document.getElementById('ob-next');
+  var hint = document.getElementById('ob-step-hint');
+  var stepEls = V.qsa('.onboard-step');
+  var stepDots = V.qsa('.onboard-steps .st');
+  var phaseListEl = document.getElementById('ob-phase-list');
+  var summaryEl = document.getElementById('ob-summary');
+
+  function renderSteps() {
+    stepEls.forEach(function (el) {
+      el.classList.toggle('hidden', Number(el.getAttribute('data-step')) !== step);
+    });
+    stepDots.forEach(function (el) {
+      var n = Number(el.getAttribute('data-step'));
+      el.classList.toggle('active', n === step);
+      el.classList.toggle('done', n < step);
+      el.querySelector('.num').textContent = n < step ? '✓' : String(n);
+    });
+    back.disabled = step === 1;
+    next.textContent = step === 1 ? '生成人生阶段' : '完成并进入今日';
+    hint.textContent = '第 ' + step + ' / ' + total + ' 步';
+  }
+
+  function ageAt(birth, current) {
+    var by = Number(birth.slice(0, 4)), bm = Number(birth.slice(5, 7));
+    var cy = Number(current.slice(0, 4)), cm = Number(current.slice(5, 7));
+    return cy - by - (cm < bm ? 1 : 0);
+  }
+  function monthLabel(m) {
+    return m.slice(0, 4) + '年' + Number(m.slice(5, 7)) + '月';
+  }
+  function monthAdd(m, delta) {
+    var y = Number(m.slice(0, 4)), mo = Number(m.slice(5, 7));
+    var totalMonths = y * 12 + (mo - 1) + delta;
+    return String(Math.floor(totalMonths / 12)) + '-' + String((totalMonths % 12) + 1).padStart(2, '0');
+  }
+  /* 根据出生年月自动生成适配当前年龄的人生阶段 */
+  function generatePhases(birth) {
+    var by = Number(birth.slice(0, 4)), bm = Number(birth.slice(5, 7));
+    var entryYear = bm <= 8 ? by + 6 : by + 7; // 当年 8 月前出生，6 岁入学；否则次年入学
+    var school = [
+      { key: 'preschool', name: '学龄前', start: birth, end: entryYear + '-08', color: '#4d648d', note: '出生到上小学前' },
+      { key: 'primary', name: '小学', start: entryYear + '-09', end: (entryYear + 6) + '-06', color: '#2c67a8', note: '小学 6 年' },
+      { key: 'junior', name: '初中', start: (entryYear + 6) + '-09', end: (entryYear + 9) + '-06', color: '#1f6f54', note: '初中 3 年' },
+      { key: 'senior', name: '高中', start: (entryYear + 9) + '-09', end: (entryYear + 12) + '-06', color: '#b96d15', note: '高中 3 年' },
+      { key: 'university', name: '大学', start: (entryYear + 12) + '-09', end: (entryYear + 16) + '-06', color: '#b23c58', note: '本科 4 年' },
+      { key: 'master', name: '研究生', start: (entryYear + 16) + '-09', end: (entryYear + 19) + '-06', color: '#7a5ea8', note: '硕士 3 年（可选）' }
+    ];
+    var result = [];
+    school.forEach(function (s, i) {
+      if (i === 0) { result.push(s); return; } // 学龄前
+      if (i === 5) {
+        // 研究生只在目前正在读或刚毕业不久时推荐
+        if (s.start <= CURRENT && CURRENT <= monthAdd(s.end, 24)) result.push(s);
+        return;
+      }
+      if (s.start <= CURRENT) result.push(s); // 已经开始的学段
+    });
+    var inEducation = result.some(function (s) {
+      return s.key !== 'preschool' && s.start <= CURRENT && CURRENT <= s.end;
+    });
+    if (!inEducation) {
+      var workStart = monthAdd(school[4].end, 1);
+      if (workStart <= CURRENT) {
+        result.push({ key: 'work', name: '职场', start: workStart, end: '', color: '#4a7a3a', note: '大学毕业后至今' });
+      }
+    }
+    return result;
+  }
+  function phaseStatus(s) {
+    if (s.start <= CURRENT && CURRENT <= (s.end || CURRENT)) return { label: '当前阶段', cls: 'badge-green' };
+    if (s.end && s.end < CURRENT) return { label: '已过去', cls: 'badge-outline' };
+    if (s.start > CURRENT) return { label: '未来', cls: 'badge-blue' };
+    return { label: '进行中', cls: 'badge-green' };
+  }
+  function renderPhaseList() {
+    generated.forEach(function (s) {
+      var st = phaseStatus(s);
+      var item = document.createElement('label');
+      item.className = 'ob-phase-item';
+      item.innerHTML = '' +
+        '<input type="checkbox" class="ob-phase-check" data-key="' + s.key + '" checked>' +
+        '<span class="ob-phase-dot" style="background:' + s.color + '"></span>' +
+        '<span class="ob-phase-main"><span class="ob-phase-name">' + V.esc(s.name) + '</span>' +
+        '<span class="ob-phase-range">' + s.start + ' – ' + (s.end || '至今') + '</span>' +
+        '<span class="ob-phase-note">' + V.esc(s.note) + '</span></span>' +
+        '<span class="badge ' + st.cls + '">' + st.label + '</span>';
+      phaseListEl.appendChild(item);
+    });
+  }
+  function prepareStep2() {
+    var name = document.getElementById('ob-name').value.trim();
+    var birth = document.getElementById('ob-birth').value;
+    if (!name) { V.toast('请先填写显示名', 'warn'); return false; }
+    if (!birth) { V.toast('请选择出生年月', 'warn'); return false; }
+    if (birth < '1900-01' || birth > CURRENT) { V.toast('出生年月需要在 1900-01 到 ' + CURRENT + ' 之间', 'warn'); return false; }
+    generated = generatePhases(birth);
+    phaseListEl.innerHTML = '';
+    renderPhaseList();
+    var age = ageAt(birth, CURRENT);
+    summaryEl.textContent = '你出生于 ' + monthLabel(birth) + '，当前约 ' + age + ' 岁。下面是根据你的年龄推荐的人生阶段，勾选需要保留的；后续可以在时间线里随时改名、调整起止月份或删除。';
+    return true;
+  }
+
+  back.addEventListener('click', function () { if (step > 1) { step--; renderSteps(); } });
+  next.addEventListener('click', function () {
+    if (step === 1) {
+      if (prepareStep2()) { step = 2; renderSteps(); }
+      return;
+    }
+    var name = document.getElementById('ob-name').value.trim();
+    var birth = document.getElementById('ob-birth').value;
+    var tz = document.getElementById('ob-tz').value;
+    var lang = document.getElementById('ob-lang').value;
+    var checked = {};
+    V.qsa('#ob-phase-list .ob-phase-check').forEach(function (c) {
+      checked[c.getAttribute('data-key')] = c.checked;
+    });
+    var selected = generated.filter(function (s) { return checked[s.key]; }).map(function (s) {
+      return { id: 'onb-' + s.key, name: s.name, start: s.start, end: s.end, color: s.color, note: s.note };
+    });
+    V.store.set('vocaevo_profile_v1', { name: name, birthMonth: birth, timezone: tz, language: lang });
+    V.store.set('vocaevo_life_phases_v1', selected);
+    V.toast('档案已保存，已生成 ' + selected.length + ' 个阶段标签（可在时间线里调整）');
+    setTimeout(function () { location.href = 'home.html'; }, 600);
+  });
+  V.qsa('#ob-phase-list') && document.addEventListener('click', function (e) {
+    if (e.target && e.target.id === 'ob-phase-all') {
+      V.qsa('#ob-phase-list .ob-phase-check').forEach(function (c) { c.checked = true; });
+    }
+    if (e.target && e.target.id === 'ob-phase-none') {
+      V.qsa('#ob-phase-list .ob-phase-check').forEach(function (c) { c.checked = false; });
+    }
+  });
+  renderSteps();
+})();
+</script>
+</body>
+</html>

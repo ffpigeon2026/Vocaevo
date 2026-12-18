@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>复习 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="review" data-title="复习" data-crumb="FSRS · 认词卡 · 键盘 1 2 3 4 / 空格">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">复习 · Review</div>
+          <h1>先回忆，再看答案。</h1>
+          <p class="lede">正面只给单词与原句语境，点开才显示释义。按 <kbd>空格</kbd> 翻面，<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 选择 Again / Hard / Good / Easy。Again 会回到今日队尾。</p>
+        </div>
+        <div class="row gap-8">
+          <span class="badge badge-green">M1 · 认词卡</span>
+          <a class="btn btn-ghost" href="notebook.html">打开笔记本</a>
+        </div>
+      </div>
+
+      <div class="review-layout">
+        <section class="review-stage">
+          <div class="review-top" id="review-top">
+            <div class="ring" id="review-ring" style="--p:0"><span id="review-ring-text">0%</span></div>
+            <div class="tt">本次复习 <small id="review-sub">剩余 7 张 · 已完成 0 张</small></div>
+            <span class="spacer"></span>
+            <span class="small muted">今日队列：到期 15 · 新卡 8（演示 7 张）</span>
+          </div>
+
+          <div class="flashcard" id="flashcard" aria-live="polite"></div>
+          <div class="rate-row disabled" id="rate-row">
+            <button class="rate-btn again" data-rating="1"><span class="rt"><kbd>1</kbd> Again</span><span class="rd">重来 · 1 分钟</span></button>
+            <button class="rate-btn hard" data-rating="2"><span class="rt"><kbd>2</kbd> Hard</span><span class="rd">困难 · 6 分钟</span></button>
+            <button class="rate-btn good" data-rating="3"><span class="rt"><kbd>3</kbd> Good</span><span class="rd">良好 · 1 天</span></button>
+            <button class="rate-btn easy" data-rating="4"><span class="rt"><kbd>4</kbd> Easy</span><span class="rd">简单 · 4 天</span></button>
+          </div>
+          <div class="small muted" id="review-hint" style="text-align:center">点击卡片或按空格显示释义后，再选择评分。</div>
+        </section>
+
+        <aside class="stack">
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:8px">
+              <h2>今日队列</h2>
+              <span class="badge badge-outline">演示</span>
+            </div>
+            <div class="queue-box">
+              <div class="q-item"><span>到期复习</span><b>15</b></div>
+              <div class="q-item"><span>新卡（今日上限 15）</span><b>8</b></div>
+              <div class="q-item"><span>已完成（此前）</span><b>5</b></div>
+              <div class="q-item"><span>累计复习</span><b>2,050 次</b></div>
+            </div>
+            <div class="divider"></div>
+            <p class="xsmall muted" style="line-height:1.7;margin:0">队列口径：到期卡按 <span class="mono">due_at</span> 升序；新卡按 <span class="mono">created_at</span>；每日复习上限默认 150 张。积压多时会提示“今天先完成 50 张也算达标”。</p>
+          </section>
+
+          <section class="card card-pad">
+            <div class="card-title mb-8">FSRS 的边界</div>
+            <p class="small muted" style="line-height:1.7;margin:0">只管理“需要记住的条目”：词、短语、句型、错题修正。笔记本「句子」里的句子默认只回看，需要复习时由你确认生成句子卡，不会自动塞进队列。</p>
+            <div class="divider"></div>
+            <div class="row gap-8">
+              <span class="badge badge-first badge-green">Good / Easy</span>
+              <span class="xsmall muted">连续 5 次后可建议“已掌握”，由你确认</span>
+            </div>
+          </section>
+
+          <section class="card card-pad">
+            <div class="section-head" style="margin-bottom:8px">
+              <h2 style="font-size:14.5px">小知识 · 读一读</h2>
+              <a class="more" href="notebook.html#knowledge">全部 →</a>
+            </div>
+            <div id="review-knowledge-list"></div>
+            <p class="xsmall muted mt-8" style="line-height:1.6;margin:0">小知识不进入 FSRS 队列，复习时读一读即可。</p>
+          </section>
+
+          <section class="card card-pad">
+            <div class="card-title mb-8">复习完成后</div>
+            <div class="row gap-8">
+              <a class="btn btn-soft btn-sm" href="stats.html">看统计 →</a>
+              <a class="btn btn-ghost btn-sm" href="timeline.html">看时间线 →</a>
+            </div>
+          </section>
+        </aside>
+      </div>
+
+    </main>
+  </div>
+</div>
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var CARDS = [
+    {
+      id: 'k1', tag: '认词卡 · 到期', word: 'plateau', phon: '/ˈplætəʊ/', pos: 'n.',
+      sentence: 'It is the <b>plateau</b> that arrives a few months in, when progress becomes invisible.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '平台期；停滞期', context: '学习几个月后出现的“进步停滞期”——努力还在继续，但进步看不见了。',
+      ex: 'After six weeks of study, many learners hit a plateau.', coll: 'hit a plateau · reach a plateau'
+    },
+    {
+      id: 'k2', tag: '认词卡 · 到期', word: 'immersion', phon: '/ɪˈmɜːʃn/', pos: 'n.',
+      sentence: '<b>Immersion</b> helps, but simply living in a country where the language is spoken is not a magic solution.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '沉浸；浸入式学习', context: '身处目标语言环境（沉浸式学习）——有帮助，但不是魔法。',
+      ex: 'Total immersion is not the only way to learn a language.', coll: 'language immersion · total immersion'
+    },
+    {
+      id: 'k3', tag: '认词卡 · 到期', word: 'deliberate', phon: '/dɪˈlɪbərət/', pos: 'adj.',
+      sentence: 'Without <b>deliberate</b> practice, many learners settle into a comfortable routine.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '刻意的；有目的的', context: '“deliberate practice” 指有目的、有反馈、针对弱点的刻意练习。',
+      ex: 'Deliberate practice matters more than raw hours.', coll: 'deliberate practice · deliberate choice'
+    },
+    {
+      id: 'k4', tag: '认词卡 · 到期', word: 'retention', phon: '/rɪˈtenʃn/', pos: 'n.',
+      sentence: '<b>Retention</b> depends on using new vocabulary in real situations.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '保持；记忆留存', context: '词汇能否被记住、保持下来——取决于在真实场景中使用。',
+      ex: 'Spacing improves long-term retention.', coll: 'vocabulary retention · memory retention'
+    },
+    {
+      id: 'k5', tag: '认词卡 · 新卡', word: 'subtle', phon: '/ˈsʌtl/', pos: 'adj.',
+      sentence: 'Adults can learn to hear <b>subtle</b> differences in sound that children notice automatically.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '微妙的；细微的', context: '语音中很细微的差别——孩子会自动注意到，成人可以通过反馈学会。',
+      ex: 'Learners often miss subtle differences in stress.', coll: 'subtle difference · subtle change'
+    },
+    {
+      id: 'k6', tag: '认词卡 · 新卡', word: 'resilience', phon: '/rɪˈzɪliəns/', pos: 'n.',
+      sentence: 'Fluency is less a gift than a habit — one that rewards <b>resilience</b> more than talent.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '韧性；恢复力', context: '坚持不懈、遇到瓶颈也不放弃的韧性——比天赋更被奖励。',
+      ex: 'Learning a language takes resilience.', coll: 'build resilience · show resilience'
+    },
+    {
+      id: 'k7', tag: '认词卡 · 新卡', word: 'awkward', phon: '/ˈɔːkwəd/', pos: 'adj.',
+      sentence: 'It feels <b>awkward</b> at first, yet that awkwardness is a sign that the learning is doing its job.',
+      source: 'Why adults can still become fluent in a new language · The Daily Lens',
+      def: '别扭的；尴尬的', context: '一开始说外语时会感到别扭、不自然；这种别扭正是学习在起作用的信号。',
+      ex: 'Speaking a new language can feel awkward at first.', coll: 'feel awkward · awkward silence'
+    }
+  ];
+  var total = CARDS.length;
+  var queue = CARDS.slice();
+  var revealed = false;
+  var done = 0;
+  var againCount = 0;
+  var ratings = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  var finished = false;
+
+  var flashcard = document.getElementById('flashcard');
+  var rateRow = document.getElementById('rate-row');
+  var hint = document.getElementById('review-hint');
+  var ring = document.getElementById('review-ring');
+  var ringText = document.getElementById('review-ring-text');
+  var sub = document.getElementById('review-sub');
+
+  function render() {
+    if (finished || !queue.length) {
+      renderDone();
+      return;
+    }
+    var card = queue[0];
+    var pct = Math.round((done / total) * 100);
+    ring.style.setProperty('--p', pct);
+    ringText.textContent = pct + '%';
+    sub.textContent = '剩余 ' + queue.length + ' 张 · 已完成 ' + done + ' 张';
+    rateRow.classList.add('disabled');
+    hint.textContent = '点击卡片或按空格显示释义后，再选择评分。';
+
+    var backHtml = revealed
+      ? '<div class="fc-back">' +
+          '<div class="fc-def-row"><span class="pos">' + card.pos + '</span><span class="def">' + card.def + '</span></div>' +
+          '<div class="fc-block"><div class="k">语境义</div><div class="v">' + card.context + '</div></div>' +
+          '<div class="fc-block"><div class="k">例句</div><div class="v">' + card.ex + '</div></div>' +
+          '<div class="fc-block"><div class="k">搭配</div><div class="v coll">' + card.coll + '</div></div>' +
+        '</div>'
+      : '<div class="fc-hint">按空格或点击下方按钮显示释义 · 先在心里回忆它的意思</div>' +
+        '<button class="btn btn-soft fc-reveal" id="reveal-btn">显示释义 <kbd style="font-family:var(--font-mono);font-size:10px;background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px">空格</kbd></button>';
+
+    flashcard.innerHTML = '' +
+      '<div class="fc-tag"><span class="badge badge-green">' + card.tag + '</span><span class="badge badge-outline">认词</span></div>' +
+      '<div class="fc-word">' + card.word + '</div>' +
+      '<div class="fc-phon">' + card.phon + '</div>' +
+      '<div class="fc-sentence">' + card.sentence + '</div>' +
+      '<div class="fc-source">' + card.source + '</div>' +
+      backHtml;
+
+    if (revealed) {
+      rateRow.classList.remove('disabled');
+      hint.textContent = '选择评分：1 Again · 2 Hard · 3 Good · 4 Easy';
+    } else {
+      var revealBtn = document.getElementById('reveal-btn');
+      revealBtn.addEventListener('click', reveal);
+    }
+    flashcard.onclick = function () { if (!revealed) reveal(); };
+  }
+
+  function reveal() {
+    if (finished || !queue.length) return;
+    revealed = true;
+    render();
+  }
+
+  function rate(rating) {
+    if (finished || !queue.length) return;
+    if (!revealed) { V.toast('先显示释义，再评分', 'warn'); return; }
+    var card = queue.shift();
+    ratings[rating]++;
+    if (rating === 1) {
+      againCount++;
+      queue.push(card);
+      V.toast('Again：「' + card.word + '」会回到今日队尾');
+    } else {
+      done++;
+      V.toast(card.word + ' · ' + ['', 'Again', 'Hard', 'Good', 'Easy'][rating] + '，已安排下次复习');
+    }
+    revealed = false;
+    if (!queue.length) {
+      finished = true;
+      render();
+      return;
+    }
+    render();
+  }
+
+  function renderDone() {
+    rateRow.classList.add('disabled');
+    hint.textContent = '';
+    ring.style.setProperty('--p', 100);
+    ringText.textContent = '100%';
+    sub.textContent = '本次演示复习完成';
+    flashcard.innerHTML = '' +
+      '<div class="review-done" style="width:100%">' +
+        '<div class="big">🌿</div>' +
+        '<h2>今天的复习完成了</h2>' +
+        '<p>你认真回忆了每一个词，它们会按 FSRS 的节奏在合适的时间再次出现。</p>' +
+        '<div class="done-stats">' +
+          '<div><b>' + done + '</b><span>完成卡片</span></div>' +
+          '<div><b>' + againCount + '</b><span>Again 次数</span></div>' +
+          '<div><b>100%</b><span>队列进度</span></div>' +
+        '</div>' +
+        '<div class="row" style="justify-content:center;gap:10px">' +
+          '<a class="btn btn-primary" href="home.html">返回今日</a>' +
+          '<button class="btn btn-ghost" id="restart-btn">再演示一遍</button>' +
+          '<a class="btn btn-ghost" href="timeline.html">看时间线 →</a>' +
+        '</div>' +
+        '<p class="xsmall muted" style="margin-top:18px">演示数据 · 真实产品会提交带幂等键的评分，并按 FSRS 计算下次到期时间。</p>' +
+      '</div>';
+    document.getElementById('restart-btn').addEventListener('click', reset);
+  }
+  function reset() {
+    queue = CARDS.slice();
+    revealed = false;
+    done = 0;
+    againCount = 0;
+    ratings = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    finished = false;
+    render();
+  }
+
+  V.qsa('#rate-row .rate-btn').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      rate(Number(b.getAttribute('data-rating')));
+    });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if (finished) return;
+    if (e.code === 'Space') { e.preventDefault(); if (!revealed) reveal(); return; }
+    if (['1', '2', '3', '4'].indexOf(e.key) !== -1 && revealed) { rate(Number(e.key)); }
+  });
+
+  render();
+})();
+</script>
+<script>
+(function () {
+  var KEY = 'vocaevo_reader_knowledge_v1';
+  var BASE = [
+    { category: '文化背景', content: '在二语学习研究中，“愿意听起来很傻”（willingness to sound foolish）被视为口语进步的重要前提：成人学习者往往因为害怕犯错而减少开口，反而错过反馈机会。', source: 'Why adults can still become fluent in a new language', date: '2026-12-16' },
+    { category: '历史常识', content: '一次性纸杯的普及与 20 世纪初公共卫生运动有关：城市推行“一杯一用”以减少共用杯具带来的疾病传播，随后被自动售货机和快餐业大规模采用。', source: 'A short history of the humble paper cup', date: '2026-12-12' }
+  ];
+  var local = V.store.get(KEY, []);
+  if (!Array.isArray(local)) local = [];
+  var list = [];
+  local.forEach(function (k) { if (k && k.content) list.push(k); });
+  BASE.forEach(function (b) {
+    if (!list.some(function (k) { return (k.content || '').replace(/\s+/g, ' ').trim() === b.content; })) list.push(b);
+  });
+  var cls = { '历史常识': 'badge-amber', '文化背景': 'badge-blue', '科学常识': 'badge-green', '语言知识': 'badge-rose', '其他': 'badge-outline' };
+  document.getElementById('review-knowledge-list').innerHTML = list.slice(0, 2).map(function (k) {
+    return '<div class="review-knowledge-item">' +
+      '<div class="kb-head"><span class="badge ' + (cls[k.category] || 'badge-outline') + '">' + V.esc(k.category || '其他') + '</span><span class="kb-date">' + V.esc(k.date || '') + '</span></div>' +
+      '<div class="kb-content">' + V.esc(k.content + (k.supplement ? '（我的补充：' + k.supplement + '）' : '')) + '</div>' +
+      '<div class="kb-meta">来源：' + V.esc(k.source || '') + '</div>' +
+    '</div>';
+  }).join('');
+})();
+</script>
+</body>
+</html>

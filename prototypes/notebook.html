@@ -1,0 +1,1306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>笔记本 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="notebook" data-title="笔记本" data-crumb="词条、句子与小知识 · AI 辅助信息与按需拉取">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">笔记本 · Notebook</div>
+          <h1>词条、句子和小知识，都收在一个本子里。</h1>
+          <p class="lede">阅读时点击单词或选词后点「加入词条」，拖选完整句子后点「加入句子」；读到历史常识、文化背景等内容但不想标记词句时，就记一条<strong>小知识</strong>。AI 为词条给出<strong>音标、词义与单词等级</strong>，为句子给出<strong>译文</strong>；词条、句子与小知识都可以在弹窗中查看，词句还支持按需从 AI 拉取预定义内容。小知识只用于复习时读一读，不进入 FSRS 队列。</p>
+        </div>
+        <div class="row gap-8">
+          <a class="btn btn-ghost" href="reader.html">去阅读 →</a>
+          <button class="btn btn-white" id="btn-export-notebook">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>
+            导出 JSON
+          </button>
+        </div>
+      </div>
+
+      <div class="tabs mb-16" id="notebook-tabs">
+        <button class="tab active" data-ntab="words">词条 <span class="badge" id="tab-count-words">0</span></button>
+        <button class="tab" data-ntab="sentences">句子 <span class="badge" id="tab-count-sentences">0</span></button>
+        <button class="tab" data-ntab="knowledge">小知识 <span class="badge" id="tab-count-knowledge">0</span></button>
+      </div>
+
+      <!-- 词条 -->
+      <section id="npanel-words">
+        <div class="stat-row mb-16" style="grid-template-columns:repeat(4,1fr)">
+          <div class="stat"><div class="label">累计词条</div><div class="value">412 <small>条</small></div><div class="delta" id="stat-demo">本页演示 11 条</div></div>
+          <div class="stat"><div class="label">新词 · 本页演示</div><div class="value"><span id="stat-new">3</span> <small>条</small></div><div class="delta">首次遇见，尚未开始复习</div></div>
+          <div class="stat"><div class="label">学习中 · 本页演示</div><div class="value"><span id="stat-learning">6</span> <small>条</small></div><div class="delta">已进入 FSRS 队列</div></div>
+          <div class="stat"><div class="label">已掌握 · 累计</div><div class="value">168 <small>条 · 41%</small></div><div class="delta up" id="stat-mastered">本页演示 1 条 · 仅按状态计数</div></div>
+        </div>
+
+        <div class="lib-toolbar">
+          <div class="search search-box" style="max-width:300px;flex:1;min-width:210px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" id="lex-search" type="search" placeholder="搜索词条、释义或单词等级…">
+          </div>
+          <div class="row wrap gap-6" id="kind-chips">
+            <button class="chip active" data-kind="all">全部</button>
+            <button class="chip" data-kind="单词">单词</button>
+            <button class="chip" data-kind="短语">短语</button>
+          </div>
+          <span class="spacer"></span>
+          <span class="small muted">点击任意词条，在弹窗中查看详情</span>
+        </div>
+        <div class="tabs mb-12" id="status-tabs">
+          <button class="tab active" data-status="all">全部 <span class="small muted" id="cnt-all"></span></button>
+          <button class="tab" data-status="new">新词 <span class="small muted" id="cnt-new"></span></button>
+          <button class="tab" data-status="learning">学习中 <span class="small muted" id="cnt-learning"></span></button>
+          <button class="tab" data-status="mastered">已掌握 <span class="small muted" id="cnt-mastered"></span></button>
+          <button class="tab" data-status="ignored">已忽略 <span class="small muted" id="cnt-ignored"></span></button>
+        </div>
+        <div class="card" style="overflow:hidden">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>词条</th><th>词义</th><th>单词等级</th><th>状态</th><th>遇见</th><th>最近遇见</th></tr></thead>
+              <tbody id="lex-tbody"></tbody>
+            </table>
+          </div>
+          <div class="lib-empty hidden" id="lex-empty">没有符合条件的词条。<br>换个筛选条件试试，或去阅读器点选一个词加入笔记本。</div>
+        </div>
+        <div class="preview-banner mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span>词条由 AI 给出音标、词义与单词等级；点开词条后，可选择从 AI 拉取<b>例句、常见搭配、词根词缀、同义 / 反义词、记忆提示</b>等系统预定义内容。状态机：新词 → 学习中（第一次复习后自动）→ 已掌握 → 已忽略；句子在「句子」标签里，不参与词条状态机。</span>
+        </div>
+      </section>
+
+      <!-- 句子 -->
+      <section id="npanel-sentences" class="hidden">
+        <div class="stat-row mb-16" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat"><div class="label">累计句子</div><div class="value">24 <small>句</small></div><div class="delta" id="sentence-demo-count">本页展示演示句子与本次新增</div></div>
+          <div class="stat"><div class="label">本周新增</div><div class="value">3 <small>句</small></div><div class="delta up">来自 1 篇精读文章</div></div>
+          <div class="stat"><div class="label">已生成复习卡</div><div class="value">2 <small>张</small></div><div class="delta">需你确认后才会进入 FSRS 队列</div></div>
+        </div>
+
+        <div class="lib-toolbar">
+          <div class="search search-box" style="max-width:320px;flex:1;min-width:220px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" id="sentence-search" type="search" placeholder="搜索句子、译文或来源…">
+          </div>
+          <div class="row wrap gap-6" id="sentence-filter">
+            <button class="chip active" data-sf="all">全部</button>
+            <button class="chip" data-sf="current">来自本文</button>
+            <button class="chip" data-sf="other">其他来源</button>
+          </div>
+          <span class="spacer"></span>
+          <span class="small muted" id="sentence-count"></span>
+        </div>
+
+        <div class="card" style="overflow:hidden" id="sentence-list-card">
+          <div id="sentence-list"></div>
+          <div class="lib-empty hidden" id="sentence-empty">没有符合条件的句子。<br>回到阅读器，拖选一句你想记住的话，再点「加入句子」。</div>
+        </div>
+
+        <div class="preview-banner mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span>AI 为每个句子给出译文；点击句子弹窗查看，并可按需从 AI 拉取<b>句子结构分析、语法要点、关键词汇、仿写例句</b>等预定义内容。句子与文章中的高亮一一对应，移出笔记本后正文高亮同步取消；句子默认只回看，需要复习时由你确认生成句子卡。</span>
+        </div>
+      </section>
+
+      <!-- 小知识 -->
+      <section id="npanel-knowledge" class="hidden">
+        <div class="stat-row mb-16" style="grid-template-columns:repeat(3,1fr)">
+          <div class="stat"><div class="label">累计小知识</div><div class="value">12 <small>条</small></div><div class="delta" id="knowledge-demo-count">本页展示 3 条</div></div>
+          <div class="stat"><div class="label">本周新增</div><div class="value">2 <small>条</small></div><div class="delta up">来自 1 篇精读文章</div></div>
+          <div class="stat"><div class="label">复习方式</div><div class="value" style="font-size:18px">读一读</div><div class="delta">不进入 FSRS 队列</div></div>
+        </div>
+
+        <div class="lib-toolbar">
+          <div class="search search-box" style="max-width:320px;flex:1;min-width:220px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" id="knowledge-search" type="search" placeholder="搜索小知识、摘录或来源…">
+          </div>
+          <div class="row wrap gap-6" id="knowledge-filter"></div>
+          <span class="spacer"></span>
+          <button class="btn btn-primary btn-sm" id="btn-add-knowledge">＋ 新增小知识</button>
+        </div>
+
+        <div class="card" style="overflow:hidden" id="knowledge-list-card">
+          <div id="knowledge-list"></div>
+          <div class="lib-empty hidden" id="knowledge-empty">还没有小知识。<br>在阅读器里选中一段文字点「记小知识」，或点击上方「新增小知识」。</div>
+        </div>
+
+        <div class="preview-banner mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span>小知识用于记录阅读中遇到的历史常识、文化背景、科学常识等——不需要把原文标记成词条或句子；复习时读一读即可，不会自动进入 FSRS 队列。也可以在阅读器右侧「本文小知识」点「记一条」新增。</span>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- 词条弹窗 -->
+<div class="modal-backdrop hidden" id="word-modal">
+  <div class="modal wide word-modal" role="dialog" aria-modal="true" aria-labelledby="word-modal-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="word-modal-title">词条详情</h3>
+        <p>AI 已给出音标、词义与单词等级；可按需从 AI 拉取更多内容</p>
+      </div>
+      <button class="icon-btn" data-close="word-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="word-modal-body"></div>
+    <div class="word-modal-foot" id="word-modal-foot"></div>
+  </div>
+</div>
+
+<!-- 句子弹窗 -->
+<div class="modal-backdrop hidden" id="sentence-modal">
+  <div class="modal medium" role="dialog" aria-modal="true" aria-labelledby="sentence-modal-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="sentence-modal-title">句子详情</h3>
+        <p>AI 译文已给出；可按需从 AI 拉取句子结构分析等内容</p>
+      </div>
+      <button class="icon-btn" data-close="sentence-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="sentence-modal-body"></div>
+  </div>
+</div>
+
+<!-- 小知识阅读弹窗 -->
+<div class="modal-backdrop hidden" id="knowledge-view-modal">
+  <div class="modal medium" role="dialog" aria-modal="true" aria-labelledby="knowledge-view-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="knowledge-view-title">小知识</h3>
+        <p>复习时读一读即可 · 不进入 FSRS 队列</p>
+      </div>
+      <button class="icon-btn" data-close="knowledge-view-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body" id="knowledge-view-body"></div>
+  </div>
+</div>
+
+<!-- 新增 / 编辑小知识 -->
+<div class="modal-backdrop hidden" id="knowledge-form-modal">
+  <div class="modal medium" role="dialog" aria-modal="true" aria-labelledby="knowledge-form-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="knowledge-form-title">新增小知识</h3>
+        <p>选择预设选项让 AI 生成内容；你只需做补充。不加入词条 / 句子，复习时读一读即可</p>
+      </div>
+      <button class="icon-btn" data-close="knowledge-form-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field mt-12">
+        <label for="kb-quote">原文摘录 / 主题（可选）</label>
+        <textarea class="textarea" id="kb-quote" rows="2" placeholder="相关的原文词句或想了解的主题（可留空）"></textarea>
+      </div>
+      <div class="kb-ai-form">
+        <div class="field-label">AI 预设内容 <span class="badge badge-ai">AI 生成</span> <span class="muted" style="font-weight:400">可多选</span></div>
+        <div class="ai-options" id="kb-ai-options"></div>
+        <div class="row wrap gap-8" style="align-items:center">
+          <button type="button" class="btn btn-primary btn-sm" id="kb-generate">让 AI 生成</button>
+          <span class="xsmall muted">选择文化背景、词汇延伸等选项，AI 会先写好内容；你只需补充。</span>
+        </div>
+        <div class="ai-result" id="kb-ai-result"></div>
+      </div>
+      <div class="field mt-12">
+        <label for="kb-supplement">我的补充（可选）</label>
+        <textarea class="textarea" id="kb-supplement" rows="2" placeholder="AI 生成之后，你可以补充自己的理解、经历或疑问…"></textarea>
+      </div>
+      <div class="field mt-12">
+        <label for="kb-source">来源（可选）</label>
+        <input class="input" id="kb-source" type="text" placeholder="文章标题或出处">
+      </div>
+      <div class="field mt-12">
+        <label>标签 <span class="muted" style="font-weight:400">（来自统一标签管理，可多选）</span> <span class="badge badge-ai" id="kb-tag-source">AI 推荐</span></label>
+        <div class="tag-pick-row"><div class="tag-chip-list" id="kb-tag-chips"></div><button type="button" class="btn btn-ghost btn-sm" id="kb-tag-pick">选择标签</button></div>
+      </div>
+      <div class="row wrap mt-16">
+        <button class="btn btn-primary" id="kb-save">保存小知识</button>
+        <button class="btn btn-ghost" data-close="knowledge-form-modal">取消</button>
+        <span class="xsmall muted">内容主要由 AI 生成 · 保存后可在「小知识」中阅读，复习页也会展示最近的小知识</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  /* =========================================================
+     一、词条数据与 AI 预置内容
+     ========================================================= */
+  var STATUS = {
+    new: { label: '新词', cls: 'badge-blue' },
+    learning: { label: '学习中', cls: 'badge-amber' },
+    mastered: { label: '已掌握', cls: 'badge-green' },
+    ignored: { label: '已忽略', cls: 'badge-outline' }
+  };
+  var WORD_AI_OPTIONS = [
+    { key: 'example', label: '例句' },
+    { key: 'collocation', label: '常见搭配' },
+    { key: 'roots', label: '词根词缀' },
+    { key: 'synonym', label: '同义 / 反义词' },
+    { key: 'memory', label: '记忆提示' }
+  ];
+  var WORD_EXTRAS = {
+    'plateau': { example: 'After six weeks of study, many learners hit a plateau.', collocation: 'hit a plateau · reach a plateau', roots: 'plateau 源自法语，意为“平坦的高地”', synonym: '近：stagnation / levelling-off；反：breakthrough', memory: '高原平坦 → 学习上的“平台期”' },
+    'immersion': { example: 'Total immersion is not the only way to learn a language.', collocation: 'language immersion · total immersion', roots: 'im-（进入）+ mers（沉）+ -ion（名词后缀）→ 沉浸', synonym: '近：absorption；反：isolation', memory: '把自己“沉”进语言环境里' },
+    'retention': { example: 'Spacing improves long-term retention.', collocation: 'vocabulary retention · memory retention', roots: 're-（回）+ ten（握住）+ -tion → 握住不放 → 保持', synonym: '近：memory / preservation；反：loss', memory: '记住 = 把词“握”住不放' },
+    'deliberate': { example: 'Deliberate practice matters more than raw hours.', collocation: 'deliberate practice · deliberate choice', roots: 'de- + liber（权衡）+ -ate → 反复权衡后有意为之', synonym: '近：intentional；反：accidental', memory: '和 accidental 对比记：有意 vs 无意' },
+    'resilience': { example: 'Learning a language takes resilience.', collocation: 'build resilience · show resilience', roots: 're-（回）+ salire（跳）→ 弹回 → 韧性', synonym: '近：toughness；反：fragility', memory: '像橡皮筋被拉长后“弹回”' },
+    'subtle': { example: 'Learners often miss subtle differences in stress.', collocation: 'subtle difference · subtle change', roots: 'sub-（下）+ tle（织）→ 细密 → 微妙', synonym: '近：delicate；反：obvious', memory: '细微到要凑近（sub-）看' },
+    'awkward': { example: 'Speaking a new language can feel awkward at first.', collocation: 'feel awkward · awkward silence', roots: '古北欧语 afugr（颠倒的）→ 别扭', synonym: '近：clumsy；反：graceful', memory: '场景记忆：第一次开口说外语的别扭' },
+    'compound': { example: 'Small habits compound over time.', collocation: 'compound interest · compound the problem', roots: 'com-（一起）+ pon（放）→ 叠在一起 → 累积', synonym: '近：accumulate；反：reduce', memory: '复利 compound interest 就是“累积”' },
+    'discouraged': { example: 'Don’t get discouraged by a slow week.', collocation: 'feel discouraged · be discouraged by', roots: 'dis-（去除）+ courage（勇气）+ -ed → 失去勇气', synonym: '近：disheartened；反：encouraged', memory: 'dis- 拿走了 courage（勇气）' },
+    'hit a plateau': { example: 'After six weeks of study, many learners hit a plateau.', collocation: 'hit / reach a plateau', roots: '短语：hit（撞上）+ a plateau（平台期）', synonym: '近：stall / stagnate；反：keep improving', memory: '和 plateau 一起记：撞上平台期' },
+    'sound foolish': { example: 'You have to be willing to sound foolish when learning.', collocation: 'sound + 形容词（听起来…）', roots: 'sound 作连系动词 + foolish（愚蠢的）', synonym: '近：look silly；反：sound sensible', memory: 'sound 不只有“声音”，还表示“听起来”' },
+    'rigid': { example: 'The rules were too rigid to allow any creativity.', collocation: 'rigid rules · rigid structure · become rigid', roots: 'rig-（僵硬）+ -id → 僵硬的', synonym: '近：inflexible；反：flexible', memory: 'rigid = 僵硬的 → 规则 / 思维僵化' },
+    'new vocabulary': { example: 'Retention depends on using new vocabulary in real situations.', collocation: 'build / acquire vocabulary', roots: 'new（新的）+ vocabulary（词汇）', synonym: '近：new words / lexis；反：old vocabulary', memory: '记搭配：use new vocabulary in real situations' }
+  };
+
+  var items = [
+    { id: 'w1', kind: '单词', lemma: 'plateau', phonetic: '/ˈplætəʊ/', pos: 'n.', def: '平台期；停滞期', level: 'CET6 · 雅思 · 托福', status: 'learning', count: 4, first: '2026-10-08', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '学习几个月后出现的进步停滞期', encounters: [
+      { q: 'It is the <b>plateau</b> that arrives a few months in, when progress becomes invisible.', src: 'Why adults can still become fluent in a new language · 2026-12-16' },
+      { q: 'Every learner hits a <b>plateau</b> — the trick is to change the kind of practice.', src: 'How to practise smarter · 2026-11-02' }
+    ] },
+    { id: 'w2', kind: '单词', lemma: 'immersion', phonetic: '/ɪˈmɜːʃn/', pos: 'n.', def: '沉浸；浸入式学习', level: 'CET6 · 雅思', status: 'learning', count: 2, first: '2026-12-01', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '', encounters: [
+      { q: '<b>Immersion</b> helps, but simply living in a country where the language is spoken is not a magic solution.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w3', kind: '单词', lemma: 'retention', phonetic: '/rɪˈtenʃn/', pos: 'n.', def: '保持；记忆留存', level: 'CET4 · CET6 · 雅思', status: 'new', count: 1, first: '2026-12-16', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '', encounters: [
+      { q: '<b>Retention</b> depends on using new vocabulary in real situations.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w4', kind: '单词', lemma: 'deliberate', phonetic: '/dɪˈlɪbərət/', pos: 'adj.', def: '刻意的；有目的的', level: 'CET4 · CET6 · 雅思', status: 'learning', count: 3, first: '2026-11-16', last: '2026-12-16', source: 'Why adults can still become fluent…', note: 'deliberate practice 刻意练习', encounters: [
+      { q: 'Without <b>deliberate</b> practice, many learners settle into a comfortable routine.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w5', kind: '单词', lemma: 'resilience', phonetic: '/rɪˈzɪliəns/', pos: 'n.', def: '韧性；恢复力', level: 'CET6 · 雅思 · 托福', status: 'new', count: 1, first: '2026-12-16', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '', encounters: [
+      { q: 'Fluency is less a gift than a habit — one that rewards <b>resilience</b> more than talent.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w6', kind: '单词', lemma: 'subtle', phonetic: '/ˈsʌtl/', pos: 'adj.', def: '微妙的；细微的', level: 'CET4 · CET6 · 雅思', status: 'learning', count: 5, first: '2026-10-22', last: '2026-12-10', source: 'Inside the race to build quieter cities', note: '', encounters: [
+      { q: 'Adults can learn to hear <b>subtle</b> differences in sound that children notice automatically.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w7', kind: '单词', lemma: 'awkward', phonetic: '/ˈɔːkwəd/', pos: 'adj.', def: '别扭的；尴尬的', level: 'CET4 · CET6', status: 'new', count: 1, first: '2026-12-16', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '', encounters: [
+      { q: 'It feels <b>awkward</b> at first, yet that awkwardness is a sign that the learning is doing its job.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w8', kind: '单词', lemma: 'compound', phonetic: '/kəmˈpaʊnd/', pos: 'v.', def: '累积；加剧', level: 'CET4 · CET6', status: 'learning', count: 2, first: '2026-11-30', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '', encounters: [
+      { q: 'Those who understand that fluency is not a straight line are more likely to keep going long enough for the results to <b>compound</b>.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w9', kind: '单词', lemma: 'discouraged', phonetic: '/dɪsˈkʌrɪdʒd/', pos: 'adj.', def: '气馁的；灰心的', level: 'CET4 · CET6 · 雅思', status: 'mastered', count: 6, first: '2026-09-18', last: '2026-11-20', source: 'A short history of the humble paper cup', note: '', encounters: [
+      { q: 'Learners who expect steady improvement feel <b>discouraged</b> and quit.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] },
+    { id: 'w10', kind: '短语', lemma: 'hit a plateau', phonetic: '', pos: 'phr.', def: '进入平台期；停滞不前', level: '雅思', status: 'learning', count: 2, first: '2026-11-02', last: '2026-12-16', source: 'How to practise smarter', note: '比单记 plateau 更容易在阅读中复用', encounters: [
+      { q: 'After six weeks of study, many learners <b>hit a plateau</b>.', src: 'How to practise smarter · 2026-11-02' }
+    ] },
+    { id: 'w11', kind: '短语', lemma: 'sound foolish', phonetic: '', pos: 'phr.', def: '听起来很傻；出洋相', level: '雅思 · 托福', status: 'ignored', count: 1, first: '2026-12-16', last: '2026-12-16', source: 'Why adults can still become fluent…', note: '已忽略，不再生成卡片', encounters: [
+      { q: 'What they lack is time, patience, and a willingness to <b>sound foolish</b>.', src: 'Why adults can still become fluent in a new language · 2026-12-16' }
+    ] }
+  ];
+  /* 合并阅读器里新加入笔记本的词条 */
+  var addedWords = V.store.get('vocaevo_reader_words_v1', {});
+  if (addedWords && typeof addedWords === 'object' && !Array.isArray(addedWords)) {
+    Object.keys(addedWords).forEach(function (key) {
+      var w = addedWords[key];
+      if (!w || !w.w) return;
+      var exists = items.some(function (x) { return x.lemma.toLowerCase() === w.w.toLowerCase(); });
+      if (exists) return;
+      items.unshift({
+        id: 'rw-' + key,
+        kind: /\s/.test(w.w) ? '短语' : '单词',
+        lemma: w.w,
+        phonetic: w.phon || '',
+        pos: w.pos || '—',
+        def: w.def || 'AI 释义',
+        level: w.level || '待 AI 标注',
+        status: 'new',
+        count: 1,
+        first: '2026-12-17',
+        last: '2026-12-17',
+        source: w.source || 'Why adults can still become fluent in a new language',
+        note: '',
+        encounters: [
+          { q: V.esc(w.context || w.w), src: (w.source || 'Why adults can still become fluent in a new language') + ' · 2026-12-16' }
+        ]
+      });
+    });
+  }
+
+  function levelBadges(level) {
+    if (!level) return '<span class="muted">—</span>';
+    return String(level).split('·').map(function (t) {
+      return '<span class="level-badge">' + V.esc(t.trim()) + '</span>';
+    }).join('');
+  }
+  function getWordExtras(x) {
+    var custom = WORD_EXTRAS[x.lemma.toLowerCase()] || {};
+    var encounter = (x.encounters && x.encounters[0]) ? x.encounters[0].q.replace(/<[^>]+>/g, '') : '';
+    return {
+      example: custom.example || encounter || ('The word “' + x.lemma + '” appears in this article.'),
+      collocation: custom.collocation || '—',
+      roots: custom.roots || '词根词缀分析将由 LLM 根据该词生成（原型占位）。',
+      synonym: custom.synonym || '—',
+      memory: custom.memory || '把「' + x.lemma + '」放回原句语境中记忆，比孤立背诵更有效。'
+    };
+  }
+
+  var status = 'all';
+  var kind = 'all';
+  var keyword = '';
+  var wordCache = {};
+  var currentWordId = null;
+
+  function countBy(s) { return items.filter(function (x) { return x.status === s; }).length; }
+  function renderCounts() {
+    document.getElementById('cnt-all').textContent = items.length;
+    ['new', 'learning', 'mastered', 'ignored'].forEach(function (s) {
+      document.getElementById('cnt-' + s).textContent = countBy(s);
+    });
+    document.getElementById('stat-demo').textContent = '本页演示 ' + items.length + ' 条';
+    document.getElementById('stat-new').textContent = countBy('new');
+    document.getElementById('stat-learning').textContent = countBy('learning');
+    document.getElementById('stat-mastered').textContent = '本页演示 ' + countBy('mastered') + ' 条 · 仅按状态计数';
+    document.getElementById('tab-count-words').textContent = items.length;
+  }
+  function filtered() {
+    return items.filter(function (x) {
+      if (status !== 'all' && x.status !== status) return false;
+      if (kind !== 'all' && x.kind !== kind) return false;
+      if (keyword && (x.lemma + ' ' + x.def + ' ' + (x.level || '')).toLowerCase().indexOf(keyword.toLowerCase()) === -1) return false;
+      return true;
+    });
+  }
+  function renderTable() {
+    var list = filtered();
+    var tbody = document.getElementById('lex-tbody');
+    document.getElementById('lex-empty').classList.toggle('hidden', list.length > 0);
+    tbody.innerHTML = list.map(function (x) {
+      var st = STATUS[x.status];
+      var tagIds = V.getAssignedTagIds('word', x.id);
+      return '<tr class="lex-item" data-id="' + x.id + '" tabindex="0">' +
+        '<td><div class="cell-main">' + V.esc(x.lemma) + '</div><div class="cell-sub">' + (x.phonetic ? x.phonetic : '—') + ' · ' + x.kind + ' · ' + x.pos + '</div></td>' +
+        '<td><div>' + V.esc(x.def) + '</div>' + (tagIds.length ? '<div class="cell-sub" style="margin-top:4px">' + V.tagChipsHtml(tagIds, '') + '</div>' : '') + '</td>' +
+        '<td><div class="word-cell-levels">' + levelBadges(x.level) + '</div></td>' +
+        '<td><span class="badge ' + st.cls + '">' + st.label + '</span></td>' +
+        '<td class="nowrap">' + x.count + ' 次</td>' +
+        '<td class="nowrap">' + x.last + '</td>' +
+      '</tr>';
+    }).join('');
+    V.qsa('#lex-tbody .lex-item').forEach(function (tr) {
+      tr.addEventListener('click', function () { openWordModal(tr.getAttribute('data-id')); });
+      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') openWordModal(tr.getAttribute('data-id')); });
+    });
+  }
+
+  /* ---------- 词条弹窗 ---------- */
+  function openWordModal(id) {
+    currentWordId = id;
+    var x = items.filter(function (i) { return i.id === id; })[0];
+    if (!x) return;
+    if (!wordCache[id]) wordCache[id] = { selected: {}, fetched: null };
+    renderWordModal();
+    V.openModal('word-modal');
+  }
+  function renderWordModal() {
+    var x = items.filter(function (i) { return i.id === currentWordId; })[0];
+    if (!x) return;
+    var cache = wordCache[x.id];
+    var st = STATUS[x.status];
+    var extras = getWordExtras(x);
+    var body = document.getElementById('word-modal-body');
+    body.innerHTML = '' +
+      '<div class="word-modal-head">' +
+        '<div class="grow">' +
+          '<div class="word-title-row">' +
+            '<span class="word-modal-word">' + V.esc(x.lemma) + '</span>' +
+            '<span class="badge badge-outline word-encounter-badge">遇见 ' + x.count + ' 次</span>' +
+            '<span class="word-level-inline"><span class="word-level-label">单词等级</span>' + levelBadges(x.level) + '</span>' +
+          '</div>' +
+          '<div class="word-modal-phon">' + (x.phonetic || '（短语无音标）') + ' · ' + V.esc(x.pos) + ' · ' + x.kind + '</div>' +
+        '</div>' +
+        '<span class="badge ' + st.cls + '" id="word-status-badge">' + st.label + '</span>' +
+      '</div>' +
+      '<div class="word-summary">' +
+        '<div class="wmeta-row"><span class="wmeta-label">词义</span><span class="wmeta-main">' + V.esc(x.def) + '</span><span class="badge badge-ai">AI</span></div>' +
+        (x.note ? '<div class="wmeta-row"><span class="wmeta-label"></span><span class="wmeta-note">备注：' + V.esc(x.note) + '</span></div>' : '') +
+        (x.userDef ? '<div class="wmeta-row"><span class="wmeta-label"></span><span class="wmeta-note">我的释义：' + V.esc(x.userDef) + '</span></div>' : '') +
+      '</div>' +
+      '<div class="word-note-toggle-row">' +
+        '<button type="button" class="word-note-toggle" id="toggle-user-def" aria-expanded="false" aria-controls="user-def-panel"><span class="caret">▾</span>我的释义（可选）<span class="muted">优先于 AI 释义</span></button>' +
+      '</div>' +
+      '<div class="word-note-compact hidden" id="user-def-panel">' +
+        '<textarea class="textarea" id="lex-user-def" rows="3" placeholder="写下你自己的理解、记忆钩子或用法…">' + V.esc(x.userDef || '') + '</textarea>' +
+        '<div class="word-note-actions"><span class="xsmall muted">仅自己可见 · 优先于 AI 释义</span><button class="btn btn-soft btn-sm" id="lex-save-def">保存我的释义</button></div>' +
+      '</div>' +
+      '<div class="modal-section">' +
+        '<div class="modal-section-title">标签 <span class="badge badge-outline">统一标签</span> <span class="badge badge-ai" id="word-tag-source">AI 推荐</span></div>' +
+        '<div class="row wrap gap-8" style="align-items:center"><div class="tag-chip-list" id="word-tag-chips"></div><button type="button" class="btn btn-ghost btn-sm" id="word-tag-edit">选择标签</button></div>' +
+      '</div>' +
+      '<div class="ai-fetch-box word-ai-box">' +
+        '<div class="modal-section-title" style="margin-bottom:2px">从 AI 拉取内容 <span class="badge badge-ai">按需</span></div>' +
+        '<div class="hint" style="margin-bottom:0">选择你需要的系统预定义内容，点击按钮后由 AI 生成；可多选。</div>' +
+        '<div class="ai-options" id="word-ai-options">' +
+          WORD_AI_OPTIONS.map(function (o) {
+            var sel = !!(cache.selected && cache.selected[o.key]);
+            return '<button type="button" class="ai-option' + (sel ? ' selected' : '') + '" data-word-ai="' + o.key + '"><span class="tick">' + (sel ? '✓' : '＋') + '</span>' + o.label + '</button>';
+          }).join('') +
+        '</div>' +
+        '<button class="btn btn-primary btn-sm" id="word-ai-fetch">从 AI 拉取所选内容</button>' +
+        '<div class="ai-result" id="word-ai-result"></div>' +
+      '</div>' +
+      '<div class="divider"></div>' +
+      '<div class="modal-section-title" style="margin-bottom:2px">遇见语境</div>' +
+      '<div class="word-encounters">' + x.encounters.map(function (e, i) {
+        return '<div class="lex-encounter"><span class="num">' + (i + 1) + '</span><div><div class="q">' + e.q + '</div><div class="src">' + V.esc(e.src) + '</div></div></div>';
+      }).join('') + '</div>' +
+      '<div class="row wrap mt-12" style="justify-content:space-between">' +
+        '<a class="link small" href="reader.html">打开来源文章 →</a>' +
+        '<span class="xsmall muted">首次遇见 ' + x.first + ' · 最近 ' + x.last + ' · 模型：演示 · prompt v1</span>' +
+      '</div>';
+
+    renderWordFooter(x);
+
+    var wordTagIds = V.getAssignedTagIds('word', x.id);
+    var wordTagChips = document.getElementById('word-tag-chips');
+    function paintWordTags() {
+      wordTagChips.innerHTML = V.tagChipsHtml(wordTagIds, '未选择标签');
+      var srcBadge = document.getElementById('word-tag-source');
+      if (srcBadge) {
+        var src = V.getTagSource('word', x.id);
+        srcBadge.textContent = src === 'user' ? '已手动调整' : 'AI 推荐';
+        srcBadge.className = 'badge ' + (src === 'user' ? 'badge-amber' : 'badge-ai');
+      }
+    }
+    paintWordTags();
+    document.getElementById('word-tag-edit').addEventListener('click', function () {
+      V.openTagPicker({
+        title: '为词条选择标签',
+        selected: wordTagIds,
+        onSave: function (ids) {
+          wordTagIds = ids;
+          V.setAssignedTagIds('word', x.id, ids);
+          paintWordTags();
+          renderTable();
+          V.toast('已保存「' + x.lemma + '」的标签');
+        }
+      });
+    });
+
+    var toggleDef = document.getElementById('toggle-user-def');
+    var defPanel = document.getElementById('user-def-panel');
+    toggleDef.addEventListener('click', function () {
+      var willOpen = defPanel.classList.contains('hidden');
+      defPanel.classList.toggle('hidden', !willOpen);
+      toggleDef.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen) document.getElementById('lex-user-def').focus();
+    });
+
+    function renderWordAIResult() {
+      var box = document.getElementById('word-ai-result');
+      if (!box) return;
+      if (!cache.fetched || !cache.fetched.length) { box.innerHTML = ''; return; }
+      box.innerHTML = cache.fetched.map(function (key) {
+        var opt = WORD_AI_OPTIONS.filter(function (o) { return o.key === key; })[0];
+        return '<div class="ai-result-block"><div class="k">' + (opt ? opt.label : key) + ' <span class="badge badge-ai">AI</span></div>' + V.esc(extras[key] || '—') + '</div>';
+      }).join('');
+    }
+    renderWordAIResult();
+
+    V.qsa('#word-ai-options [data-word-ai]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var key = b.getAttribute('data-word-ai');
+        cache.selected = cache.selected || {};
+        cache.selected[key] = !cache.selected[key];
+        b.classList.toggle('selected', cache.selected[key]);
+        b.querySelector('.tick').textContent = cache.selected[key] ? '✓' : '＋';
+      });
+    });
+    document.getElementById('word-ai-fetch').addEventListener('click', function () {
+      var keys = Object.keys(cache.selected || {}).filter(function (k) { return cache.selected[k]; });
+      if (!keys.length) { V.toast('请先选择要拉取的内容（例如：例句）', 'warn'); return; }
+      var btn = this;
+      btn.disabled = true;
+      var box = document.getElementById('word-ai-result');
+      box.innerHTML = '<div class="ai-result-empty"><span class="spinner" style="display:inline-block;vertical-align:-2px;margin-right:6px;color:var(--brand)"></span>AI 正在生成所选内容（演示）…</div>';
+      setTimeout(function () {
+        btn.disabled = false;
+        cache.fetched = keys;
+        renderWordAIResult();
+        V.toast('AI 已返回 ' + keys.length + ' 项内容（演示）');
+      }, 550);
+    });
+    document.getElementById('lex-save-def').addEventListener('click', function () {
+      var val = document.getElementById('lex-user-def').value.trim();
+      if (!val) { V.toast('先写点内容再保存', 'warn'); return; }
+      x.userDef = val;
+      renderWordModal();
+      V.toast('已保存我的释义，将优先于 AI 释义展示');
+    });
+  }
+  /* 词条状态按钮：固定在词条弹窗底部，滚动内容时始终可见 */
+  function renderWordFooter(x) {
+    var foot = document.getElementById('word-modal-foot');
+    var opts = [
+      { key: 'learning', label: '学习中' },
+      { key: 'mastered', label: '已掌握' },
+      { key: 'ignored', label: '已忽略' }
+    ];
+    foot.innerHTML = '' +
+      '<div class="wstatus-group" role="group" aria-label="词条状态">' +
+        opts.map(function (o) {
+          return '<button type="button" class="wstatus-btn' + (x.status === o.key ? ' active' : '') + '" data-set-status="' + o.key + '" aria-pressed="' + (x.status === o.key ? 'true' : 'false') + '">' + o.label + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="wfoot-hint">已掌握 / 已忽略时卡片暂停但保留</div>';
+    V.qsa('#word-modal-foot [data-set-status]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var next = b.getAttribute('data-set-status');
+        if (x.status === next) return;
+        x.status = next;
+        var badge = document.getElementById('word-status-badge');
+        if (badge) { badge.className = 'badge ' + STATUS[next].cls; badge.textContent = STATUS[next].label; }
+        renderCounts();
+        renderTable();
+        renderWordFooter(x);
+        V.toast('「' + x.lemma + '」已标记为' + STATUS[x.status].label + (next === 'ignored' || next === 'mastered' ? '，卡片暂停但保留' : ''));
+      });
+    });
+  }
+
+  document.getElementById('lex-search').addEventListener('input', function (e) {
+    keyword = e.target.value.trim();
+    renderTable();
+  });
+  V.qsa('#kind-chips .chip').forEach(function (c) {
+    c.addEventListener('click', function () {
+      V.qsa('#kind-chips .chip').forEach(function (x) { x.classList.remove('active'); });
+      c.classList.add('active');
+      kind = c.getAttribute('data-kind');
+      renderTable();
+    });
+  });
+  V.qsa('#status-tabs .tab').forEach(function (t) {
+    t.addEventListener('click', function () {
+      V.qsa('#status-tabs .tab').forEach(function (x) { x.classList.remove('active'); });
+      t.classList.add('active');
+      status = t.getAttribute('data-status');
+      renderTable();
+    });
+  });
+
+  /* =========================================================
+     二、句子数据和 AI 预置内容
+     ========================================================= */
+  var CURRENT_SOURCE = 'Why adults can still become fluent in a new language';
+  var SENTENCE_AI_OPTIONS = [
+    { key: 'structure', label: '句子结构分析' },
+    { key: 'grammar', label: '语法要点' },
+    { key: 'keywords', label: '关键词汇' },
+    { key: 'imitation', label: '仿写例句' }
+  ];
+  var SENTENCE_EXTRAS = {
+    'Fluency, in the end, is less a gift than a habit — one that rewards resilience more than talent.': {
+      structure: '主干：Fluency is less a gift than a habit（主系表）。in the end 为插入语；破折号后 one that rewards resilience more than talent 是同位语 + that 引导的定语从句，one 指代 a habit。',
+      grammar: 'less A than B：与其说是 A，不如说是 B；one that…：one 作同位语，that 在定语从句中作主语；rewards 用第三人称单数。',
+      keywords: 'fluency 流利 · gift 天赋 · habit 习惯 · reward 奖励 · resilience 韧性 · talent 才华',
+      imitation: 'Reading is less a talent than a daily habit — one that rewards patience more than speed.'
+    },
+    'It is the plateau that arrives a few months in, when progress becomes invisible.': {
+      structure: '强调句：It is … that …（强调主语 the plateau）；that arrives a few months in 为定语从句；when progress becomes invisible 为时间状语从句。',
+      grammar: 'It is + 被强调部分 + that + 其余部分；in 表示“在这之后”；progress 作主语，becomes 为系动词。',
+      keywords: 'plateau 平台期 · arrive 到来 · progress 进步 · invisible 看不见的',
+      imitation: 'It is consistency that matters most, when motivation becomes invisible.'
+    },
+    'Immersion helps, but simply living in a country where the language is spoken is not a magic solution.': {
+      structure: '并列复合句：Immersion helps 与 simply living in a country … is not a magic solution 由 but 并列；living in a country 是动名词短语作主语；where the language is spoken 为定语从句。',
+      grammar: '动名词短语作主语时谓语用单数（is）；where 引导定语从句修饰 country；is spoken 为被动语态。',
+      keywords: 'immersion 沉浸 · simply 仅仅 · magic solution 魔法般的解决方案 · spoken 被说的',
+      imitation: 'Grammar practice helps, but simply memorising rules is not a magic solution.'
+    },
+    'A library is one of the few places where you are welcome to stay without buying anything.': {
+      structure: '主干：A library is one of the few places；where you are welcome to stay without buying anything 为定语从句修饰 places。',
+      grammar: 'one of the few + 复数名词；where 关系副词作地点状语；be welcome to do 表示“被欢迎做某事”。',
+      keywords: 'neighbourhood 社区 · welcome 欢迎 · stay 停留 · without 不需要',
+      imitation: 'A park is one of the few places where you can rest without spending money.'
+    },
+    'The biggest barrier is rarely grammar.': {
+      structure: '简单句（主系表）：The biggest barrier（主语）+ is（系动词）+ rarely grammar（表语）；rarely 为频度副词修饰表语。',
+      grammar: 'rarely 表示“很少、罕见地”，位置在 be 动词之后；barrier 与 grammar 均为不可数/可数名词的恰当形式。',
+      keywords: 'barrier 障碍 · rarely 很少 · grammar 语法',
+      imitation: 'The biggest challenge is rarely talent.'
+    }
+  };
+  function getSentenceExtras(s) {
+    var ex = SENTENCE_EXTRAS[s.text] || {};
+    return {
+      structure: ex.structure || '句子结构分析（AI 演示）：主干 + 修饰成分。真实产品中，LLM 会按主谓宾 / 从句 / 非谓语等结构拆解该句。',
+      grammar: ex.grammar || '语法要点（AI 演示）：关注时态、主谓一致与连接词的使用。',
+      keywords: ex.keywords || '关键词汇（AI 演示）：可从句子中挑选 2–3 个目标词加入笔记本的「词条」。',
+      imitation: ex.imitation || '仿写例句（AI 演示）：保持原句结构，替换主题词写一个新句子。'
+    };
+  }
+  var BASE = [
+    {
+      id: 's1',
+      text: 'Fluency, in the end, is less a gift than a habit — one that rewards resilience more than talent.',
+      translation: '流利与其说是天赋，不如说是一种习惯——它更奖励韧性而非天赋。',
+      source: CURRENT_SOURCE, site: 'The Daily Lens', date: '2026-12-16', addedAt: '2026-12-16', base: true
+    },
+    {
+      id: 's2',
+      text: 'It is the plateau that arrives a few months in, when progress becomes invisible.',
+      translation: '那就是几个月后出现的平台期——进步变得看不见了。',
+      source: CURRENT_SOURCE, site: 'The Daily Lens', date: '2026-12-16', addedAt: '2026-12-16', base: true
+    },
+    {
+      id: 's3',
+      text: 'Immersion helps, but simply living in a country where the language is spoken is not a magic solution.',
+      translation: '沉浸式学习有帮助，但仅仅住在说这种语言的国家并不是魔法般的解决方案。',
+      source: CURRENT_SOURCE, site: 'The Daily Lens', date: '2026-12-16', addedAt: '2026-12-16', base: true
+    },
+    {
+      id: 's4',
+      text: 'A library is one of the few places where you are welcome to stay without buying anything.',
+      translation: '图书馆是少数几个不用买东西也欢迎你停留的地方之一。',
+      source: 'The quiet return of the neighbourhood library', site: 'Civic Journal', date: '2026-12-08', addedAt: '2026-12-08', base: true
+    }
+  ];
+  var SENTENCE_KEY = 'vocaevo_reader_sentences_v1';
+  var localSentences = V.store.get(SENTENCE_KEY, []);
+  if (!Array.isArray(localSentences)) localSentences = [];
+  function norm(t) { return (t || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+  var seen = {};
+  var sentenceItems = [];
+  localSentences.forEach(function (s) {
+    if (!s || !s.text) return;
+    var k = norm(s.text);
+    if (seen[k]) return;
+    seen[k] = true;
+    sentenceItems.push({
+      id: s.id || ('s' + Math.random().toString(36).slice(2)),
+      text: s.text,
+      translation: s.translation || '',
+      source: s.source || CURRENT_SOURCE,
+      site: s.site || 'The Daily Lens',
+      date: s.date || '2026-12-17',
+      addedAt: s.addedAt || '2026-12-17',
+      base: BASE.some(function (b) { return b.id === s.id || norm(b.text) === k; })
+    });
+  });
+  BASE.forEach(function (s) {
+    var k = norm(s.text);
+    if (seen[k]) return;
+    seen[k] = true;
+    sentenceItems.push(Object.assign({}, s));
+  });
+
+  var sentenceKeyword = '';
+  var sentenceFilter = 'all';
+  var sentenceCache = {};
+  var currentSentenceId = null;
+
+  function renderSentences() {
+    var list = sentenceItems.filter(function (s) {
+      if (sentenceFilter === 'current' && s.source !== CURRENT_SOURCE) return false;
+      if (sentenceFilter === 'other' && s.source === CURRENT_SOURCE) return false;
+      if (sentenceKeyword && (s.text + ' ' + s.translation + ' ' + s.source).toLowerCase().indexOf(sentenceKeyword.toLowerCase()) === -1) return false;
+      return true;
+    });
+    document.getElementById('sentence-count').textContent = '共 ' + list.length + ' 句';
+    document.getElementById('sentence-empty').classList.toggle('hidden', list.length > 0);
+    document.getElementById('tab-count-sentences').textContent = sentenceItems.length;
+    document.getElementById('sentence-list').innerHTML = list.map(function (s) {
+      var sTagIds = V.getAssignedTagIds('sentence', s.id);
+      return '<article class="sentence-book-card" data-id="' + V.esc(s.id) + '" data-open-sentence="' + V.esc(s.id) + '" tabindex="0">' +
+        '<div class="sb-main">' +
+          '<div class="sb-quote">“' + V.esc(s.text) + '”</div>' +
+          '<div class="sb-meta">' +
+            '<span>来源：' + V.esc(s.source) + '</span><span>·</span><span>' + V.esc(s.site) + '</span><span>·</span><span>' + V.esc(s.date) + '</span>' +
+            (s.translation ? '<span class="badge badge-ai">AI 译文</span>' : '<span class="badge badge-outline">译文待拉取</span>') +
+            (!s.base ? '<span class="badge badge-green">刚加入</span>' : '') +
+            (sTagIds.length ? '<span class="kb-tags">' + V.tagChipsHtml(sTagIds, '') + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="sb-actions">' +
+          '<button class="btn btn-soft btn-sm" data-view-sentence="' + V.esc(s.id) + '">查看</button>' +
+          '<button class="btn btn-danger btn-sm" data-remove-sentence="' + V.esc(s.id) + '">移出</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+    V.qsa('#sentence-list .sentence-book-card').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('[data-remove-sentence]')) return;
+        openSentenceModal(card.getAttribute('data-id'));
+      });
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') openSentenceModal(card.getAttribute('data-id'));
+      });
+    });
+    V.qsa('#sentence-list [data-remove-sentence]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        removeSentence(b.getAttribute('data-remove-sentence'));
+      });
+    });
+    document.getElementById('sentence-demo-count').textContent = '本页展示 ' + sentenceItems.length + ' 句（含本次新增 ' + sentenceItems.filter(function (x) { return !x.base; }).length + ' 句）';
+  }
+  function removeSentence(id) {
+    var removed = sentenceItems.filter(function (x) { return x.id === id; })[0];
+    sentenceItems = sentenceItems.filter(function (x) { return x.id !== id; });
+    localSentences = localSentences.filter(function (x) { return x.id !== id; });
+    V.store.set(SENTENCE_KEY, localSentences);
+    renderSentences();
+    if (currentSentenceId === id) V.closeModal('sentence-modal');
+    V.toast('已移出笔记本' + (removed ? '：「' + removed.text.slice(0, 18) + '…」' : '') + '，文章中的高亮同步取消');
+  }
+
+  /* ---------- 句子弹窗 ---------- */
+  function openSentenceModal(id) {
+    currentSentenceId = id;
+    if (!sentenceCache[id]) sentenceCache[id] = { selected: {}, fetched: null };
+    renderSentenceModal();
+    V.openModal('sentence-modal');
+  }
+  function renderSentenceModal() {
+    var s = sentenceItems.filter(function (x) { return x.id === currentSentenceId; })[0];
+    if (!s) return;
+    var cache = sentenceCache[s.id];
+    var extras = getSentenceExtras(s);
+    var sTagIds = V.getAssignedTagIds('sentence', s.id);
+    var body = document.getElementById('sentence-modal-body');
+    body.innerHTML = '' +
+      '<div class="sentence-modal-quote">“' + V.esc(s.text) + '”</div>' +
+      '<div class="sentence-modal-meta"><span>来源：' + V.esc(s.source) + '</span><span>·</span><span>' + V.esc(s.site) + '</span><span>·</span><span>' + V.esc(s.date) + '</span>' + (!s.base ? '<span class="badge badge-green">刚加入</span>' : '') + '</div>' +
+      '<div class="sentence-modal-trans">' +
+        '<div class="k"><span class="badge badge-ai">AI 译文</span></div>' +
+        (s.translation ? V.esc(s.translation) : '<span class="muted">还没有译文。</span> <button class="btn btn-soft btn-sm" id="sentence-fetch-trans">拉取 AI 翻译</button>') +
+      '</div>' +
+      '<div class="modal-section" style="margin-top:12px">' +
+        '<div class="modal-section-title">标签 <span class="badge badge-outline">统一标签</span> <span class="badge badge-ai" id="sentence-tag-source">AI 推荐</span></div>' +
+        '<div class="row wrap gap-8" style="align-items:center"><div class="tag-chip-list" id="sentence-tag-chips"></div><button type="button" class="btn btn-ghost btn-sm" id="sentence-tag-edit">选择标签</button></div>' +
+      '</div>' +
+      '<div class="ai-fetch-box">' +
+        '<div class="modal-section-title" style="margin-bottom:4px">从 AI 拉取内容 <span class="badge badge-ai">按需</span></div>' +
+        '<div class="hint">选择你需要的系统预定义内容（例如：句子结构分析），点击按钮后由 AI 生成；可多选。</div>' +
+        '<div class="ai-options" id="sentence-ai-options">' +
+          SENTENCE_AI_OPTIONS.map(function (o) {
+            var sel = !!(cache.selected && cache.selected[o.key]);
+            return '<button type="button" class="ai-option' + (sel ? ' selected' : '') + '" data-sentence-ai="' + o.key + '"><span class="tick">' + (sel ? '✓' : '＋') + '</span>' + o.label + '</button>';
+          }).join('') +
+        '</div>' +
+        '<button class="btn btn-primary btn-sm" id="sentence-ai-fetch">从 AI 拉取所选内容</button>' +
+        '<div class="ai-result" id="sentence-ai-result"></div>' +
+      '</div>' +
+      '<div class="row wrap mt-16" style="justify-content:space-between">' +
+        '<a class="link small" href="reader.html">打开来源文章 →</a>' +
+        '<div class="row gap-8"><button class="btn btn-danger btn-sm" id="sentence-modal-remove">移出笔记本</button></div>' +
+      '</div>' +
+      '<div class="xsmall muted mt-8" style="text-align:right">模型：演示 · prompt v1 · AI 结果可一键纠错</div>';
+
+    function renderSentenceAIResult() {
+      var box = document.getElementById('sentence-ai-result');
+      if (!box) return;
+      if (!cache.fetched || !cache.fetched.length) { box.innerHTML = ''; return; }
+      box.innerHTML = cache.fetched.map(function (key) {
+        var opt = SENTENCE_AI_OPTIONS.filter(function (o) { return o.key === key; })[0];
+        return '<div class="ai-result-block"><div class="k">' + (opt ? opt.label : key) + ' <span class="badge badge-ai">AI</span></div>' + V.esc(extras[key] || '—') + '</div>';
+      }).join('');
+    }
+    renderSentenceAIResult();
+
+    var sTagChips = document.getElementById('sentence-tag-chips');
+    function paintSentenceTags() {
+      sTagChips.innerHTML = V.tagChipsHtml(sTagIds, '未选择标签');
+      var srcBadge = document.getElementById('sentence-tag-source');
+      if (srcBadge) {
+        var src = V.getTagSource('sentence', s.id);
+        srcBadge.textContent = src === 'user' ? '已手动调整' : 'AI 推荐';
+        srcBadge.className = 'badge ' + (src === 'user' ? 'badge-amber' : 'badge-ai');
+      }
+    }
+    paintSentenceTags();
+    document.getElementById('sentence-tag-edit').addEventListener('click', function () {
+      V.openTagPicker({
+        title: '为句子选择标签',
+        selected: sTagIds,
+        onSave: function (ids) {
+          sTagIds = ids;
+          V.setAssignedTagIds('sentence', s.id, ids);
+          paintSentenceTags();
+          renderSentences();
+          V.toast('已保存句子的标签');
+        }
+      });
+    });
+
+    var transBtn = document.getElementById('sentence-fetch-trans');
+    if (transBtn) {
+      transBtn.addEventListener('click', function () {
+        transBtn.disabled = true;
+        transBtn.textContent = 'AI 翻译中…';
+        setTimeout(function () {
+          s.translation = '（AI 译文演示）这句话的中文翻译将由大模型生成并在此展示。';
+          renderSentences();
+          renderSentenceModal();
+          V.toast('AI 译文已生成（演示）');
+        }, 500);
+      });
+    }
+    V.qsa('#sentence-ai-options [data-sentence-ai]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var key = b.getAttribute('data-sentence-ai');
+        cache.selected = cache.selected || {};
+        cache.selected[key] = !cache.selected[key];
+        b.classList.toggle('selected', cache.selected[key]);
+        b.querySelector('.tick').textContent = cache.selected[key] ? '✓' : '＋';
+      });
+    });
+    document.getElementById('sentence-ai-fetch').addEventListener('click', function () {
+      var keys = Object.keys(cache.selected || {}).filter(function (k) { return cache.selected[k]; });
+      if (!keys.length) { V.toast('请先选择要拉取的内容（例如：句子结构分析）', 'warn'); return; }
+      var btn = this;
+      btn.disabled = true;
+      document.getElementById('sentence-ai-result').innerHTML = '<div class="ai-result-empty"><span class="spinner" style="display:inline-block;vertical-align:-2px;margin-right:6px;color:var(--brand)"></span>AI 正在生成所选内容（演示）…</div>';
+      setTimeout(function () {
+        btn.disabled = false;
+        cache.fetched = keys;
+        renderSentenceAIResult();
+        V.toast('AI 已返回 ' + keys.length + ' 项内容（演示）');
+      }, 550);
+    });
+    document.getElementById('sentence-modal-remove').addEventListener('click', function () {
+      removeSentence(s.id);
+    });
+  }
+
+  document.getElementById('sentence-search').addEventListener('input', function (e) {
+    sentenceKeyword = e.target.value.trim();
+    renderSentences();
+  });
+  V.qsa('#sentence-filter .chip').forEach(function (c) {
+    c.addEventListener('click', function () {
+      V.qsa('#sentence-filter .chip').forEach(function (x) { x.classList.remove('active'); });
+      c.classList.add('active');
+      sentenceFilter = c.getAttribute('data-sf');
+      renderSentences();
+    });
+  });
+
+  /* =========================================================
+     三、小知识
+     ========================================================= */
+  var KNOWLEDGE_KEY = 'vocaevo_reader_knowledge_v1';
+  var KB_CLASS = { '历史常识': 'badge-amber', '文化背景': 'badge-blue', '词汇延伸': 'badge-rose', '科学常识': 'badge-green', '语言表达': 'badge-outline', '其他': 'badge-outline' };
+  var BASE_KNOWLEDGE = [
+    {
+      id: 'k1', category: '文化背景',
+      quote: 'What they lack is time, patience, and a willingness to sound foolish.',
+      content: '在二语学习研究中，“愿意听起来很傻”（willingness to sound foolish）被视为口语进步的重要前提：成人学习者往往因为害怕犯错而减少开口，反而错过反馈机会。',
+      aiOptions: ['文化背景'],
+      aiBlocks: [{ type: '文化背景', text: '在二语学习研究中，“愿意听起来很傻”（willingness to sound foolish）被视为口语进步的重要前提：成人学习者往往因为害怕犯错而减少开口，反而错过反馈机会。' }],
+      supplement: '',
+      source: CURRENT_SOURCE, site: 'The Daily Lens', date: '2026-12-16', addedAt: '2026-12-16', base: true
+    },
+    {
+      id: 'k2', category: '历史常识',
+      quote: 'A short history of the humble paper cup',
+      content: '一次性纸杯的普及与 20 世纪初公共卫生运动有关：城市推行“一杯一用”以减少共用杯具带来的疾病传播，随后被自动售货机和快餐业大规模采用。',
+      aiOptions: ['历史常识'],
+      aiBlocks: [{ type: '历史常识', text: '一次性纸杯的普及与 20 世纪初公共卫生运动有关：城市推行“一杯一用”以减少共用杯具带来的疾病传播，随后被自动售货机和快餐业大规模采用。' }],
+      supplement: '',
+      source: 'A short history of the humble paper cup', site: '手动粘贴', date: '2026-12-12', addedAt: '2026-12-12', base: true
+    },
+    {
+      id: 'k3', category: '文化背景',
+      quote: 'The quiet return of the neighbourhood library',
+      content: '英国的公共图书馆由地方议会运营，依据 1850 年《公共图书馆法》逐步普及；今天许多社区图书馆同时承担免费上网、求职辅导和儿童活动空间的功能。',
+      aiOptions: ['文化背景'],
+      aiBlocks: [{ type: '文化背景', text: '英国的公共图书馆由地方议会运营，依据 1850 年《公共图书馆法》逐步普及；今天许多社区图书馆同时承担免费上网、求职辅导和儿童活动空间的功能。' }],
+      supplement: '',
+      source: 'The quiet return of the neighbourhood library', site: 'Civic Journal', date: '2026-12-08', addedAt: '2026-12-08', base: true
+    }
+  ];
+  var localKnowledge = V.store.get(KNOWLEDGE_KEY, []);
+  if (!Array.isArray(localKnowledge)) localKnowledge = [];
+  var kbSeen = {};
+  var knowledgeItems = [];
+  function normalizeKnowledge(k, isBase) {
+    var blocks = Array.isArray(k.aiBlocks) && k.aiBlocks.length
+      ? k.aiBlocks.filter(function (b) { return b && b.text; }).map(function (b) { return { type: b.type || '其他', text: b.text }; })
+      : (k.content ? [{ type: k.category || '其他', text: k.content }] : []);
+    return {
+      id: k.id || ('k' + Math.random().toString(36).slice(2)),
+      category: k.category || (blocks[0] && blocks[0].type) || '其他',
+      quote: k.quote || '',
+      content: k.content || blocks.map(function (b) { return b.text; }).join('\n') || k.supplement || '',
+      aiOptions: Array.isArray(k.aiOptions) && k.aiOptions.length ? k.aiOptions.slice() : blocks.map(function (b) { return b.type; }),
+      aiBlocks: blocks,
+      supplement: k.supplement || '',
+      source: k.source || '手动记录',
+      site: k.site || '笔记本',
+      date: k.date || '2026-12-17',
+      addedAt: k.addedAt || '2026-12-17',
+      base: !!isBase
+    };
+  }
+  localKnowledge.forEach(function (k) {
+    if (!k || (!k.content && !(k.aiBlocks && k.aiBlocks.length))) return;
+    var key = norm(k.content || (k.aiBlocks || []).map(function (b) { return b.text; }).join(' '));
+    if (kbSeen[key]) return;
+    kbSeen[key] = true;
+    knowledgeItems.push(normalizeKnowledge(k, BASE_KNOWLEDGE.some(function (b) { return norm(b.content) === key || b.id === k.id; })));
+  });
+  BASE_KNOWLEDGE.forEach(function (k) {
+    var key = norm(k.content);
+    if (kbSeen[key]) return;
+    kbSeen[key] = true;
+    knowledgeItems.push(normalizeKnowledge(k, true));
+  });
+  var knowledgeKeyword = '';
+  var knowledgeFilter = 'all';
+  var knowledgeEditingId = null;
+  var currentKnowledgeId = null;
+
+  function kbBadge(cat) {
+    return '<span class="badge ' + (KB_CLASS[cat] || 'badge-outline') + '">' + V.esc(cat || '其他') + '</span>';
+  }
+  function kbBlocksOf(k) {
+    return (k.aiBlocks && k.aiBlocks.length) ? k.aiBlocks : [{ type: k.category || '其他', text: k.content || '' }];
+  }
+  function kbOptionsOf(k) {
+    var arr = [];
+    kbBlocksOf(k).forEach(function (b) { if (b.type && arr.indexOf(b.type) === -1) arr.push(b.type); });
+    return arr;
+  }
+  function renderKnowledge() {
+    var nodes = V.loadTagNodes();
+    var list = knowledgeItems.filter(function (k) {
+      var types = kbOptionsOf(k);
+      var kTagIds = V.getAssignedTagIds('knowledge', k.id);
+      if (knowledgeFilter !== 'all') {
+        var allowed = V.tagDescendantIds(nodes, knowledgeFilter);
+        if (!kTagIds.some(function (tid) { return allowed.indexOf(tid) !== -1; })) return false;
+      }
+      var hay = k.content + ' ' + (k.supplement || '') + ' ' + (k.quote || '') + ' ' + k.source + ' ' + types.join(' ') + ' ' +
+        kTagIds.map(function (tid) { return V.tagPath(nodes, tid); }).join(' ');
+      if (knowledgeKeyword && hay.toLowerCase().indexOf(knowledgeKeyword.toLowerCase()) === -1) return false;
+      return true;
+    });
+    document.getElementById('tab-count-knowledge').textContent = knowledgeItems.length;
+    document.getElementById('knowledge-demo-count').textContent = '本页展示 ' + knowledgeItems.length + ' 条（含本次新增 ' + knowledgeItems.filter(function (x) { return !x.base; }).length + ' 条）';
+    document.getElementById('knowledge-empty').classList.toggle('hidden', list.length > 0);
+    document.getElementById('knowledge-list').innerHTML = list.map(function (k) {
+      var blocks = kbBlocksOf(k);
+      var types = kbOptionsOf(k);
+      var preview = blocks.map(function (b) { return b.text; }).join(' ');
+      var cardTagIds = V.getAssignedTagIds('knowledge', k.id);
+      return '<article class="knowledge-card" data-knowledge-id="' + V.esc(k.id) + '" tabindex="0">' +
+        '<div class="kb-main">' +
+          '<div class="kb-head">' + types.map(kbBadge).join('') + '<span class="badge badge-ai">AI</span><span class="kb-date">' + V.esc(k.date) + '</span>' + (!k.base ? '<span class="badge badge-green">刚加入</span>' : '') + '</div>' +
+          '<div class="kb-content">' + V.esc(preview) + '</div>' +
+          (k.supplement ? '<div class="kb-supplement"><span class="k">我的补充</span>' + V.esc(k.supplement) + '</div>' : '') +
+          (cardTagIds.length ? '<div class="kb-tags" style="margin-top:8px">' + V.tagChipsHtml(cardTagIds, '') + '</div>' : '') +
+          (k.quote ? '<div class="kb-quote">“' + V.esc(k.quote) + '”</div>' : '') +
+          '<div class="kb-meta">来源：' + V.esc(k.source) + ' · ' + V.esc(k.site || '') + '</div>' +
+        '</div>' +
+        '<div class="kb-actions">' +
+          '<button type="button" class="btn btn-soft btn-sm" data-view-knowledge="' + V.esc(k.id) + '">阅读</button>' +
+          '<button type="button" class="btn btn-danger btn-sm" data-remove-knowledge="' + V.esc(k.id) + '">移出</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+    V.qsa('#knowledge-list .knowledge-card').forEach(function (card) {
+      card.addEventListener('click', function (e) {
+        if (e.target.closest('[data-remove-knowledge]')) return;
+        openKnowledgeView(card.getAttribute('data-knowledge-id'));
+      });
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') openKnowledgeView(card.getAttribute('data-knowledge-id'));
+      });
+    });
+    V.qsa('#knowledge-list [data-remove-knowledge]').forEach(function (b) {
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        removeKnowledge(b.getAttribute('data-remove-knowledge'));
+      });
+    });
+  }
+  function removeKnowledge(id) {
+    var removed = knowledgeItems.filter(function (x) { return x.id === id; })[0];
+    knowledgeItems = knowledgeItems.filter(function (x) { return x.id !== id; });
+    localKnowledge = localKnowledge.filter(function (x) { return x.id !== id; });
+    V.store.set(KNOWLEDGE_KEY, localKnowledge);
+    renderKnowledge();
+    if (currentKnowledgeId === id) V.closeModal('knowledge-view-modal');
+    V.toast('已移出小知识' + (removed ? '：「' + removed.content.slice(0, 16) + '…」' : ''));
+  }
+  function openKnowledgeView(id) {
+    currentKnowledgeId = id;
+    var k = knowledgeItems.filter(function (x) { return x.id === id; })[0];
+    if (!k) return;
+    var blocks = kbBlocksOf(k);
+    var types = kbOptionsOf(k);
+    var viewTagIds = V.getAssignedTagIds('knowledge', k.id);
+    var body = document.getElementById('knowledge-view-body');
+    body.innerHTML = '' +
+      '<div class="kb-view-head">' + types.map(kbBadge).join('') + '<span class="badge badge-ai">AI 生成</span><span class="kb-date">' + V.esc(k.date) + ' · ' + V.esc(k.source) + '</span></div>' +
+      blocks.map(function (b) {
+        return '<div class="kb-view-block"><div class="k">' + V.esc(b.type) + ' <span class="badge badge-ai">AI</span></div><div class="kb-view-content">' + V.esc(b.text) + '</div></div>';
+      }).join('') +
+      (k.supplement ? '<div class="kb-view-supplement"><div class="k">我的补充</div><div>' + V.esc(k.supplement) + '</div></div>' : '') +
+      '<div class="row wrap gap-8" style="margin-top:12px;align-items:center"><span class="xsmall muted">标签</span><span class="badge badge-ai" id="kb-view-tag-source">AI 推荐</span><div class="tag-chip-list" id="kb-view-tag-chips"></div><button type="button" class="btn btn-ghost btn-sm" id="kb-view-tag-edit">选择标签</button></div>' +
+      (k.quote ? '<div class="kb-view-quote"><div class="k">原文摘录</div>“' + V.esc(k.quote) + '”</div>' : '') +
+      '<div class="row wrap mt-16" style="justify-content:space-between">' +
+        '<span class="xsmall muted">复习时读一读即可 · 不进入 FSRS 队列</span>' +
+        '<div class="row gap-8"><button type="button" class="btn btn-soft btn-sm" id="kb-edit-btn">编辑</button><button type="button" class="btn btn-danger btn-sm" id="kb-remove-btn">移出笔记本</button></div>' +
+      '</div>';
+    var viewChips = document.getElementById('kb-view-tag-chips');
+    function paintViewTags() {
+      viewChips.innerHTML = V.tagChipsHtml(viewTagIds, '未选择标签');
+      var srcBadge = document.getElementById('kb-view-tag-source');
+      if (srcBadge) {
+        var src = V.getTagSource('knowledge', k.id);
+        srcBadge.textContent = src === 'user' ? '已手动调整' : 'AI 推荐';
+        srcBadge.className = 'badge ' + (src === 'user' ? 'badge-amber' : 'badge-ai');
+      }
+    }
+    paintViewTags();
+    document.getElementById('kb-view-tag-edit').addEventListener('click', function () {
+      V.openTagPicker({
+        title: '为小知识选择标签',
+        selected: viewTagIds,
+        onSave: function (ids) {
+          viewTagIds = ids;
+          V.setAssignedTagIds('knowledge', k.id, ids, 'user');
+          paintViewTags();
+          renderKnowledge();
+          V.toast('已保存小知识的标签');
+        }
+      });
+    });
+    document.getElementById('kb-edit-btn').addEventListener('click', function () {
+      V.closeModal('knowledge-view-modal');
+      openKnowledgeForm(k.id);
+    });
+    document.getElementById('kb-remove-btn').addEventListener('click', function () { removeKnowledge(k.id); });
+    V.openModal('knowledge-view-modal');
+  }
+  var kbSelected = {};
+  var kbDraftBlocks = [];
+  var kbTagIds = [];
+  var kbTagSource = 'ai';
+  function paintKbFormTags() {
+    var el = document.getElementById('kb-tag-chips');
+    if (el) el.innerHTML = V.tagChipsHtml(kbTagIds, '未选择标签');
+    var badge = document.getElementById('kb-tag-source');
+    if (badge) {
+      badge.textContent = kbTagSource === 'user' ? '已手动调整' : 'AI 推荐';
+      badge.className = 'badge ' + (kbTagSource === 'user' ? 'badge-amber' : 'badge-ai');
+    }
+  }
+  document.getElementById('kb-tag-pick').addEventListener('click', function () {
+    V.openTagPicker({
+      title: '为小知识选择标签',
+      selected: kbTagIds,
+      onSave: function (ids) {
+        kbTagIds = ids;
+        kbTagSource = 'user';
+        paintKbFormTags();
+      }
+    });
+  });
+  function renderKbOptions() {
+    var box = document.getElementById('kb-ai-options');
+    box.innerHTML = V.KNOWLEDGE_OPTIONS.map(function (opt) {
+      var sel = !!kbSelected[opt];
+      return '<button type="button" class="ai-option' + (sel ? ' selected' : '') + '" data-kb-option="' + V.esc(opt) + '"><span class="tick">' + (sel ? '✓' : '＋') + '</span>' + V.esc(opt) + '</button>';
+    }).join('');
+    V.qsa('#kb-ai-options [data-kb-option]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var key = b.getAttribute('data-kb-option');
+        kbSelected[key] = !kbSelected[key];
+        renderKbOptions();
+      });
+    });
+  }
+  function renderKbFormAIResult() {
+    var box = document.getElementById('kb-ai-result');
+    if (!box) return;
+    if (!kbDraftBlocks.length) { box.innerHTML = ''; return; }
+    box.innerHTML = kbDraftBlocks.map(function (b) {
+      return '<div class="ai-result-block"><div class="k">' + V.esc(b.type) + ' <span class="badge badge-ai">AI</span></div>' + V.esc(b.text) + '</div>';
+    }).join('');
+  }
+  function openKnowledgeForm(editId) {
+    knowledgeEditingId = editId || null;
+    var k = editId ? knowledgeItems.filter(function (x) { return x.id === editId; })[0] : null;
+    kbSelected = {};
+    kbDraftBlocks = [];
+    if (k) {
+      kbBlocksOf(k).forEach(function (b) {
+        kbSelected[b.type] = true;
+        kbDraftBlocks.push({ type: b.type, text: b.text });
+      });
+    } else {
+      kbSelected['文化背景'] = true;
+    }
+    document.getElementById('knowledge-form-title').textContent = k ? '编辑小知识' : '新增小知识';
+    document.getElementById('kb-source').value = k ? k.source : '';
+    document.getElementById('kb-quote').value = k ? (k.quote || '') : '';
+    document.getElementById('kb-supplement').value = k ? (k.supplement || '') : '';
+    kbTagIds = k ? V.getAssignedTagIds('knowledge', k.id) : [];
+    kbTagSource = k ? V.getTagSource('knowledge', k.id) : 'ai';
+    document.getElementById('kb-generate').disabled = false;
+    document.getElementById('kb-generate').textContent = '让 AI 生成';
+    renderKbOptions();
+    renderKbFormAIResult();
+    paintKbFormTags();
+    V.openModal('knowledge-form-modal');
+  }
+  function persistKnowledgeItem(item) {
+    var idx = localKnowledge.map(function (x) { return x.id; }).indexOf(item.id);
+    if (idx >= 0) localKnowledge[idx] = item; else localKnowledge.unshift(item);
+    V.store.set(KNOWLEDGE_KEY, localKnowledge);
+  }
+  document.getElementById('btn-add-knowledge').addEventListener('click', function () { openKnowledgeForm(null); });
+  document.getElementById('kb-generate').addEventListener('click', function () {
+    var selected = V.KNOWLEDGE_OPTIONS.filter(function (opt) { return kbSelected[opt]; });
+    if (!selected.length) { V.toast('请先选择至少一个 AI 预设选项（例如：文化背景）', 'warn'); return; }
+    var btn = this;
+    btn.disabled = true;
+    btn.textContent = 'AI 生成中…';
+    document.getElementById('kb-ai-result').innerHTML = '<div class="ai-result-empty"><span class="spinner" style="display:inline-block;vertical-align:-2px;margin-right:6px;color:var(--brand)"></span>AI 正在生成小知识（演示）…</div>';
+    var context = document.getElementById('kb-quote').value.trim() || document.getElementById('kb-source').value.trim() || '学习英语';
+    setTimeout(function () {
+      kbDraftBlocks = selected.map(function (type) { return { type: type, text: V.knowledgeGenerate(type, context) }; });
+      if (kbTagSource !== 'user') {
+        kbTagIds = V.suggestKnowledgeTags(selected, context);
+        paintKbFormTags();
+      }
+      btn.disabled = false;
+      btn.textContent = '重新生成';
+      renderKbFormAIResult();
+      V.toast('AI 已生成 ' + kbDraftBlocks.length + ' 项内容（演示）');
+    }, 600);
+  });
+  document.getElementById('kb-save').addEventListener('click', function () {
+    var supplement = document.getElementById('kb-supplement').value.trim();
+    if (!kbDraftBlocks.length && !supplement) {
+      V.toast('请先选择 AI 预设选项并点击「让 AI 生成」，或在「我的补充」里写点内容', 'warn');
+      return;
+    }
+    var blocks = kbDraftBlocks.slice();
+    var content = blocks.length ? blocks.map(function (b) { return b.text; }).join('\n') : supplement;
+    var source = document.getElementById('kb-source').value.trim() || '手动记录';
+    var data = {
+      category: blocks.length ? blocks[0].type : '其他',
+      aiOptions: blocks.map(function (b) { return b.type; }),
+      aiBlocks: blocks,
+      supplement: supplement,
+      quote: document.getElementById('kb-quote').value.trim(),
+      content: content,
+      source: source
+    };
+    if (knowledgeEditingId) {
+      var k = knowledgeItems.filter(function (x) { return x.id === knowledgeEditingId; })[0];
+      if (k) {
+        Object.assign(k, data);
+        k.quote = data.quote;
+        if (!k.base) persistKnowledgeItem(k);
+      }
+      V.setAssignedTagIds('knowledge', knowledgeEditingId, kbTagIds, kbTagSource);
+      V.toast('已保存小知识修改');
+    } else {
+      var item = Object.assign({ id: 'k' + Date.now(), site: '笔记本', date: '2026-12-17', addedAt: '2026-12-17', base: false }, data);
+      knowledgeItems.unshift(item);
+      persistKnowledgeItem(item);
+      V.setAssignedTagIds('knowledge', item.id, kbTagIds, kbTagSource);
+      V.toast('已新增 AI 小知识 · 复习时读一读即可');
+    }
+    knowledgeEditingId = null;
+    V.closeModal('knowledge-form-modal');
+    renderKnowledge();
+  });
+  document.getElementById('knowledge-search').addEventListener('input', function (e) {
+    knowledgeKeyword = e.target.value.trim();
+    renderKnowledge();
+  });
+  function renderKnowledgeFilters() {
+    var nodes = V.loadTagNodes();
+    var box = document.getElementById('knowledge-filter');
+    var chips = [{ id: 'all', name: '全部' }];
+    if (V.getTagNode(nodes, 'kb')) {
+      V.tagDescendantIds(nodes, 'kb').forEach(function (id) {
+        if (id === 'kb') return;
+        var n = V.getTagNode(nodes, id);
+        if (n) chips.push({ id: id, name: n.name });
+      });
+    }
+    box.innerHTML = chips.map(function (c) {
+      return '<button type="button" class="chip' + (knowledgeFilter === c.id ? ' active' : '') + '" data-kf="' + V.esc(c.id) + '">' + V.esc(c.name) + '</button>';
+    }).join('');
+    V.qsa('#knowledge-filter .chip').forEach(function (c) {
+      c.addEventListener('click', function () {
+        knowledgeFilter = c.getAttribute('data-kf');
+        renderKnowledgeFilters();
+        renderKnowledge();
+      });
+    });
+  }
+
+  /* =========================================================
+     三、标签切换与导出
+     ========================================================= */
+  function showTab(tab) {
+    V.qsa('#notebook-tabs .tab').forEach(function (t) {
+      t.classList.toggle('active', t.getAttribute('data-ntab') === tab);
+    });
+    document.getElementById('npanel-words').classList.toggle('hidden', tab !== 'words');
+    document.getElementById('npanel-sentences').classList.toggle('hidden', tab !== 'sentences');
+    document.getElementById('npanel-knowledge').classList.toggle('hidden', tab !== 'knowledge');
+    try { history.replaceState(null, '', '#' + tab); } catch (e) { /* file:// 某些环境忽略 */ }
+  }
+  V.qsa('#notebook-tabs .tab').forEach(function (t) {
+    t.addEventListener('click', function () { showTab(t.getAttribute('data-ntab')); });
+  });
+  window.addEventListener('hashchange', function () {
+    showTab(location.hash === '#sentences' ? 'sentences' : (location.hash === '#knowledge' ? 'knowledge' : 'words'));
+  });
+
+  document.getElementById('btn-export-notebook').addEventListener('click', function () {
+    var payload = {
+      app: 'Vocaevo (demo prototype)',
+      exportedAt: '2026-12-17T16:00:00+08:00',
+      lexicalItems: items,
+      sentences: sentenceItems,
+      knowledge: knowledgeItems
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vocaevo-notebook-demo.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    V.toast('已导出笔记本 JSON（词条 + 句子 + 小知识，演示）');
+  });
+
+  /* ---------- 初始化 ---------- */
+  renderCounts();
+  renderTable();
+  renderSentences();
+  renderKnowledgeFilters();
+  renderKnowledge();
+  showTab(location.hash === '#sentences' ? 'sentences' : (location.hash === '#knowledge' ? 'knowledge' : 'words'));
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vocaevo 原型地图 · 阅读版 v1.2</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="map" data-title="原型地图" data-crumb="Vocaevo 桌面 Web 原型 · 阅读">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <section class="map-hero">
+        <div class="brand-line">
+          <svg viewBox="0 0 40 40" width="30" height="30" aria-hidden="true">
+            <circle cx="13.5" cy="13.5" r="9" fill="#7cc7a4" opacity="0.92"/>
+            <circle cx="26.5" cy="13.5" r="9" fill="#f0c067" opacity="0.95"/>
+            <circle cx="13.5" cy="26.5" r="9" fill="#5da5d8" opacity="0.9"/>
+            <circle cx="26.5" cy="26.5" r="9" fill="#dd8aa0" opacity="0.92"/>
+            <circle cx="20" cy="20" r="4.2" fill="#0f3328"/>
+            <circle cx="20" cy="20" r="1.7" fill="#fff"/>
+          </svg>
+          <span class="eyebrow" style="color:#f0c067">Vocaevo · 桌面 Web 原型 · 阅读</span>
+        </div>
+        <h1>先把<em>阅读闭环</em>走通，<br>把每个月的积累留下来。</h1>
+        <p>这是一套可点击的静态原型，目前只保留阅读部分：导入文章、AI 题材分类、精读查词、笔记本（词条、句子与小知识）、统一标签管理、FSRS 复习、时间线与统计。听、写、说会在后续版本再加入。页面内数据全部为演示数据，不连接真实服务。</p>
+        <div class="hero-meta">
+          <div><b>12 个页面</b>覆盖阅读闭环、时间线与统一标签</div>
+          <div><b>桌面浏览器优先</b>1280px 及以上体验最佳</div>
+          <div><b>词句与小知识一册收好</b>词条、句子、历史常识与文化背景都在笔记本里</div>
+        </div>
+      </section>
+
+      <section class="map-section">
+        <div class="map-section-head">
+          <h2>阅读闭环</h2>
+          <span class="d">从注册到复习，一条完整流程</span>
+        </div>
+        <div class="flow-strip">
+          <a class="flow-step" href="login.html"><span class="n">01 · 进入</span><span class="t">登录 / 邀请</span><span class="d">邮箱 + 密码或魔法链接</span></a>
+          <a class="flow-step" href="onboarding.html"><span class="n">02 · 建档</span><span class="t">建档引导</span><span class="d">时区、目标、可跳过阶段</span></a>
+          <a class="flow-step" href="library.html"><span class="n">03 · 输入</span><span class="t">导入文章</span><span class="d">URL 抓取或手动粘贴</span></a>
+          <a class="flow-step" href="reader.html"><span class="n">04 · 精读</span><span class="t">阅读 + 查词</span><span class="d">题材分类、快照、选词选句</span></a>
+          <a class="flow-step" href="notebook.html"><span class="n">05 · 沉淀</span><span class="t">笔记本</span><span class="d">词条、句子与小知识</span></a>
+          <a class="flow-step" href="review.html"><span class="n">06 · 记忆</span><span class="t">FSRS 复习</span><span class="d">四档评分，原句语境</span></a>
+          <a class="flow-step" href="timeline.html"><span class="n">07 · 回看</span><span class="t">时间线</span><span class="d">按月汇总，自维护阶段</span></a>
+        </div>
+      </section>
+
+      <section class="map-section">
+        <div class="map-section-head">
+          <h2>页面清单</h2>
+          <span class="d">点开任意页面即可体验；左侧导航可随时切换</span>
+        </div>
+
+        <div class="screen-grid">
+          <a class="screen-card" href="login.html">
+            <div class="sc-top"><span class="sc-ico">登</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">登录 / 邀请制</div>
+            <div class="sc-desc">邮箱 + 密码、魔法链接、邀请码说明；成人内测阶段不开放公开注册。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="onboarding.html">
+            <div class="sc-top"><span class="sc-ico">建</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">建档引导</div>
+            <div class="sc-desc">填写显示名、出生年月、时区；按年龄自动生成学龄前 / 小学 / 初中 / 高中 / 大学 / 职场等人生阶段，可勾选并在时间线继续调整。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="home.html">
+            <div class="sc-top"><span class="sc-ico">今</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">今日</div>
+            <div class="sc-desc">到期复习 / 阅读工作台 / 最近内容 / 本月时间线速览 / AI 额度。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="timeline.html">
+            <div class="sc-top"><span class="sc-ico">线</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">时间线</div>
+            <div class="sc-desc">支持按时间维度与按标签维度查看；点击标签高亮其覆盖区间，标签编辑使用单独按钮；阶段标签可重叠、可删除。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="library.html">
+            <div class="sc-top"><span class="sc-ico">库</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">内容库 / 导入</div>
+            <div class="sc-desc">私有文章列表与题材标签；URL 抓取失败降级手动粘贴；搜索与阅读进度筛选。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="reader.html">
+            <div class="sc-top"><span class="sc-ico">读</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">阅读器</div>
+            <div class="sc-desc">题材分类（AI 推荐、可调整）；阅读信息里可点开原文与快照；选词 / 选句加入笔记本，句子在正文高亮；选中文字还可「记小知识」。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="review.html">
+            <div class="sc-top"><span class="sc-ico">复</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">FSRS 复习</div>
+            <div class="sc-desc">认词卡正面词 + 原句，翻面看释义；Again / Hard / Good / Easy 四档与键盘操作。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="notebook.html">
+            <div class="sc-top"><span class="sc-ico">记</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">笔记本</div>
+            <div class="sc-desc">词条、句子、小知识三个标签；点击用弹窗查看。AI 给出词条音标 / 词义 / 单词等级与句子译文；小知识选择预设（文化背景 / 词汇延伸等）由 AI 生成，人只做补充。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="stats.html">
+            <div class="sc-top"><span class="sc-ico">统</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">统计</div>
+            <div class="sc-desc">最小统计四数字 + 阅读热力图 / 复习负载 / 阅读沉淀 / 每周目标；多维度标签分析规划预览。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="settings.html">
+            <div class="sc-top"><span class="sc-ico">设</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">设置</div>
+            <div class="sc-desc">档案与出生年月、时区、学习上限、AI 预算与用量、导出与账号删除、隐私说明。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+          <a class="screen-card" href="tags.html">
+            <div class="sc-top"><span class="sc-ico">签</span><span class="badge badge-green">M1</span></div>
+            <div class="sc-name">标签管理</div>
+            <div class="sc-desc">统一的多层级标签树（如 语法 → 从句 → 宾语从句、小知识 → 历史 → 饮食）；新增 / 改名 / 移动 / 删除，文章、词条、句子、小知识共用。</div>
+            <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
+          </a>
+        </div>
+      </section>
+
+      <section class="map-section">
+        <div class="map-section-head">
+          <h2>设计要点</h2>
+          <span class="d">与《docs/PROJECT_PLAN.md》v1.6 对齐</span>
+        </div>
+        <div class="grid grid-3">
+          <div class="card card-pad">
+            <div class="card-title">时间为主轴</div>
+            <p class="card-sub mt-8">月份自动生成，不需要先建阶段；建档时按出生年月自动生成一些人生阶段，可在「按时间维度」与「按标签维度」间切换。阶段标签只是个人备注，可重叠、可删除；点击标签会高亮它覆盖的月份区间。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">笔记本：词条、句子与小知识</div>
+            <p class="card-sub mt-8">选词入词条、选句入句子并即时在正文高亮；读到历史常识、文化背景但不想标记词句时，就记一条「小知识」：选预设选项让 AI 生成文化背景 / 词汇延伸等内容，人只做补充，不进入 FSRS，复习时读一读即可。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">题材分类：AI 推荐 + 人工调整</div>
+            <p class="card-sub mt-8">按常见阅读题材分类（教育/语言、心理学、生物、环境、历史/考古等），AI 入库时自动推荐，阅读页可从统一标签树中改选。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">快照与原文并存</div>
+            <p class="card-sub mt-8">阅读信息里保留「原文链接」和「快照」入口：原文随时打开，快照清洗保存，原页改版或失效后仍可回看。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">LLM 不阻塞阅读</div>
+            <p class="card-sub mt-8">查词结果由 LLM 生成并标注 AI；查词失败时阅读、笔记本与复习照常可用，并给出重试提示。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">统一标签树</div>
+            <p class="card-sub mt-8">文章、词条、句子、小知识都是原始材料，可打多维度标签；标签都来自同一棵多层级树，初始由 AI 推荐，用户可手动调整（标签选择弹窗内即可编辑标签）。</p>
+          </div>
+          <div class="card card-pad">
+            <div class="card-title">阶段一仅桌面 Web</div>
+            <p class="card-sub mt-8">不做手机专项适配与 PWA；原型以 1280–1440px 桌面浏览器为设计与验收基准。</p>
+          </div>
+        </div>
+        <div class="legend-row">
+          <span class="badge badge-green">M1</span><span>本次原型重点，交互可点击</span>
+          <span class="badge badge-outline">演示数据</span><span>所有数字与内容均为虚构演示</span>
+          <span class="badge badge-outline">后续</span><span>听、写、说将在后续版本加入</span>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+</body>
+</html>

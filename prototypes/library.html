@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>内容库 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="library" data-title="内容库" data-crumb="我的私有内容 · 文章导入">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">内容库 · Content</div>
+          <h1>你的阅读材料，都在这里。</h1>
+          <p class="lede">粘贴链接抓取或手动粘贴正文。你导入的内容默认<strong>仅自己可见</strong>；AI 会为文章自动推荐题材分类，你可以在阅读页随时调整。</p>
+        </div>
+        <button class="btn btn-primary" id="btn-open-import">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          导入文章
+        </button>
+      </div>
+
+      <!-- 我的内容 -->
+      <section>
+        <div class="lib-toolbar">
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="input" id="lib-search" type="search" placeholder="搜索标题或来源…">
+          </div>
+          <div class="seg" id="lib-filter">
+            <button class="active" data-filter="all">全部</button>
+            <button data-filter="unread">未读完</button>
+            <button data-filter="done">已读完</button>
+            <button data-filter="words">含生词</button>
+          </div>
+          <span class="spacer"></span>
+          <span class="small muted" id="lib-count"></span>
+        </div>
+        <div class="lib-card" id="lib-list"></div>
+        <div class="preview-banner mt-16" style="margin-bottom:0">
+          <span class="banner-ico">i</span>
+          <span>去重口径：同一用户内按 canonical URL + 正文内容哈希；抓取失败会保存 partial（标题 + 链接 + 摘要）并提示手动粘贴。快照 HTML 与图片存放在私有对象存储，按 <span class="mono">users/{userId}/</span> 前缀隔离。</span>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- 导入弹窗 -->
+<div class="modal-backdrop hidden" id="import-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="import-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="import-title">导入文章</h3>
+        <p>抓取或粘贴的内容默认保存为你的私有内容。</p>
+      </div>
+      <button class="icon-btn" data-close="import-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="import-tabs">
+        <button class="active" data-import-tab="url">粘贴链接抓取</button>
+        <button data-import-tab="manual">手动粘贴正文</button>
+      </div>
+
+      <div id="import-url-panel">
+        <div class="field">
+          <label for="import-url">文章链接</label>
+          <input class="input" id="import-url" type="url" value="https://thedailylens.example/2026/12/why-adults-fluent" placeholder="https://…">
+          <div class="hint">服务端抓取会做 SSRF 校验与正文提取，并保存单文件快照。反爬、付费墙或需登录时会提示你改为手动粘贴。</div>
+        </div>
+        <div class="row wrap mt-12">
+          <button class="btn btn-primary" id="btn-fetch">抓取并保存</button>
+          <button class="btn btn-ghost btn-sm" id="btn-demo-fail">模拟抓取失败</button>
+        </div>
+        <div id="import-url-status" class="hidden"></div>
+      </div>
+
+      <div id="import-manual-panel" class="hidden">
+        <div class="form-grid">
+          <div class="field">
+            <label for="manual-title">标题</label>
+            <input class="input" id="manual-title" type="text" placeholder="文章标题">
+          </div>
+          <div class="field">
+            <label for="manual-site">来源（可选）</label>
+            <input class="input" id="manual-site" type="text" placeholder="例如：The Daily Lens">
+          </div>
+        </div>
+        <div class="field mt-12">
+          <label for="manual-body">正文</label>
+          <textarea class="textarea" id="manual-body" rows="7" placeholder="把文章正文粘贴到这里…"></textarea>
+          <div class="hint">内容会按段落切分为 segments；语言默认按正文自动识别，可在保存后修正。</div>
+        </div>
+        <div class="row wrap mt-12">
+          <button class="btn btn-primary" id="btn-save-manual">保存到内容库</button>
+          <span class="small muted">LLM 难度/主题扫描在 M2 异步补充</span>
+        </div>
+        <div id="import-manual-status" class="hidden"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var mine = [
+    { id: 'c1', title: 'Why adults can still become fluent in a new language', site: 'The Daily Lens', date: '2026-12-16', words: 642, progress: 62, saved: 5, cefr: 'B2', topic: '教育/语言', href: 'reader.html' },
+    { id: 'c2', title: 'Inside the race to build quieter cities', site: 'Northern Review', date: '2026-12-15', words: 1104, progress: 100, saved: 7, cefr: 'C1', topic: '环境', href: 'reader.html' },
+    { id: 'c3', title: 'The museum that lets you touch everything', site: 'Public Domain Weekly', date: '2026-12-14', words: 836, progress: 20, saved: 2, cefr: 'B2', topic: '艺术/建筑', href: 'reader.html' },
+    { id: 'c4', title: 'A short history of the humble paper cup', site: '手动粘贴', date: '2026-12-12', words: 518, progress: 35, saved: 4, cefr: 'B1', topic: '历史/考古', href: 'reader.html' },
+    { id: 'c5', title: 'What cities can learn from night trains', site: 'The Continental', date: '2026-12-10', words: 920, progress: 0, saved: 0, cefr: 'B2', topic: '科技/发明', href: 'reader.html' },
+    { id: 'c6', title: 'The quiet return of the neighbourhood library', site: 'Civic Journal', date: '2026-12-08', words: 760, progress: 88, saved: 6, cefr: 'B2', topic: '社会/文化', href: 'reader.html' },
+    { id: 'c7', title: 'Why weather forecasts are getting harder', site: 'Field Notes', date: '2026-12-05', words: 684, progress: 100, saved: 3, cefr: 'C1', topic: '环境', href: 'reader.html' },
+    { id: 'c8', title: 'Why we still love paper maps', site: '手动粘贴', date: '2026-12-01', words: 432, progress: 40, saved: 2, cefr: 'B1', topic: '历史/考古', href: 'reader.html' }
+  ];
+  /* 文章题材标签来自统一标签树（阅读题材分支）的分配结果 */
+  var libraryTagNodes = V.loadTagNodes();
+  function articleTopicName(id) {
+    var ids = V.getAssignedTagIds('article', id);
+    for (var i = 0; i < ids.length; i++) {
+      var n = V.getTagNode(libraryTagNodes, ids[i]);
+      if (n && n.parentId === 'ielts') return n.name;
+    }
+    var def = V.getTagNode(libraryTagNodes, 'topic_edu_lang');
+    if (def) return def.name;
+    return '未分类';
+  }
+  mine.forEach(function (c) { c.topic = articleTopicName(c.id); });
+  var filter = 'all';
+  var keyword = '';
+
+  function rowHtml(c) {
+    var done = c.progress >= 100;
+    var status = done ? '<span class="badge badge-green">已读完</span>' : (c.progress > 0 ? '<span class="badge badge-amber">阅读 ' + c.progress + '%</span>' : '<span class="badge badge-outline">未开始</span>');
+    var extraTagIds = V.getAssignedTagIds('article', c.id).filter(function (id) {
+      var n = V.getTagNode(libraryTagNodes, id);
+      return n && n.parentId !== 'ielts';
+    });
+    return '<div class="lib-row" data-id="' + c.id + '">' +
+      '<div class="grow">' +
+        '<div class="t"><a href="' + c.href + '">' + V.esc(c.title) + '</a></div>' +
+        '<div class="m"><span>' + V.esc(c.site) + '</span><span>' + c.date + '</span><span>' + c.words + ' 词</span><span class="badge badge-green">题材 · ' + V.esc(c.topic || '待分类') + '</span>' + V.tagChipsHtml(extraTagIds, '') + '<span class="badge">CEFR ' + c.cefr + '</span>' + (c.saved ? '<span>生词 ' + c.saved + ' 条</span>' : '<span>暂无生词</span>') + '</div>' +
+      '</div>' +
+      '<div class="r">' +
+        '<div class="pct"><div class="n">' + (c.progress > 0 ? c.progress + '%' : '未开始') + '</div><div class="progress thin"><span style="width:' + c.progress + '%"></span></div></div>' +
+        status +
+        '<a class="btn btn-ghost btn-sm" href="' + c.href + '">' + (done ? '重读' : (c.progress > 0 ? '继续' : '开始')) + '</a>' +
+      '</div>' +
+    '</div>';
+  }
+  function renderMine() {
+    var list = mine.filter(function (c) {
+      if (keyword && (c.title + ' ' + c.site + ' ' + (c.topic || '')).toLowerCase().indexOf(keyword.toLowerCase()) === -1) return false;
+      if (filter === 'unread') return c.progress < 100;
+      if (filter === 'done') return c.progress >= 100;
+      if (filter === 'words') return c.saved > 0;
+      return true;
+    });
+    document.getElementById('lib-list').innerHTML = list.length
+      ? list.map(rowHtml).join('')
+      : '<div class="lib-empty">没有符合条件的内容。<br>调整筛选条件，或点击右上角「导入文章」。</div>';
+    document.getElementById('lib-count').textContent = '共 ' + list.length + ' 篇私有内容';
+  }
+
+  /* filters */
+  V.qsa('#lib-filter button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      V.qsa('#lib-filter button').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      filter = b.getAttribute('data-filter');
+      renderMine();
+    });
+  });
+  document.getElementById('lib-search').addEventListener('input', function (e) { keyword = e.target.value.trim(); renderMine(); });
+
+  /* import modal */
+  document.getElementById('btn-open-import').addEventListener('click', function () { V.openModal('import-modal'); });
+  V.qsa('.import-tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      V.qsa('.import-tabs button').forEach(function (x) { x.classList.remove('active'); });
+      b.classList.add('active');
+      var tab = b.getAttribute('data-import-tab');
+      document.getElementById('import-url-panel').classList.toggle('hidden', tab !== 'url');
+      document.getElementById('import-manual-panel').classList.toggle('hidden', tab !== 'manual');
+    });
+  });
+  function setStatus(id, html, cls) {
+    var el = document.getElementById(id);
+    if (!html) { el.className = 'hidden'; el.innerHTML = ''; return; }
+    el.className = 'import-status ' + (cls || '');
+    el.innerHTML = html;
+  }
+  document.getElementById('btn-fetch').addEventListener('click', function () {
+    var url = document.getElementById('import-url').value.trim();
+    if (!url) { V.toast('请先粘贴文章链接', 'warn'); return; }
+    setStatus('import-url-status', '<span class="spinner"></span><span>正在抓取并提取正文、保存快照（演示）…</span>', 'loading');
+    document.getElementById('btn-fetch').disabled = true;
+    setTimeout(function () {
+      document.getElementById('btn-fetch').disabled = false;
+      var fail = /fail|paywall|login/i.test(url);
+      if (fail) {
+        setStatus('import-url-status', '<span>抓取失败：站点可能需要登录或拒绝自动访问。已保存 partial 记录，请改为手动粘贴正文。</span><button class="btn btn-ghost btn-sm" id="btn-to-manual">改为手动粘贴</button>', 'error');
+        document.getElementById('btn-to-manual').addEventListener('click', function () {
+          V.qsa('.import-tabs button').forEach(function (x) { x.classList.toggle('active', x.getAttribute('data-import-tab') === 'manual'); });
+          document.getElementById('import-url-panel').classList.add('hidden');
+          document.getElementById('import-manual-panel').classList.remove('hidden');
+          document.getElementById('manual-title').focus();
+        });
+        return;
+      }
+      var host = 'example.com';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
+      var newItem = {
+        id: 'c' + Date.now(),
+        title: 'A new article imported from ' + host,
+        site: host,
+        date: '2026-12-17',
+        words: 0,
+        progress: 0,
+        saved: 0,
+        cefr: '—',
+        topic: '社会/文化',
+        href: 'reader.html'
+      };
+      newItem.words = 640;
+      mine.unshift(newItem);
+      if (V.getTagNode(libraryTagNodes, 'topic_society')) V.setAssignedTagIds('article', newItem.id, ['topic_society']);
+      newItem.topic = articleTopicName(newItem.id);
+      renderMine();
+      var aiTopicName = articleTopicName(newItem.id);
+      setStatus('import-url-status', '<span>已保存到「我的内容」：<b>A new article imported from ' + V.esc(host) + '</b>（演示标题，快照已归档）。AI 推荐题材：<b>' + V.esc(aiTopicName) + '</b>（来自统一标签树，可在阅读页调整）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
+      V.toast('抓取成功，已保存文章快照（演示）');
+    }, 1300);
+  });
+  document.getElementById('btn-demo-fail').addEventListener('click', function () {
+    document.getElementById('import-url').value = 'https://paywall.example/2026/12/premium-story';
+    document.getElementById('btn-fetch').click();
+  });
+  document.getElementById('btn-save-manual').addEventListener('click', function () {
+    var title = document.getElementById('manual-title').value.trim();
+    var body = document.getElementById('manual-body').value.trim();
+    if (!title) { V.toast('请填写标题', 'warn'); return; }
+    if (!body) { V.toast('请粘贴正文', 'warn'); return; }
+    var words = body.split(/\s+/).filter(Boolean).length;
+    mine.unshift({
+      id: 'c' + Date.now(),
+      title: title,
+      site: '手动粘贴',
+      date: '2026-12-17',
+      words: words,
+      progress: 0,
+      saved: 0,
+      cefr: '—',
+        topic: '未分类',
+      href: 'reader.html'
+    });
+    renderMine();
+    setStatus('import-manual-status', '<span>已保存到「我的内容」，共 ' + words + ' 词、' + body.split(/\n+/).filter(Boolean).length + ' 段（演示）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
+    document.getElementById('manual-title').value = '';
+    document.getElementById('manual-body').value = '';
+    V.toast('手动粘贴的内容已保存（演示）');
+  });
+
+  renderMine();
+})();
+</script>
+</body>
+</html>

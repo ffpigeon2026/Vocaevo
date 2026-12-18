@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="settings" data-title="设置" data-crumb="档案 · 学习 · AI 额度 · 隐私与数据">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">设置 · Settings</div>
+          <h1>按你的方式学习。</h1>
+          <p class="lede">时区、每日上限、目标与预算都由你自己控制。人生阶段标签不在档案里，而在时间线页由你自由维护。</p>
+        </div>
+        <span class="badge badge-green">M1 · 原型</span>
+      </div>
+
+      <div class="settings-layout">
+        <nav class="settings-nav" id="settings-nav">
+          <a href="#profile" class="active">账户与档案</a>
+          <a href="#learning">学习偏好</a>
+          <a href="#timeline-setting">时间线与阶段</a>
+          <a href="#ai">AI 与额度</a>
+          <a href="#privacy">隐私与数据</a>
+        </nav>
+
+        <div class="stack">
+
+          <!-- profile -->
+          <section class="card card-pad-lg" id="profile">
+            <div class="section-head">
+              <div><h2>账户与档案</h2><div class="card-sub">一个账号 = 一个学习者档案（M1 起）</div></div>
+              <span class="badge badge-outline">邀请制成人内测</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="set-name">显示名</label>
+                <input class="input" id="set-name" type="text" value="林知夏">
+              </div>
+              <div class="field">
+                <label for="set-birth">出生年月</label>
+                <input class="input" id="set-birth" type="month" value="2005-03">
+                <div class="hint">建档时采集；仅用于自动生成人生阶段建议，不公开展示。</div>
+              </div>
+              <div class="field">
+                <label for="set-email">邮箱</label>
+                <input class="input" id="set-email" type="email" value="zhixia.lin@example.com" readonly style="background:var(--surface-2);color:var(--ink-3)">
+                <div class="hint">登录方式：邮箱 + 密码 / 魔法链接；Google 登录后置。</div>
+              </div>
+              <div class="field">
+                <label for="set-tz">时区</label>
+                <select class="select" id="set-tz">
+                  <option selected>Asia/Shanghai（UTC+8）</option>
+                  <option>Europe/Dublin（UTC+0 / 夏令时 +1）</option>
+                  <option>Europe/London</option>
+                  <option>Asia/Singapore</option>
+                </select>
+                <div class="hint">每日上限、连续天数与月度时间线都按该时区计算；服务器存 UTC。</div>
+              </div>
+              <div class="field">
+                <label for="set-lang">界面语言</label>
+                <select class="select" id="set-lang">
+                  <option selected>简体中文</option>
+                  <option>English</option>
+                </select>
+              </div>
+            </div>
+            <div class="field mt-16">
+              <label>目标标签 <span class="muted" style="font-weight:400">（只影响检索与提示，不限制功能）</span></label>
+              <div class="row wrap gap-8" id="set-goals">
+                <button type="button" class="chip active">雅思 7.5</button>
+                <button type="button" class="chip active">留学爱尔兰</button>
+                <button type="button" class="chip active">学术阅读</button>
+                <button type="button" class="chip">四六级</button>
+                <button type="button" class="chip">职场表达</button>
+                <button type="button" class="chip">日常口语</button>
+              </div>
+            </div>
+            <div class="row mt-16">
+              <button class="btn btn-primary" id="save-profile">保存档案</button>
+              <span class="small muted">修改时区不会移动已产生的学习记录，只是改变之后“今天”的边界与月度汇总口径。</span>
+            </div>
+          </section>
+
+          <!-- learning -->
+          <section class="card card-pad-lg" id="learning">
+            <div class="section-head">
+              <div><h2>学习偏好</h2><div class="card-sub">默认值来自方案建议，可随时调整</div></div>
+              <span class="badge badge-green">M1</span>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">每日新卡上限</div><div class="d">新词仍可保存，超出上限的卡片次日起加入队列。</div></div>
+              <div class="control"><input class="input" id="set-new" type="number" min="0" max="100" value="15"><span class="small muted">张 / 天</span></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">每日复习上限</div><div class="d">超出后只展示最紧急的前 N 张；积压多时提示“先完成 50 张也算达标”。</div></div>
+              <div class="control"><input class="input" id="set-review" type="number" min="10" max="500" value="150"><span class="small muted">张 / 天</span></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">目标记忆保留率</div><div class="d">FSRS 参数；越高复习越密。默认 0.90。</div></div>
+              <div class="control">
+                <select class="select" id="set-retention" style="width:170px;height:34px;font-size:12.5px">
+                  <option>0.85 · 更省时间</option>
+                  <option selected>0.90 · 推荐</option>
+                  <option>0.95 · 更牢固</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">认词卡</div><div class="d">正面给词 + 原句语境，四档评分。M1 唯一卡型。</div></div>
+              <div class="control"><button class="toggle on" data-toggle aria-pressed="true" aria-label="认词卡开关"></button></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">语境完形卡 <span class="badge">M2</span></div><div class="d">根据原句挖空 + AI 干扰项；规划中。</div></div>
+              <div class="control"><button class="toggle" disabled aria-label="语境完形卡（规划中）"></button></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">拼写 / 搭配卡 <span class="badge">M3</span></div><div class="d">反向拼写与搭配记忆；规划中。</div></div>
+              <div class="control"><button class="toggle" disabled aria-label="拼写卡（规划中）"></button></div>
+            </div>
+            <div class="row mt-16">
+              <button class="btn btn-primary" id="save-learning">保存学习偏好</button>
+              <span class="small muted">上限与保留率只影响之后的调度，不会删除已有卡片。</span>
+            </div>
+          </section>
+
+          <!-- timeline setting -->
+          <section class="card card-pad-lg" id="timeline-setting">
+            <div class="section-head">
+              <div><h2>时间线与阶段标签</h2><div class="card-sub">阶段标签独立存于 <span class="mono">life_phases</span> 表，不在档案或设置里写死</div></div>
+              <span class="badge badge-green">M1</span>
+            </div>
+            <p class="small muted" style="line-height:1.8;margin:0 0 14px">
+              时间线以真实时间戳按月自动汇总，不需要先建阶段。你可以在任意月份区间添加自由文本标签（如“大学四年级”“雅思备考”“赴爱尔兰准备”），可重叠、不连续、可留空、可改名、可删除；标签只用于回顾与备注，不控制权限，也不影响内容分类与推荐。
+            </p>
+            <div class="row wrap gap-8">
+              <a class="btn btn-soft" href="timeline.html">打开时间线管理阶段标签 →</a>
+              <span class="small muted">删除/修改阶段标签不影响任何学习数据</span>
+            </div>
+          </section>
+
+          <!-- AI -->
+          <section class="card card-pad-lg" id="ai">
+            <div class="section-head">
+              <div><h2>AI 与额度</h2><div class="card-sub">按用户独立预算；超限只降级到缓存或不可用，不自动切换收费模型</div></div>
+              <span class="badge badge-green">M1</span>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">每月 AI 预算</div><div class="d">查词与翻译共享；建议 ¥20 / 月以内。</div></div>
+              <div class="control"><span class="small muted">¥</span><input class="input" id="set-budget" type="number" min="0" max="500" value="20"></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow">
+                <div class="t">本月用量</div>
+                <div class="d">查词 87 次（缓存命中 64 次）· 估算成本 ¥3.24</div>
+                <div class="progress mt-8" style="max-width:360px"><span style="width:16%"></span></div>
+              </div>
+              <div class="control"><b style="font-size:18px">16%</b></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">查词缓存有效期</div><div class="d">校验通过的 AI 结果按用户隔离缓存 180 天；提示词版本变化会自动失效。</div></div>
+              <div class="control"><span class="badge">180 天</span></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">超预算时自动切换更贵的模型</div><div class="d">不会。超预算后仅使用缓存或提示暂不可用，阅读与复习不受影响。</div></div>
+              <div class="control"><span class="badge badge-outline">已关闭</span></div>
+            </div>
+            <div class="row mt-16">
+              <button class="btn btn-primary" id="save-ai">保存额度设置</button>
+              <a class="btn btn-ghost" href="stats.html">查看统计 →</a>
+            </div>
+          </section>
+
+          <!-- privacy -->
+          <section class="card card-pad-lg" id="privacy">
+            <div class="section-head">
+              <div><h2>隐私与数据</h2><div class="card-sub">数据属于你：可导出、可删除；用户之间严格隔离</div></div>
+              <span class="badge badge-outline">M1 / M3</span>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">导出全量 JSON</div><div class="d">包含词条、卡片、复习记录、内容元数据等你的全部数据；随时带走。</div></div>
+              <div class="control"><button class="btn btn-white" id="btn-export-all">导出 JSON</button></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">每日备份</div><div class="d">每日外部逻辑备份到私有对象存储，保留 30 天，并定期做恢复演练。</div></div>
+              <div class="control"><span class="badge badge-green">已开启</span></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t">数据保留口径</div><div class="d">私有内容与学习数据保留至账号删除；<span class="mono">llm_cache</span> 180 天；备份 30 天。</div></div>
+              <div class="control"><span class="badge badge-outline">说明</span></div>
+            </div>
+            <div class="setting-row">
+              <div class="grow"><div class="t" style="color:var(--red)">删除账号</div><div class="d">将删除或匿名化个人数据与私有文件（备份在保留期内自然过期）；此操作不可恢复。</div></div>
+              <div class="control"><button class="btn btn-danger" id="btn-delete-account">删除账号</button></div>
+            </div>
+            <div class="preview-banner mt-16" style="margin-bottom:0">
+              <span class="banner-ico">i</span>
+              <span>管理员默认看不到你的私有内容；如需客服协助访问，必须走审计流程并留下记录。日志不记录你的私有正文。</span>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- 删除账号确认 -->
+<div class="modal-backdrop hidden" id="delete-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+    <div class="modal-head">
+      <div><h3 id="delete-title">确认删除账号？</h3><p>演示原型不会真的删除任何数据。</p></div>
+      <button class="icon-btn" data-close="delete-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="small" style="color:var(--ink-2);line-height:1.8;margin:0">真实产品中，这会删除/匿名化你的个人数据与私有对象存储前缀；历史备份在 30 天保留期内自然过期。你随时可以先导出全量 JSON。</p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" data-close="delete-modal">取消</button>
+      <button class="btn btn-danger" id="confirm-delete">确认删除（演示）</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  /* settings nav active */
+  var storedProfile = V.store.get('vocaevo_profile_v1', null);
+  if (storedProfile) {
+    if (storedProfile.name) document.getElementById('set-name').value = storedProfile.name;
+    if (storedProfile.birthMonth) document.getElementById('set-birth').value = storedProfile.birthMonth;
+  }
+  V.qsa('#settings-nav a').forEach(function (a) {
+    a.addEventListener('click', function () {
+      V.qsa('#settings-nav a').forEach(function (x) { x.classList.remove('active'); });
+      a.classList.add('active');
+    });
+  });
+  /* goal chips */
+  V.qsa('#set-goals .chip').forEach(function (c) {
+    c.addEventListener('click', function () { c.classList.toggle('active'); });
+  });
+  /* toggles */
+  V.qsa('[data-toggle]').forEach(function (t) {
+    t.addEventListener('click', function () {
+      var on = t.classList.toggle('on');
+      t.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  });
+  function saveMsg(name) { V.toast('已保存「' + name + '」（原型演示，不会持久化）'); }
+  document.getElementById('save-profile').addEventListener('click', function () {
+    var name = document.getElementById('set-name').value.trim();
+    if (!name) { V.toast('显示名不能为空', 'warn'); return; }
+    var birth = document.getElementById('set-birth').value;
+    V.store.set('vocaevo_profile_v1', {
+      name: name,
+      birthMonth: birth,
+      timezone: document.getElementById('set-tz').value,
+      language: document.getElementById('set-lang').value
+    });
+    V.toast('已保存「账户与档案」（出生年月、显示名等已更新）');
+  });
+  document.getElementById('save-learning').addEventListener('click', function () { saveMsg('学习偏好'); });
+  document.getElementById('save-ai').addEventListener('click', function () { saveMsg('AI 与额度'); });
+
+  document.getElementById('btn-export-all').addEventListener('click', function () {
+    var payload = {
+      app: 'Vocaevo (demo prototype)',
+      exportedAt: '2026-12-17T14:00:00+08:00',
+      profile: { name: '林知夏', email: 'zhixia.lin@example.com', timezone: 'Asia/Shanghai', goals: ['雅思 7.5', '留学爱尔兰', '学术阅读'] },
+      contents: [{ id: 'c1', title: 'Why adults can still become fluent in a new language', kind: 'article', visibility: 'private' }],
+      lexicalItems: [{ lemma: 'plateau', kind: 'word', status: 'learning', encounters: 4 }],
+      cards: [{ item: 'plateau', cardType: 'recognition', due: '2026-12-17T08:00:00Z' }],
+      reviews: [{ card: 'plateau', rating: 3, reviewedAt: '2026-12-15T12:00:00Z' }],
+      lifePhases: [{ name: '赴爱尔兰准备', startMonth: '2026-11', endMonth: null }]
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'vocaevo-export-demo.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    V.toast('已导出全量 JSON（演示）');
+  });
+  document.getElementById('btn-delete-account').addEventListener('click', function () { V.openModal('delete-modal'); });
+  document.getElementById('confirm-delete').addEventListener('click', function () {
+    V.closeModal('delete-modal');
+    V.toast('原型演示：未删除任何数据', 'warn');
+  });
+})();
+</script>
+</body>
+</html>

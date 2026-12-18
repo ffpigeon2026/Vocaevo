@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>标签管理 · Vocaevo 原型</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="tags" data-title="标签管理" data-crumb="统一标签树 · 文章 / 词条 / 句子 / 小知识共用">
+<div class="app">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <main class="content">
+
+      <div class="page-head">
+        <div>
+          <div class="eyebrow">标签管理 · Tags</div>
+          <h1>所有标签，都来自同一棵标签树。</h1>
+          <p class="lede">文章题材、词条、句子、小知识的标签都从这棵统一的标签树中选择。可以为任意层级新增子标签、改名、移动或删除；改名 / 移动后各页面显示同步更新，删除标签会从所有已打该标签的对象上移除。</p>
+        </div>
+        <button class="btn btn-primary" id="btn-add-root">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          新增根标签
+        </button>
+      </div>
+
+      <div class="stat-row mb-16" style="grid-template-columns:repeat(4,1fr)">
+        <div class="stat"><div class="label">标签总数</div><div class="value" id="tag-stat-total">0 <small>个</small></div><div class="delta">多层级树状结构</div></div>
+        <div class="stat"><div class="label">根分组</div><div class="value" id="tag-stat-roots">0 <small>个</small></div><div class="delta">语言学习 / 阅读题材 / 小知识…</div></div>
+        <div class="stat"><div class="label">最大层级</div><div class="value" id="tag-stat-depth">0 <small>层</small></div><div class="delta">例如：语言学习 → 语法 → 从句 → 宾语从句</div></div>
+        <div class="stat"><div class="label">已使用标签</div><div class="value" id="tag-stat-used">0 <small>个</small></div><div class="delta">被文章 / 词条 / 句子 / 小知识引用</div></div>
+      </div>
+
+      <div class="lib-toolbar">
+        <div class="search search-box" style="max-width:340px;flex:1;min-width:220px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input" id="tag-search" type="search" placeholder="搜索标签名称或路径…">
+        </div>
+        <span class="small muted" id="tag-count-note"></span>
+        <span class="spacer"></span>
+        <span class="small muted">删除、改名或移动标签后，词条 / 句子 / 小知识 / 文章中的用法会同步更新</span>
+      </div>
+
+      <div class="card" style="overflow:hidden" id="tag-tree-card">
+        <div id="tag-tree"></div>
+        <div class="lib-empty hidden" id="tag-empty">没有匹配的标签。<br>换个关键词，或点击右上角「新增根标签」。</div>
+      </div>
+
+      <div class="preview-banner mt-16" style="margin-bottom:0">
+        <span class="banner-ico">i</span>
+        <span><strong>统一标签约定：</strong>标签只在这棵树里创建和维护；在文章题材、词条、句子、小知识里只能从树中选择，不能直接输入新标签。标签与「小知识 AI 预设内容」（文化背景 / 词汇延伸等）是两套概念：前者是分类标签，后者是 AI 生成的内容板块。</span>
+      </div>
+
+    </main>
+  </div>
+</div>
+
+<!-- 新增 / 编辑标签 -->
+<div class="modal-backdrop hidden" id="tag-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tag-modal-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="tag-modal-title">编辑标签</h3>
+        <p>标签属于统一的标签树；改名或移动后，所有引用它的页面会同步显示新名称 / 路径。</p>
+      </div>
+      <button class="icon-btn" data-close="tag-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="tag-name">标签名称</label>
+        <input class="input" id="tag-name" type="text" maxlength="24" placeholder="例如：宾语从句、饮食文化">
+      </div>
+      <div class="field mt-12">
+        <label for="tag-parent">父标签</label>
+        <select class="select" id="tag-parent"></select>
+        <div class="hint">选择「无（根标签）」成为顶级分组；移动父标签时，它的子标签会一起移动。</div>
+      </div>
+      <div class="row wrap mt-16">
+        <button class="btn btn-primary" id="tag-save">保存标签</button>
+        <button class="btn btn-ghost" data-close="tag-modal">取消</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 删除标签确认 -->
+<div class="modal-backdrop hidden" id="tag-delete-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tag-delete-title">
+    <div class="modal-head">
+      <div>
+        <h3 id="tag-delete-title">删除标签？</h3>
+        <p id="tag-delete-text"></p>
+      </div>
+      <button class="icon-btn" data-close="tag-delete-modal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-foot" style="padding-top:8px">
+      <button class="btn btn-ghost" data-close="tag-delete-modal">取消</button>
+      <button class="btn btn-danger" id="tag-delete-confirm">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast-root"></div>
+<script src="assets/app.js"></script>
+<script>
+(function () {
+  var nodes = V.loadTagNodes();
+  var query = '';
+  var editingId = null;
+  var pendingDeleteId = null;
+
+  function usages() {
+    var a = V.getTagAssignments();
+    var counts = {};
+    ['article', 'word', 'sentence', 'knowledge'].forEach(function (kind) {
+      var m = a[kind] || {};
+      Object.keys(m).forEach(function (objId) {
+        (m[objId] || []).forEach(function (tid) { counts[tid] = (counts[tid] || 0) + 1; });
+      });
+    });
+    return counts;
+  }
+  function rootOf(id) {
+    var cur = V.getTagNode(nodes, id);
+    var guard = 0;
+    while (cur && cur.parentId && guard < 50) { cur = V.getTagNode(nodes, cur.parentId); guard++; }
+    return cur ? cur.id : null;
+  }
+  function depthOf(id) {
+    var d = 0, cur = V.getTagNode(nodes, id), guard = 0;
+    while (cur && cur.parentId && guard < 50) { d++; cur = V.getTagNode(nodes, cur.parentId); guard++; }
+    return d;
+  }
+  function maxDepth() {
+    return nodes.reduce(function (m, n) { return Math.max(m, depthOf(n.id) + 1); }, 0);
+  }
+  function renderStats() {
+    var counts = usages();
+    var used = Object.keys(counts).filter(function (id) { return counts[id] > 0 && V.getTagNode(nodes, id); }).length;
+    document.getElementById('tag-stat-total').innerHTML = nodes.length + ' <small>个</small>';
+    document.getElementById('tag-stat-roots').innerHTML = V.tagChildren(nodes, null).length + ' <small>个</small>';
+    document.getElementById('tag-stat-depth').innerHTML = maxDepth() + ' <small>层</small>';
+    document.getElementById('tag-stat-used').innerHTML = used + ' <small>个</small>';
+  }
+  function rowHtml(n, counts, flat) {
+    var count = counts[n.id] || 0;
+    var root = rootOf(n.id);
+    var rootCls = root === 'lang' ? 'root-lang' : (root === 'ielts' ? 'root-ielts' : (root === 'kb' ? 'root-kb' : 'root-other'));
+    return '<div class="tag-row ' + rootCls + '" data-tag-id="' + V.esc(n.id) + '">' +
+      '<span class="tag-dot"></span>' +
+      '<div class="tag-row-main">' +
+        '<span class="tag-name">' + V.esc(n.name) + '</span>' +
+        (flat ? '<span class="tag-path">' + V.esc(V.tagPath(nodes, n.id)) + '</span>' : '') +
+        '<span class="tag-usage' + (count ? ' used' : '') + '">' + (count ? '已用 ' + count + ' 次' : '未使用') + '</span>' +
+      '</div>' +
+      '<div class="tag-row-actions">' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-tag-add="' + V.esc(n.id) + '">＋ 子标签</button>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-tag-edit="' + V.esc(n.id) + '">编辑</button>' +
+        '<button type="button" class="btn btn-danger btn-sm" data-tag-del="' + V.esc(n.id) + '">删除</button>' +
+      '</div>' +
+    '</div>';
+  }
+  function renderTree() {
+    var counts = usages();
+    var el = document.getElementById('tag-tree');
+    var q = query.trim().toLowerCase();
+    var html = '';
+    if (!nodes.length) {
+      el.innerHTML = '';
+      document.getElementById('tag-empty').classList.remove('hidden');
+      document.getElementById('tag-empty').innerHTML = '标签树还是空的。<br>点击右上角「新增根标签」开始创建。';
+      document.getElementById('tag-count-note').textContent = '共 0 个标签';
+      return;
+    }
+    if (q) {
+      var matched = nodes.filter(function (n) {
+        return (n.name + ' ' + V.tagPath(nodes, n.id)).toLowerCase().indexOf(q) !== -1;
+      });
+      html = matched.map(function (n) { return rowHtml(n, counts, true); }).join('');
+      document.getElementById('tag-empty').classList.toggle('hidden', matched.length > 0);
+      document.getElementById('tag-count-note').textContent = '找到 ' + matched.length + ' 个标签';
+    } else {
+      function walk(pid) {
+        return V.tagChildren(nodes, pid).map(function (n) {
+          var kids = V.tagChildren(nodes, n.id);
+          return '<div class="tag-node">' + rowHtml(n, counts, false) +
+            (kids.length ? '<div class="tag-children">' + walk(n.id) + '</div>' : '') +
+          '</div>';
+        }).join('');
+      }
+      html = walk(null);
+      document.getElementById('tag-empty').classList.add('hidden');
+      document.getElementById('tag-count-note').textContent = '共 ' + nodes.length + ' 个标签 · ' + V.tagChildren(nodes, null).length + ' 个根分组';
+    }
+    el.innerHTML = html;
+    V.qsa('#tag-tree [data-tag-add]').forEach(function (b) {
+      b.addEventListener('click', function () { openTagModal(null, b.getAttribute('data-tag-add')); });
+    });
+    V.qsa('#tag-tree [data-tag-edit]').forEach(function (b) {
+      b.addEventListener('click', function () { openTagModal(b.getAttribute('data-tag-edit')); });
+    });
+    V.qsa('#tag-tree [data-tag-del]').forEach(function (b) {
+      b.addEventListener('click', function () { askDelete(b.getAttribute('data-tag-del')); });
+    });
+  }
+  function renderAll() {
+    renderStats();
+    renderTree();
+  }
+
+  /* ---------- 新增 / 编辑标签 ---------- */
+  function openTagModal(editId, presetParentId) {
+    editingId = editId || null;
+    var n = editId ? V.getTagNode(nodes, editId) : null;
+    document.getElementById('tag-modal-title').textContent = n ? '编辑标签' : (presetParentId ? '新增子标签' : '新增根标签');
+    document.getElementById('tag-name').value = n ? n.name : '';
+    var sel = document.getElementById('tag-parent');
+    var excluded = {};
+    if (n) V.tagDescendantIds(nodes, n.id).forEach(function (id) { excluded[id] = true; });
+    var opts = '<option value="">无（根标签）</option>';
+    function optHtml(pid, depth) {
+      return V.tagChildren(nodes, pid).map(function (c) {
+        if (excluded[c.id]) return '';
+        return '<option value="' + V.esc(c.id) + '">' + new Array(depth + 1).join('　') + V.esc(c.name) + '</option>' + optHtml(c.id, depth + 1);
+      }).join('');
+    }
+    opts += optHtml(null, 0);
+    sel.innerHTML = opts;
+    sel.value = n ? (n.parentId || '') : (presetParentId || '');
+    V.openModal('tag-modal');
+    setTimeout(function () { document.getElementById('tag-name').focus(); }, 60);
+  }
+  document.getElementById('btn-add-root').addEventListener('click', function () { openTagModal(null, null); });
+  document.getElementById('tag-save').addEventListener('click', function () {
+    var name = document.getElementById('tag-name').value.trim();
+    if (!name) { V.toast('请填写标签名称', 'warn'); return; }
+    var parentId = document.getElementById('tag-parent').value || null;
+    var duplicate = nodes.some(function (n) {
+      return n.id !== editingId && (n.parentId || null) === parentId && n.name.toLowerCase() === name.toLowerCase();
+    });
+    if (duplicate) { V.toast('同一层级下已存在同名标签', 'warn'); return; }
+    if (editingId) {
+      var n = V.getTagNode(nodes, editingId);
+      if (n) {
+        if (parentId && V.tagDescendantIds(nodes, editingId).indexOf(parentId) !== -1) { V.toast('不能把标签移动到自己或子标签下面', 'warn'); return; }
+        n.name = name;
+        n.parentId = parentId;
+      }
+      V.toast('已保存标签「' + name + '」；引用它的页面会同步显示新名称 / 路径');
+    } else {
+      nodes.push({ id: 't_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name, parentId: parentId });
+      V.toast('已新增标签「' + name + '」');
+    }
+    V.saveTagNodes(nodes);
+    V.closeModal('tag-modal');
+    editingId = null;
+    renderAll();
+  });
+
+  /* ---------- 删除标签 ---------- */
+  function askDelete(id) {
+    var n = V.getTagNode(nodes, id);
+    if (!n) return;
+    pendingDeleteId = id;
+    var ids = V.tagDescendantIds(nodes, id);
+    var counts = usages();
+    var usedObjects = ids.reduce(function (s, tid) { return s + (counts[tid] || 0); }, 0);
+    var childCount = ids.length - 1;
+    document.getElementById('tag-delete-text').textContent =
+      '将删除「' + n.name + '」' + (childCount ? '及其 ' + childCount + ' 个子标签' : '') +
+      (usedObjects ? '，并从 ' + usedObjects + ' 处已打标签的内容上移除该标签' : '（当前未被任何内容使用）') +
+      '。学习数据本身不受影响，此操作不可恢复。';
+    V.openModal('tag-delete-modal');
+  }
+  document.getElementById('tag-delete-confirm').addEventListener('click', function () {
+    if (!pendingDeleteId) return;
+    var n = V.getTagNode(nodes, pendingDeleteId);
+    var ids = V.tagDescendantIds(nodes, pendingDeleteId);
+    nodes = nodes.filter(function (x) { return ids.indexOf(x.id) === -1; });
+    V.removeTagIdsFromAssignments(ids);
+    V.saveTagNodes(nodes);
+    V.closeModal('tag-delete-modal');
+    V.toast('已删除标签「' + (n ? n.name : '') + '」，并同步移除相关引用');
+    pendingDeleteId = null;
+    renderAll();
+  });
+
+  document.getElementById('tag-search').addEventListener('input', function (e) {
+    query = e.target.value;
+    renderTree();
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
