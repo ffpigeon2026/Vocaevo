@@ -17,7 +17,7 @@
         <div>
           <div class="eyebrow">复习 · Review</div>
           <h1>先回忆，再看答案。</h1>
-          <p class="lede">正面只给单词与原句语境，点开才显示释义。按 <kbd>空格</kbd> 翻面，<kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 选择 Again / Hard / Good / Easy。Again 会回到今日队尾。</p>
+          <p class="lede">正面只给单词与原句语境，释义可按需点开查看，<strong>不必先看释义才能评分</strong>；直接按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> 或点击下方按钮选择 Again / Hard / Good / Easy，按 <kbd>空格</kbd> 可显示 / 收起释义。Again 会回到今日队尾。</p>
         </div>
         <div class="row gap-8">
           <span class="badge badge-green">M1 · 认词卡</span>
@@ -35,13 +35,13 @@
           </div>
 
           <div class="flashcard" id="flashcard" aria-live="polite"></div>
-          <div class="rate-row disabled" id="rate-row">
+          <div class="rate-row" id="rate-row">
             <button class="rate-btn again" data-rating="1"><span class="rt"><kbd>1</kbd> Again</span><span class="rd">重来 · 1 分钟</span></button>
             <button class="rate-btn hard" data-rating="2"><span class="rt"><kbd>2</kbd> Hard</span><span class="rd">困难 · 6 分钟</span></button>
             <button class="rate-btn good" data-rating="3"><span class="rt"><kbd>3</kbd> Good</span><span class="rd">良好 · 1 天</span></button>
             <button class="rate-btn easy" data-rating="4"><span class="rt"><kbd>4</kbd> Easy</span><span class="rd">简单 · 4 天</span></button>
           </div>
-          <div class="small muted" id="review-hint" style="text-align:center">点击卡片或按空格显示释义后，再选择评分。</div>
+          <div class="small muted" id="review-hint" style="text-align:center">可直接评分，也可以先点卡片或按空格查看释义。</div>
         </section>
 
         <aside class="stack">
@@ -172,8 +172,8 @@
     ring.style.setProperty('--p', pct);
     ringText.textContent = pct + '%';
     sub.textContent = '剩余 ' + queue.length + ' 张 · 已完成 ' + done + ' 张';
-    rateRow.classList.add('disabled');
-    hint.textContent = '点击卡片或按空格显示释义后，再选择评分。';
+    rateRow.classList.remove('disabled');
+    hint.textContent = '可直接评分，也可以先点卡片或按空格查看释义。';
 
     var backHtml = revealed
       ? '<div class="fc-back">' +
@@ -182,7 +182,7 @@
           '<div class="fc-block"><div class="k">例句</div><div class="v">' + card.ex + '</div></div>' +
           '<div class="fc-block"><div class="k">搭配</div><div class="v coll">' + card.coll + '</div></div>' +
         '</div>'
-      : '<div class="fc-hint">按空格或点击下方按钮显示释义 · 先在心里回忆它的意思</div>' +
+      : '<div class="fc-hint">可以直接选择下方评分；也可以按空格或点击下方按钮查看释义</div>' +
         '<button class="btn btn-soft fc-reveal" id="reveal-btn">显示释义 <kbd style="font-family:var(--font-mono);font-size:10px;background:#fff;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:4px">空格</kbd></button>';
 
     flashcard.innerHTML = '' +
@@ -211,7 +211,6 @@
 
   function rate(rating) {
     if (finished || !queue.length) return;
-    if (!revealed) { V.toast('先显示释义，再评分', 'warn'); return; }
     var card = queue.shift();
     ratings[rating]++;
     if (rating === 1) {
@@ -276,7 +275,7 @@
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     if (finished) return;
     if (e.code === 'Space') { e.preventDefault(); if (!revealed) reveal(); return; }
-    if (['1', '2', '3', '4'].indexOf(e.key) !== -1 && revealed) { rate(Number(e.key)); }
+    if (['1', '2', '3', '4'].indexOf(e.key) !== -1) { rate(Number(e.key)); }
   });
 
   render();

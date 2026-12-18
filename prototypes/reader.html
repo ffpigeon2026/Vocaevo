@@ -45,23 +45,17 @@
 
         <aside class="reader-side">
 
-          <section class="card card-pad" id="topic-card">
+          <section class="card card-pad" id="article-tags-card">
             <div class="section-head" style="margin-bottom:8px">
-              <h2 style="font-size:13.5px">题材分类</h2>
-              <span class="badge badge-ai" id="topic-badge">AI 推荐</span>
-            </div>
-            <div class="topic-current">
-              <span class="topic-pill" id="topic-chip">教育/语言</span>
-              <button class="btn btn-ghost btn-sm" id="btn-edit-topic">调整题材</button>
-              <button class="btn btn-ghost btn-sm" id="btn-reset-topic">恢复 AI 推荐</button>
-            </div>
-            <div class="row wrap gap-6 mt-8" style="align-items:center">
-              <span class="xsmall muted">文章标签</span>
+              <h2 style="font-size:13.5px">文章标签</h2>
               <span class="badge badge-ai" id="article-tag-source">AI 推荐</span>
-              <div class="tag-chip-list" id="article-tag-chips"></div>
-              <button class="btn btn-ghost btn-sm" id="btn-edit-article-tags">编辑标签</button>
             </div>
-            <div class="xsmall muted mt-8" id="topic-note" style="line-height:1.6">AI 按阅读题材分类自动推荐；你可以随时调整，调整后以你的选择为准，不影响学习数据。</div>
+            <div class="tag-chip-list" id="article-tag-chips" style="margin-bottom:10px"></div>
+            <div class="row wrap gap-8">
+              <button class="btn btn-soft btn-sm" id="btn-edit-article-tags">调整标签</button>
+              <button class="btn btn-ghost btn-sm" id="btn-reset-article-tags">恢复 AI 推荐</button>
+            </div>
+            <div class="xsmall muted mt-8" id="article-tag-note" style="line-height:1.6">AI 按统一标签树推荐；「阅读题材」分支中的标签同时决定内容库的题材分类，其余标签用于多维分析。可随时手动调整。</div>
           </section>
 
           <section class="card card-pad">
@@ -821,45 +815,7 @@
     V.openModal('snapshot-modal');
   });
 
-  /* ---------- 题材分类（来自统一标签树的阅读题材分支） ---------- */
-  var TOPIC_BRANCH = 'ielts';
-  var AI_TOPIC_ID = 'topic_edu_lang';
-  function topicNodes() {
-    var nodes = V.loadTagNodes();
-    return V.tagChildren(nodes, TOPIC_BRANCH);
-  }
-  function defaultTopicId() {
-    var list = topicNodes();
-    return V.getTagNode(list, AI_TOPIC_ID) ? AI_TOPIC_ID : (list[0] ? list[0].id : null);
-  }
-  function currentTopicId() {
-    var nodes = V.loadTagNodes();
-    var ids = V.getAssignedTagIds('article', ARTICLE.id);
-    var inBranch = ids.filter(function (id) {
-      var n = V.getTagNode(nodes, id);
-      return n && n.parentId === TOPIC_BRANCH;
-    });
-    return inBranch[0] || defaultTopicId();
-  }
-  function setArticleTopic(tagId, source) {
-    var nodes = V.loadTagNodes();
-    var branchIds = V.tagDescendantIds(nodes, TOPIC_BRANCH);
-    var others = V.getAssignedTagIds('article', ARTICLE.id).filter(function (id) { return branchIds.indexOf(id) === -1; });
-    V.setAssignedTagIds('article', ARTICLE.id, [tagId].concat(others), source);
-  }
-  function renderTopic() {
-    var nodes = V.loadTagNodes();
-    var topicId = currentTopicId();
-    var node = topicId ? V.getTagNode(nodes, topicId) : null;
-    document.getElementById('topic-chip').textContent = node ? node.name : '未分类';
-    var badge = document.getElementById('topic-badge');
-    var manual = !!topicId && topicId !== defaultTopicId();
-    badge.textContent = manual ? '已手动调整' : 'AI 推荐';
-    badge.className = 'badge ' + (manual ? 'badge-amber' : 'badge-ai');
-    document.getElementById('topic-note').textContent = manual
-      ? '已按你的选择保存；分类来自统一标签树「阅读题材」分支，只用于展示与检索，不影响学习数据。'
-      : 'AI 按统一标签树中的「阅读题材」自动推荐；你可以随时调整，调整后以你的选择为准。';
-  }
+  /* ---------- 文章标签（统一标签树；其中「阅读题材」分支同时用于内容库的题材分类） ---------- */
   function renderArticleTags() {
     var ids = V.getAssignedTagIds('article', ARTICLE.id);
     var chips = document.getElementById('article-tag-chips');
@@ -870,47 +826,32 @@
       badge.textContent = src === 'user' ? '已手动调整' : 'AI 推荐';
       badge.className = 'badge ' + (src === 'user' ? 'badge-amber' : 'badge-ai');
     }
+    var note = document.getElementById('article-tag-note');
+    if (note) {
+      var nodes = V.loadTagNodes();
+      var topicTag = ids.map(function (id) { return V.getTagNode(nodes, id); }).filter(function (n) { return n && n.parentId === 'ielts'; })[0];
+      note.textContent = (src === 'user' ? '已按你的选择保存。' : 'AI 按统一标签树推荐。') +
+        (topicTag ? '「' + topicTag.name + '」同时作为内容库中的题材分类。' : '「阅读题材」分支中的标签会作为内容库中的题材分类。') +
+        '其余标签用于多维分析，可随时手动调整。';
+    }
   }
-  document.getElementById('btn-edit-topic').addEventListener('click', function () {
-    var current = currentTopicId();
-    V.openTagPicker({
-      title: '调整题材分类',
-      subtitle: '来自统一标签树「阅读题材」分支 · 单选；可直接新增或编辑标签',
-      rootId: TOPIC_BRANCH,
-      single: true,
-      selected: current ? [current] : [],
-      onSave: function (ids) {
-        if (!ids.length) return;
-        var nodes = V.loadTagNodes();
-        var node = V.getTagNode(nodes, ids[0]);
-        if (!node) return;
-        setArticleTopic(ids[0], 'user');
-        renderTopic();
-        renderArticleTags();
-        V.toast('题材分类已保存：' + node.name + (ids[0] === defaultTopicId() ? '（采用 AI 推荐）' : '（已按你的调整）'));
-      }
-    });
-  });
-  document.getElementById('btn-reset-topic').addEventListener('click', function () {
-    var def = defaultTopicId();
-    if (def) setArticleTopic(def, 'ai');
-    renderTopic();
-    renderArticleTags();
-    var node = def ? V.getTagNode(V.loadTagNodes(), def) : null;
-    V.toast('已恢复 AI 推荐题材' + (node ? '「' + node.name + '」' : ''));
-  });
   document.getElementById('btn-edit-article-tags').addEventListener('click', function () {
     V.openTagPicker({
-      title: '为文章选择标签',
-      subtitle: '多维标签来自统一标签树 · 可多选；AI 初始推荐，可手动调整',
+      title: '调整文章标签',
+      subtitle: '来自统一标签树 · 可多选；「阅读题材」分支中的标签同时作为题材分类',
       selected: V.getAssignedTagIds('article', ARTICLE.id),
       onSave: function (ids) {
         V.setAssignedTagIds('article', ARTICLE.id, ids, 'user');
         renderArticleTags();
-        renderTopic();
         V.toast('已保存文章标签');
       }
     });
+  });
+  document.getElementById('btn-reset-article-tags').addEventListener('click', function () {
+    var defaults = (V.DEFAULT_TAG_ASSIGNMENTS.article && V.DEFAULT_TAG_ASSIGNMENTS.article[ARTICLE.id]) ? V.DEFAULT_TAG_ASSIGNMENTS.article[ARTICLE.id].slice() : [];
+    V.setAssignedTagIds('article', ARTICLE.id, defaults, 'ai');
+    renderArticleTags();
+    V.toast('已恢复 AI 推荐的文章标签');
   });
 
   /* ---------- 阅读进度（按正文滚动估算） ---------- */
@@ -929,7 +870,6 @@
   renderSaved();
   renderSavedSentences();
   renderSavedKnowledge();
-  renderTopic();
   renderArticleTags();
   updateProgress();
 })();
