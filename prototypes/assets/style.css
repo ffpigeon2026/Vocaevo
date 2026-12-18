@@ -1763,6 +1763,15 @@ h1, h2, h3, h4, p { margin: 0; }
 .review-done .done-stats span { font-size: 11.5px; color: var(--ink-3); }
 .queue-box .q-item { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; padding: 6px 0; }
 .queue-box .q-item b { font-weight: 700; }
+.rating-guide { display: flex; flex-direction: column; gap: 10px; }
+.rg-row { display: flex; align-items: flex-start; gap: 8px; }
+.rg-key { flex: none; width: 50px; padding: 2px 0; border-radius: 6px; text-align: center; font-size: 10.5px; font-weight: 700; margin-top: 1px; }
+.rg-key.again { color: var(--red); background: var(--red-50); }
+.rg-key.hard { color: var(--amber); background: var(--amber-50); }
+.rg-key.good { color: var(--brand); background: var(--brand-50); }
+.rg-key.easy { color: var(--blue); background: var(--blue-50); }
+.rg-row b { display: block; font-size: 12px; font-weight: 650; color: var(--ink); line-height: 1.45; }
+.rg-row .desc { display: block; margin-top: 1px; font-size: 11.5px; line-height: 1.55; color: var(--ink-3); }
 
 /* ============ Lexicon ============ */
 .lex-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }

@@ -36,12 +36,12 @@
 
           <div class="flashcard" id="flashcard" aria-live="polite"></div>
           <div class="rate-row" id="rate-row">
-            <button class="rate-btn again" data-rating="1"><span class="rt"><kbd>1</kbd> Again</span><span class="rd">重来 · 1 分钟</span></button>
-            <button class="rate-btn hard" data-rating="2"><span class="rt"><kbd>2</kbd> Hard</span><span class="rd">困难 · 6 分钟</span></button>
-            <button class="rate-btn good" data-rating="3"><span class="rt"><kbd>3</kbd> Good</span><span class="rd">良好 · 1 天</span></button>
-            <button class="rate-btn easy" data-rating="4"><span class="rt"><kbd>4</kbd> Easy</span><span class="rd">简单 · 4 天</span></button>
+            <button class="rate-btn again" data-rating="1"><span class="rt"><kbd>1</kbd> Again</span><span class="rd">想不起 / 想错 · 1 分钟</span></button>
+            <button class="rate-btn hard" data-rating="2"><span class="rt"><kbd>2</kbd> Hard</span><span class="rd">吃力 / 犹豫 / 猜对 · 6 分钟</span></button>
+            <button class="rate-btn good" data-rating="3"><span class="rt"><kbd>3</kbd> Good</span><span class="rd">正常想起 · 1 天</span></button>
+            <button class="rate-btn easy" data-rating="4"><span class="rt"><kbd>4</kbd> Easy</span><span class="rd">脱口而出 · 4 天</span></button>
           </div>
-          <div class="small muted" id="review-hint" style="text-align:center">可直接评分，也可以先点卡片或按空格查看释义。</div>
+          <div class="small muted" id="review-hint" style="text-align:center">可直接评分：Again 想不起 · Hard 很吃力 · Good 正常想起 · Easy 脱口而出。</div>
         </section>
 
         <aside class="stack">
@@ -58,6 +58,17 @@
             </div>
             <div class="divider"></div>
             <p class="xsmall muted" style="line-height:1.7;margin:0">队列口径：到期卡按 <span class="mono">due_at</span> 升序；新卡按 <span class="mono">created_at</span>；每日复习上限默认 150 张。积压多时会提示“今天先完成 50 张也算达标”。</p>
+          </section>
+
+          <section class="card card-pad">
+            <div class="card-title mb-8">评分怎么选？</div>
+            <div class="rating-guide">
+              <div class="rg-row"><span class="rg-key again">Again</span><div><b>想不起来 / 想错了</b><span class="desc">完全没印象或答错：重来，回到今日队尾，短时间后再出现。</span></div></div>
+              <div class="rg-row"><span class="rg-key hard">Hard</span><div><b>想起来了，但很吃力</b><span class="desc">犹豫很久、需要提示或靠猜才答对：缩短间隔。</span></div></div>
+              <div class="rg-row"><span class="rg-key good">Good</span><div><b>正常想起，答对了</b><span class="desc">没有提示，稍微思考后回忆正确：按正常节奏安排复习。</span></div></div>
+              <div class="rg-row"><span class="rg-key easy">Easy</span><div><b>几乎脱口而出</b><span class="desc">非常确定、毫不费力：拉长间隔。</span></div></div>
+            </div>
+            <div class="xsmall muted mt-12" style="line-height:1.7">按真实感受评分：别为了少复习而选 Easy，也别答对了还选 Again。介于 Hard / Good 之间时，无提示且答对选 Good；需要明显努力才想起选 Hard。右侧显示的是原型演示间隔，真实产品由 FSRS 按卡片历史与目标保留率计算。</div>
           </section>
 
           <section class="card card-pad">
@@ -173,7 +184,7 @@
     ringText.textContent = pct + '%';
     sub.textContent = '剩余 ' + queue.length + ' 张 · 已完成 ' + done + ' 张';
     rateRow.classList.remove('disabled');
-    hint.textContent = '可直接评分，也可以先点卡片或按空格查看释义。';
+    hint.textContent = '可直接评分：Again 想不起 · Hard 很吃力 · Good 正常想起 · Easy 脱口而出。';
 
     var backHtml = revealed
       ? '<div class="fc-back">' +
