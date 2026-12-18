@@ -46,6 +46,7 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 ## 计划中的技术栈
 
 > 以下均为规划选型，尚未实现；以 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) 为准。
+> 更完整的技术选择理由、架构、数据模型、AI 对接与部署说明见 [docs/TECH_STACK.md](docs/TECH_STACK.md)。
 
 | 层 | 计划选型 |
 | --- | --- |
@@ -117,6 +118,7 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 | 文档 | 内容 |
 | --- | --- |
 | [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) | 项目总方案（唯一有效设计基线）：定位、功能模块、架构、数据模型、安全/合规、路线、ADR |
+| [docs/TECH_STACK.md](docs/TECH_STACK.md) | 技术选型说明：前端、后端、AI 对接、数据库 / 对象存储、部署与测试，以及分场景备选方案 |
 | [ROADMAP.md](ROADMAP.md) | 里程碑、阶段范围与验收摘要 |
 | [CHANGELOG.md](CHANGELOG.md) | 重要变更记录 |
 | [docs/adr/README.md](docs/adr/README.md) | ADR 约定与模板入口 |
