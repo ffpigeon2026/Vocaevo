@@ -1,0 +1,213 @@
+import { sql } from 'drizzle-orm';
+import {
+  date,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  type AnyPgColumn,
+} from 'drizzle-orm/pg-core';
+
+export type AiBlock = { type: string; text: string };
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  passwordHash: text('password_hash'),
+  timezone: text('timezone').notNull().default('Asia/Shanghai'),
+  birthMonth: text('birth_month'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sessions_user_idx').on(t.userId)],
+);
+
+export const contents = pgTable(
+  'contents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    source: text('source').notNull().default('手动粘贴'),
+    sourceUrl: text('source_url'),
+    publishedDate: date('published_date').notNull(),
+    wordCount: integer('word_count').notNull().default(0),
+    progress: integer('progress').notNull().default(0),
+    cefr: text('cefr'),
+    body: text('body').notNull(),
+    snapshotKey: text('snapshot_key'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('contents_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+export const tags = pgTable(
+  'tags',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    parentId: uuid('parent_id').references((): AnyPgColumn => tags.id, { onDelete: 'cascade' }),
+    rootKey: text('root_key'),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('tags_user_parent_idx').on(t.userId, t.parentId)],
+);
+
+export const materialTags = pgTable(
+  'material_tags',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    materialType: text('material_type').notNull(),
+    materialId: uuid('material_id').notNull(),
+    tagId: uuid('tag_id').notNull().references(() => tags.id, { onDelete: 'cascade' }),
+    source: text('source').notNull().default('user'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('material_tags_unique_idx').on(t.materialType, t.materialId, t.tagId),
+    index('material_tags_user_tag_idx').on(t.userId, t.tagId, t.materialType),
+    index('material_tags_lookup_idx').on(t.userId, t.materialType, t.materialId),
+  ],
+);
+
+export const lexiconItems = pgTable(
+  'lexicon_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    lemma: text('lemma').notNull(),
+    phonetic: text('phonetic'),
+    pos: text('pos'),
+    definition: text('definition'),
+    level: text('level'),
+    status: text('status').notNull().default('learning'),
+    userDefinition: text('user_definition'),
+    note: text('note'),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    encounterCount: integer('encounter_count').notNull().default(1),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('lexicon_user_idx').on(t.userId, t.lemma)],
+);
+
+export const sentenceItems = pgTable(
+  'sentence_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    translation: text('translation'),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('sentences_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const knowledgeItems = pgTable(
+  'knowledge_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    quote: text('quote'),
+    source: text('source').notNull().default('笔记本'),
+    aiOptions: jsonb('ai_options').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    aiBlocks: jsonb('ai_blocks').$type<AiBlock[]>().notNull().default(sql`'[]'::jsonb`),
+    supplement: text('supplement'),
+    content: text('content').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('knowledge_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const cards = pgTable(
+  'cards',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    materialType: text('material_type').notNull(),
+    materialId: uuid('material_id').notNull(),
+    state: integer('state').notNull().default(0),
+    due: timestamp('due', { withTimezone: true }).notNull().defaultNow(),
+    stability: real('stability').notNull().default(0),
+    difficulty: real('difficulty').notNull().default(0),
+    elapsedDays: real('elapsed_days').notNull().default(0),
+    scheduledDays: real('scheduled_days').notNull().default(0),
+    learningSteps: integer('learning_steps').notNull().default(0),
+    reps: integer('reps').notNull().default(0),
+    lapses: integer('lapses').notNull().default(0),
+    lastReview: timestamp('last_review', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('cards_material_unique_idx').on(t.materialType, t.materialId),
+    index('cards_due_idx').on(t.userId, t.due),
+  ],
+);
+
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    cardId: uuid('card_id').notNull().references(() => cards.id, { onDelete: 'cascade' }),
+    rating: integer('rating').notNull(),
+    state: integer('state').notNull(),
+    due: timestamp('due', { withTimezone: true }).notNull(),
+    stability: real('stability').notNull().default(0),
+    difficulty: real('difficulty').notNull().default(0),
+    elapsedDays: real('elapsed_days').notNull().default(0),
+    scheduledDays: real('scheduled_days').notNull().default(0),
+    log: jsonb('log').notNull(),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('reviews_user_card_idx').on(t.userId, t.cardId)],
+);
+
+export const lifePhases = pgTable(
+  'life_phases',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    startMonth: text('start_month').notNull(),
+    endMonth: text('end_month').notNull(),
+    color: text('color').notNull().default('#1f6f54'),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('life_phases_user_idx').on(t.userId, t.startMonth)],
+);

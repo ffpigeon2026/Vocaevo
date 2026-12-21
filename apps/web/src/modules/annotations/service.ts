@@ -1,0 +1,369 @@
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { createEmptyCard } from 'ts-fsrs';
+import {
+  cards,
+  contents,
+  knowledgeItems,
+  lexiconItems,
+  materialTags,
+  sentenceItems,
+  tags,
+} from '@/db/schema';
+import { withUserTx, type Tx } from '@/db/tenant';
+import { generateKnowledge, lookupWord, translateSentence, type GeneratedKnowledge } from '@/modules/llm/gateway';
+import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
+import {
+  suggestKnowledgeTagPaths,
+  suggestSentenceTagPaths,
+  suggestWordTagPaths,
+} from '@/modules/tags/suggest';
+import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
+
+export const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'] as const;
+
+export type MaterialTagItem = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  rootKey: string | null;
+  path: string;
+  source: TagSource;
+};
+
+async function materialTagsMap(
+  tx: Tx,
+  userId: string,
+  materialType: MaterialType,
+): Promise<Map<string, { tags: MaterialTagItem[]; source: TagSource }>> {
+  const allTags = await tx.select().from(tags).where(eq(tags.userId, userId));
+  const byId = new Map(allTags.map((t) => [t.id, t]));
+  const rows = await tx
+    .select({ materialId: materialTags.materialId, tagId: materialTags.tagId, source: materialTags.source })
+    .from(materialTags)
+    .where(and(eq(materialTags.userId, userId), eq(materialTags.materialType, materialType)));
+  const grouped = new Map<string, Array<{ id: string; source: TagSource }>>();
+  for (const row of rows) {
+    const list = grouped.get(row.materialId) ?? [];
+    list.push({ id: row.tagId, source: row.source === 'user' ? 'user' : 'ai' });
+    grouped.set(row.materialId, list);
+  }
+  function pathOf(id: string): string {
+    const parts: string[] = [];
+    let cur = byId.get(id);
+    const guard = new Set<string>();
+    while (cur && !guard.has(cur.id)) {
+      guard.add(cur.id);
+      parts.unshift(cur.name);
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+    return parts.join(' / ');
+  }
+  const result = new Map<string, { tags: MaterialTagItem[]; source: TagSource }>();
+  for (const [materialId, list] of grouped) {
+    const dtos = list
+      .map(({ id, source }) => {
+        const node = byId.get(id);
+        if (!node) return null;
+        return {
+          id: node.id,
+          name: node.name,
+          parentId: node.parentId ?? null,
+          rootKey: node.rootKey ?? null,
+          path: pathOf(node.id),
+          source,
+        } satisfies MaterialTagItem;
+      })
+      .filter((x): x is MaterialTagItem => x !== null);
+    result.set(materialId, {
+      tags: dtos,
+      source: list.some((t) => t.source === 'user') ? 'user' : 'ai',
+    });
+  }
+  return result;
+}
+
+async function findContent(tx: Tx, userId: string, id: string) {
+  const [row] = await tx
+    .select()
+    .from(contents)
+    .where(and(eq(contents.id, id), eq(contents.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function addWord(
+  userId: string,
+  input: { contentId: string; word: string; context?: string },
+): Promise<{ id: string; existed: boolean }> {
+  const clean = input.word.replace(/\s+/g, ' ').trim();
+  if (!clean) throw new Error('请选择要加入词条的单词或短语');
+  if (clean.length > 100) throw new Error('词条太长，最多 100 个字符');
+  const existing = await withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) throw new Error('文章不存在');
+    const [found] = await tx
+      .select({ id: lexiconItems.id })
+      .from(lexiconItems)
+      .where(
+        and(
+          eq(lexiconItems.userId, userId),
+          eq(lexiconItems.contentId, input.contentId),
+          sql`lower(${lexiconItems.lemma}) = lower(${clean})`,
+        ),
+      )
+      .limit(1);
+    if (found) {
+      await tx
+        .update(lexiconItems)
+        .set({ encounterCount: sql`${lexiconItems.encounterCount} + 1`, lastSeenAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(lexiconItems.id, found.id), eq(lexiconItems.userId, userId)));
+      return { id: found.id, content };
+    }
+    return null;
+  });
+  if (existing) return { id: existing.id, existed: true };
+
+  const [content] = await withUserTx(userId, async (tx) => {
+    const row = await findContent(tx, userId, input.contentId);
+    return row ? [row] : [];
+  });
+  if (!content) throw new Error('文章不存在');
+  const context = input.context?.trim() || content.body.slice(0, 200);
+  const lookedUp = await lookupWord(clean, context);
+  const now = new Date();
+  return withUserTx(userId, async (tx) => {
+    const [item] = await tx
+      .insert(lexiconItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        lemma: clean,
+        phonetic: lookedUp.phonetic,
+        pos: lookedUp.pos,
+        definition: lookedUp.definition,
+        level: lookedUp.level,
+        status: 'learning',
+        context,
+        sourceTitle: content.title,
+        encounterCount: 1,
+        firstSeenAt: now,
+        lastSeenAt: now,
+      })
+      .returning({ id: lexiconItems.id });
+    if (!item) throw new Error('保存词条失败');
+    const empty = createEmptyCard(now);
+    await tx.insert(cards).values({
+      userId,
+      materialType: 'word',
+      materialId: item.id,
+      state: empty.state,
+      due: empty.due,
+      stability: empty.stability,
+      difficulty: empty.difficulty,
+      scheduledDays: empty.scheduled_days,
+      learningSteps: empty.learning_steps,
+      reps: empty.reps,
+      lapses: empty.lapses,
+      lastReview: empty.last_review ?? null,
+    });
+    const paths = suggestWordTagPaths(clean);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'word', item.id, tagId, 'ai');
+    }
+    return { id: item.id, existed: false };
+  });
+}
+
+export async function addSentence(
+  userId: string,
+  input: { contentId: string; text: string; context?: string },
+): Promise<{ id: string; translation: string | null }> {
+  const text = input.text.replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('请选择要加入的句子');
+  if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
+  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
+  if (!content) throw new Error('文章不存在');
+  const translation = await translateSentence(text);
+  return withUserTx(userId, async (tx) => {
+    const [item] = await tx
+      .insert(sentenceItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        text,
+        translation,
+        context: input.context?.trim() || text,
+        sourceTitle: content.title,
+      })
+      .returning({ id: sentenceItems.id });
+    if (!item) throw new Error('保存句子失败');
+    const paths = suggestSentenceTagPaths(text);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'sentence', item.id, tagId, 'ai');
+    }
+    return { id: item.id, translation };
+  });
+}
+
+export async function generateKnowledgeDraft(
+  userId: string,
+  options: string[],
+  context: string,
+): Promise<{ blocks: GeneratedKnowledge; suggestedTagIds: string[] }> {
+  const selected = options.filter((o) => (KNOWLEDGE_OPTIONS as readonly string[]).includes(o));
+  if (!selected.length) throw new Error('请至少选择一个 AI 生成选项');
+  const ctx = context.trim().slice(0, 800);
+  if (!ctx) throw new Error('请填写原文摘录或主题');
+  const blocks = await generateKnowledge(selected, ctx);
+  const suggestedTagIds = await withUserTx(userId, async (tx) => {
+    const paths = suggestKnowledgeTagPaths(selected, ctx);
+    return suggestedMaterialTags(tx, userId, paths);
+  });
+  return { blocks, suggestedTagIds };
+}
+
+export async function saveKnowledge(
+  userId: string,
+  input: {
+    contentId?: string | null;
+    quote?: string;
+    source?: string;
+    aiOptions: string[];
+    aiBlocks: GeneratedKnowledge;
+    supplement?: string;
+    tagIds?: string[];
+    tagSource?: TagSource;
+  },
+): Promise<{ id: string }> {
+  const blocks = input.aiBlocks.filter((b) => b.type && b.text);
+  const supplement = input.supplement?.trim() ?? '';
+  if (!blocks.length && !supplement) throw new Error('没有可保存的内容：请先生成 AI 内容或填写补充');
+  const options = input.aiOptions.filter((o) => (KNOWLEDGE_OPTIONS as readonly string[]).includes(o));
+  const quote = input.quote?.trim() ?? '';
+  const content = blocks.map((b) => b.text).join(' ');
+  return withUserTx(userId, async (tx) => {
+    if (input.contentId) {
+      const contentRow = await findContent(tx, userId, input.contentId);
+      if (!contentRow) throw new Error('文章不存在');
+    }
+    let sourceTitle = input.source?.trim() || '笔记本';
+    if (input.contentId && (!input.source || input.source.trim() === '')) {
+      const row = await findContent(tx, userId, input.contentId);
+      sourceTitle = row?.title ?? sourceTitle;
+    }
+    const [item] = await tx
+      .insert(knowledgeItems)
+      .values({
+        userId,
+        contentId: input.contentId ?? null,
+        quote,
+        source: sourceTitle,
+        aiOptions: options,
+        aiBlocks: blocks,
+        supplement,
+        content,
+      })
+      .returning({ id: knowledgeItems.id });
+    if (!item) throw new Error('保存小知识失败');
+    let tagIds = input.tagIds;
+    let source: TagSource = input.tagSource ?? 'ai';
+    if (!tagIds) {
+      const paths = suggestKnowledgeTagPaths(options, `${quote} ${content}`);
+      tagIds = await suggestedMaterialTags(tx, userId, paths);
+      source = 'ai';
+    }
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'knowledge', item.id, tagId, source);
+    }
+    return { id: item.id };
+  });
+}
+
+export async function updateWord(
+  userId: string,
+  id: string,
+  input: { status?: LexiconStatus; userDefinition?: string; note?: string },
+): Promise<void> {
+  const status = input.status;
+  if (status && !['new', 'learning', 'mastered', 'ignored'].includes(status)) throw new Error('无效的词条状态');
+  await withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: lexiconItems.id })
+      .from(lexiconItems)
+      .where(and(eq(lexiconItems.id, id), eq(lexiconItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('词条不存在');
+    await tx
+      .update(lexiconItems)
+      .set({
+        ...(status ? { status } : {}),
+        ...(input.userDefinition !== undefined ? { userDefinition: input.userDefinition } : {}),
+        ...(input.note !== undefined ? { note: input.note } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(lexiconItems.id, id), eq(lexiconItems.userId, userId)));
+  });
+}
+
+export async function updateKnowledge(
+  userId: string,
+  id: string,
+  input: { supplement?: string; quote?: string },
+): Promise<void> {
+  await withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: knowledgeItems.id })
+      .from(knowledgeItems)
+      .where(and(eq(knowledgeItems.id, id), eq(knowledgeItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('小知识不存在');
+    await tx
+      .update(knowledgeItems)
+      .set({
+        ...(input.supplement !== undefined ? { supplement: input.supplement } : {}),
+        ...(input.quote !== undefined ? { quote: input.quote } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(knowledgeItems.id, id), eq(knowledgeItems.userId, userId)));
+  });
+}
+
+export async function listNotebook(userId: string) {
+  return withUserTx(userId, async (tx) => {
+    const [words, sentences, knowledge] = await Promise.all([
+      tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
+      tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
+      tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
+    ]);
+    const [wordTags, sentenceTags, knowledgeTags] = await Promise.all([
+      materialTagsMap(tx, userId, 'word'),
+      materialTagsMap(tx, userId, 'sentence'),
+      materialTagsMap(tx, userId, 'knowledge'),
+    ]);
+    return {
+      words: words.map((w) => ({
+        ...w,
+        tags: wordTags.get(w.id)?.tags ?? [],
+        tagSource: wordTags.get(w.id)?.source ?? ('ai' as TagSource),
+      })),
+      sentences: sentences.map((s) => ({
+        ...s,
+        tags: sentenceTags.get(s.id)?.tags ?? [],
+        tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
+      })),
+      knowledge: knowledge.map((k) => ({
+        ...k,
+        tags: knowledgeTags.get(k.id)?.tags ?? [],
+        tagSource: knowledgeTags.get(k.id)?.source ?? ('ai' as TagSource),
+      })),
+    };
+  });
+}
+
+export async function readerKnowledgeForReview(userId: string) {
+  return withUserTx(userId, async (tx) =>
+    tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)).limit(5),
+  );
+}

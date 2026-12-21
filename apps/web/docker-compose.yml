@@ -1,0 +1,24 @@
+services:
+  postgres:
+    # Docker Hub is unreachable from some development networks; use the same
+    # official image through a registry mirror. Override with POSTGRES_IMAGE if needed.
+    image: ${POSTGRES_IMAGE:-docker.m.daocloud.io/library/postgres:17-alpine}
+    container_name: vocaevo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vocaevo
+      POSTGRES_PASSWORD: vocaevo_owner_pass
+      POSTGRES_DB: vocaevo
+    ports:
+      - "5432:5432"
+    volumes:
+      - vocaevo_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vocaevo -d vocaevo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  vocaevo_pgdata:

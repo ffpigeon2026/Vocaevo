@@ -500,6 +500,22 @@ export interface LlmGateway {
 - 想多用户使用但坚持不买云，可以把内网服务器作为小范围私有部署；但要自行承担机器在线率、远程访问、HTTPS、备份与恢复。若用户不在同一局域网或需要稳定外网访问，VPS / 托管方案仍然更省心。
 - AI 完全离线需要本地模型；当前默认的 DeepSeek 是云端 API。LLM 网关已把 Provider 做成配置，切换本地 Ollama / vLLM 的 OpenAI 兼容端点不需要改业务模块。
 
+### 7.6 演示环境与生产环境隔离
+
+本地与后续云端部署都必须明确区分 **演示环境** 与 **生产环境**；两者使用独立数据库 / 实例，不能共用同一份数据。
+
+| 规则 | 实现 |
+| --- | --- |
+| 环境标识 | 服务端读取 `APP_ENV=demo` 或 `APP_ENV=production`（`src/shared/env.ts`）。未设置时：生产构建默认 `production`，本地开发默认 `demo`；显式环境变量优先 |
+| 登录页与界面 | 演示环境可预填演示账号并显示演示说明；生产环境不出现演示账号 / 演示密码，页面与侧栏 / 顶栏显示「演示环境」或「生产环境」 |
+| 演示数据 | `npm run db:seed` 写入演示用户、示例文章、词条、句子、小知识、卡片、阶段标签；脚本在 `APP_ENV !== 'demo'` 且未显式设置 `ALLOW_DEMO_SEED=true` 时直接退出（exit 1） |
+| 生产空系统 | 生产数据库只执行 `npm run db:migrate`（建表 / 索引 / RLS，不插入数据）后保持空库；演示数据只存在于演示环境 |
+| 首次初始化 | 生产环境首次打开 `/login` 时，若 `users` 为空则显示「首次使用 · 创建管理员账号」。`/api/setup` 在一个事务内用 advisory lock 防止并发，仅当系统无用户时创建**第一个管理员账号**；不创建任何文章、词条、句子、小知识、卡片、阶段标签或标签，系统保持空白。初始化后重复请求返回 403。如果部署者希望预置统一标签模板，可显式设置 `INITIALIZE_DEFAULT_TAGS=true`（49 个内置标签属于系统配置，不是演示数据；默认关闭） |
+| 环境变量文件 | 本地演示使用 `.env.local`（`APP_ENV=demo`）；生产使用 `.env.production.example` 派生的生产环境变量（`APP_ENV=production`、`NODE_ENV=production`、独立 `DATABASE_URL` / `MIGRATION_DATABASE_URL`） |
+| 验证 | 单元测试覆盖 `APP_ENV` 解析与安全回退；验证 `APP_ENV=production npm run db:seed` 被拒绝；用独立空库启动 `APP_ENV=production` 服务验证首次初始化、重复初始化 403、演示账号登录失败、首页 / 内容库 / 笔记本 / 复习均为空 |
+
+> 后续接入 Supabase Auth / 云端部署时，继续沿用 `APP_ENV` 与独立数据库规则；生产环境仍需保证不自动写入任何演示数据。
+
 ---
 
 ## 8. 测试与工程化

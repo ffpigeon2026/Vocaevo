@@ -1,0 +1,105 @@
+import type { TagSource } from './types';
+
+export type TagItemDto = {
+  id: string;
+  name: string;
+  parentId: string | null;
+  rootKey: string | null;
+  path: string;
+  source: TagSource;
+};
+
+export type AiBlockDto = { type: string; text: string };
+
+export type ContentDto = {
+  id: string;
+  title: string;
+  source: string;
+  sourceUrl: string | null;
+  publishedDate: string;
+  wordCount: number;
+  progress: number;
+  cefr: string | null;
+  body: string;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+  topic: string | null;
+};
+
+export type ReaderWordDto = {
+  id: string;
+  lemma: string;
+  definition: string | null;
+  phonetic: string | null;
+  pos: string | null;
+  status: string;
+};
+
+export type ReaderSentenceDto = {
+  id: string;
+  text: string;
+  translation: string | null;
+};
+
+export type ReaderKnowledgeDto = {
+  id: string;
+  quote: string | null;
+  source: string;
+  aiOptions: string[];
+  aiBlocks: AiBlockDto[];
+  supplement: string | null;
+  content: string;
+};
+
+export type ReaderDataDto = {
+  content: ContentDto;
+  words: ReaderWordDto[];
+  sentences: ReaderSentenceDto[];
+  knowledge: ReaderKnowledgeDto[];
+  counts: { words: number; sentences: number; knowledge: number };
+};
+
+export type NotebookWordDto = {
+  id: string;
+  lemma: string;
+  phonetic: string | null;
+  pos: string | null;
+  definition: string | null;
+  level: string | null;
+  status: string;
+  userDefinition: string | null;
+  note: string | null;
+  context: string | null;
+  sourceTitle: string | null;
+  encounterCount: number;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+};
+
+export type NotebookSentenceDto = {
+  id: string;
+  text: string;
+  translation: string | null;
+  sourceTitle: string | null;
+  context: string | null;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+};
+
+export type NotebookKnowledgeDto = {
+  id: string;
+  quote: string | null;
+  source: string;
+  aiOptions: string[];
+  aiBlocks: AiBlockDto[];
+  supplement: string | null;
+  content: string;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+};
+
+export type NotebookDataDto = {
+  words: NotebookWordDto[];
+  sentences: NotebookSentenceDto[];
+  knowledge: NotebookKnowledgeDto[];
+};

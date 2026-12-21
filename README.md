@@ -4,7 +4,7 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-> **项目状态：Pre-alpha / 设计阶段。** 目前仓库是按目录组织的 monorepo 骨架：包含 `apps/web`（阶段一，占位）、`apps/mobile`（阶段二预留，占位）、设计文档与开源项目骨架，尚无应用代码。阶段一（M1–M6）为**桌面 Web 优先的邀请制内测**，移动端暂不开发。计划详情、架构与决策基线见 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)。
+> **项目状态：Pre-alpha / 开发启动。** 仓库按目录组织为 monorepo：`apps/web`（阶段一）已落地 **M1 本地纵向切片**（Next.js 16 + 本地 Postgres/Drizzle/RLS + 本地认证 + LLM 网关本地回退），可本地运行阅读、统一标签、笔记本、AI 小知识与 FSRS 复习；已区分演示环境（`APP_ENV=demo`，带演示数据）与生产环境（`APP_ENV=production`，空系统启动、首次访问时创建管理员）。`apps/mobile`（阶段二预留）仍为占位。Supabase Auth、R2 与云部署等云端组件尚未接入。本地启动与环境区分见 [apps/web/README.md](apps/web/README.md)。计划详情、架构与决策基线见 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)。
 
 ---
 
@@ -45,7 +45,7 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 
 ## 计划中的技术栈
 
-> 以下均为规划选型，尚未实现；以 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) 为准。
+> 以下是目标技术栈；当前本地 M1 切片已落地其中一部分（Next.js 16、TypeScript、Tailwind、Postgres + Drizzle + RLS、本地认证、LLM 网关回退、`ts-fsrs`、Vitest），Supabase Auth、R2、云部署与 Resend 等尚未接入。以 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) 为准。
 > 更完整的技术选择理由、架构、数据模型、AI 对接与部署说明见 [docs/TECH_STACK.md](docs/TECH_STACK.md)。
 
 | 层 | 计划选型 |
@@ -60,19 +60,22 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 | 测试 | Vitest、Playwright；租户隔离集成测试 |
 | 托管 | 开发：Vercel Hobby + Supabase Free；多用户内测前转 Vercel Pro + Supabase Pro 或 VPS |
 
-阶段一运行环境（计划）：Node.js 24。`apps/web` 尚无应用代码、依赖或可运行脚本，M1 工程骨架合入后会在该应用目录内补充本地启动、迁移与测试说明；各应用独立管理依赖与构建，仓库根目录不做统一的 workspace/依赖管理。
+阶段一运行环境：Node.js 24。`apps/web` 已包含 Next.js 应用代码、本地 Docker Postgres 配置、Drizzle 迁移、种子数据与 Vitest 测试；本地启动、迁移、测试与当前实现边界见 [apps/web/README.md](apps/web/README.md)。各应用独立管理依赖与构建，仓库根目录不做统一的 workspace/依赖管理。
 
 ## 仓库结构（Monorepo）
 
-本仓库采用**代码结构上的 monorepo**：`apps/web`（阶段一唯一交付的桌面 Web 应用）与 `apps/mobile`（阶段二预留的移动端，技术未定）两个应用放在同一个仓库里。**根目录不使用 pnpm/Turborepo 等统一的依赖或构建管理工具，也不设共享 `packages/` 目录**；每个应用在自身目录内独立管理依赖、脚本、构建与发布。阶段一只有 `apps/web` 会落地代码，`apps/mobile` 仅保留说明文件。各目录说明见 [apps/web/README.md](apps/web/README.md)、[apps/mobile/README.md](apps/mobile/README.md)。
+本仓库采用**代码结构上的 monorepo**：`apps/web`（阶段一唯一交付的桌面 Web 应用）与 `apps/mobile`（阶段二预留的移动端，技术未定）两个应用放在同一个仓库里。**根目录不使用 pnpm/Turborepo 等统一的依赖或构建管理工具，也不设共享 `packages/` 目录**；每个应用在自身目录内独立管理依赖、脚本、构建与发布。阶段一只有 `apps/web` 落地代码，`apps/mobile` 仅保留说明文件。各目录说明见 [apps/web/README.md](apps/web/README.md)、[apps/mobile/README.md](apps/mobile/README.md)。
 
 ```text
 .
 ├─ apps/
 │  ├─ web/                       # 阶段一唯一交付的云端 Web 应用（桌面浏览器优先）
-│  │  ├─ README.md               # 占位说明；M1 起加入 Next.js 应用代码
+│  │  ├─ README.md               # 本地启动、M1 现状、迁移与测试说明
+│  │  ├─ src/                     # Next.js 应用代码（本地 M1 切片）
+│  │  ├─ drizzle/                 # Drizzle SQL 迁移与 RLS 策略
+│  │  ├─ docker-compose.yml       # 本地 Postgres 17
 │  │  ├─ .nvmrc                  # Node 24（仅 Web 应用）
-│  │  └─ .env.example            # Web 环境变量示例（仅占位）
+│  │  └─ .env.example            # Web 环境变量示例
 │  └─ mobile/                    # 阶段二预留；技术未定（PWA/Flutter/RN/Capacitor），阶段一不开发
 │     └─ README.md
 ├─ README.md                     # 中文入口
@@ -88,7 +91,7 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 ├─ docs/
 │  ├─ PROJECT_PLAN.md            # 唯一有效的项目总方案（设计基线）
 │  └─ adr/                       # 架构决策记录模板与约定
-└─ （M1 起）apps/web 内加入应用源码、迁移、测试与 CI
+└─ apps/web 内包含应用源码、迁移、测试；CI 与部署配置待补
 ```
 
 `archive/`（历史设计草稿）与 `.workbuddy/`（本地协作文档）已在 `.gitignore` 中排除，不纳入本仓库。
@@ -119,6 +122,7 @@ Vocaevo 是一个面向终身英语学习的开源项目：把真实内容（新
 | --- | --- |
 | [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md) | 项目总方案（唯一有效设计基线）：定位、功能模块、架构、数据模型、安全/合规、路线、ADR |
 | [docs/TECH_STACK.md](docs/TECH_STACK.md) | 技术选型说明：前端、后端、AI 对接、数据库 / 对象存储、部署与测试，以及分场景备选方案 |
+| [apps/web/README.md](apps/web/README.md) | Web 应用本地启动、已实现的 M1 切片、数据库迁移与测试说明 |
 | [ROADMAP.md](ROADMAP.md) | 里程碑、阶段范围与验收摘要 |
 | [CHANGELOG.md](CHANGELOG.md) | 重要变更记录 |
 | [docs/adr/README.md](docs/adr/README.md) | ADR 约定与模板入口 |
