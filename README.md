@@ -4,7 +4,7 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-> **项目状态：Pre-alpha / 开发启动。** 仓库按目录组织为 monorepo：`apps/web`（阶段一）已落地 **M1 本地纵向切片**（Next.js 16 + 本地 Postgres/Drizzle/RLS + 本地认证 + LLM 网关本地回退），可本地运行阅读、统一标签、笔记本、AI 小知识与 FSRS 复习；已区分演示环境（`APP_ENV=demo`，带演示数据）与生产环境（`APP_ENV=production`，空系统启动、首次访问时创建管理员）。`apps/mobile`（阶段二预留）仍为占位。Supabase Auth、R2 与云部署等云端组件尚未接入。本地启动与环境区分见 [apps/web/README.md](apps/web/README.md)。计划详情、架构与决策基线见 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)。
+> **项目状态：Pre-alpha / 开发启动。** 仓库按目录组织为 monorepo：`apps/web`（阶段一）已落地 **M1 本地纵向切片**（Next.js 16 + 本地 Postgres/Drizzle/RLS + 本地认证 + 本地 Silo 对象存储（S3 兼容，可切换 R2）+ LLM 网关本地回退），可本地运行阅读、统一标签、笔记本、AI 小知识、原页快照与 FSRS 复习；已区分演示环境（`APP_ENV=demo`，带演示数据）与生产环境（`APP_ENV=production`，空系统启动、首次访问时创建管理员）。`apps/mobile`（阶段二预留）仍为占位。Supabase Auth、云托管与云部署等云端组件尚未接入。本地启动与环境区分见 [apps/web/README.md](apps/web/README.md)。计划详情、架构与决策基线见 [docs/PROJECT_PLAN.md](docs/PROJECT_PLAN.md)。
 
 ---
 

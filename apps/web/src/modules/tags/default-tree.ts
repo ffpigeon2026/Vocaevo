@@ -1,11 +1,61 @@
+export type ContentCategoryRootKey = 'content_category';
+export type TagRootKey = 'language' | 'reading_topic' | 'knowledge' | ContentCategoryRootKey;
+
 export type DefaultTagNode = {
   key: string;
   name: string;
   parentKey: string | null;
-  rootKey: 'language' | 'reading_topic' | 'knowledge';
+  rootKey: TagRootKey;
 };
 
+export const CONTENT_CATEGORY_ROOT_KEY: ContentCategoryRootKey = 'content_category';
+export const CONTENT_CATEGORY_ROOT_NAME = '内容分类';
+
 export const DEFAULT_TAG_TREE: DefaultTagNode[] = [
+  // 内容库的多级分类：顶层是内容类型（新闻 / 招聘广告 / 学术论文），下面是按题材、行业、学科细分的子分类。
+  // 分类节点同样存于统一标签树，用户可在「标签管理」中继续增删、改名或多加层级。
+  { key: 'category', name: CONTENT_CATEGORY_ROOT_NAME, parentKey: null, rootKey: 'content_category' },
+  { key: 'cat_news', name: '新闻', parentKey: 'category', rootKey: 'content_category' },
+  { key: 'cat_news_world', name: '时政/国际', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_business', name: '经济/商业', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_tech', name: '科技/发明', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_society', name: '社会/文化', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_env', name: '环境/气候', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_health', name: '医疗/健康', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_edu', name: '教育/语言', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_science', name: '科学/探索', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_arts', name: '艺术/文化', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_sports', name: '体育/娱乐', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_history', name: '历史/人物', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_news_life', name: '生活/社会', parentKey: 'cat_news', rootKey: 'content_category' },
+  { key: 'cat_job', name: '招聘广告', parentKey: 'category', rootKey: 'content_category' },
+  { key: 'cat_job_tech', name: '科技/互联网', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_finance', name: '金融/商业', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_edu', name: '教育/学术', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_health', name: '医疗/健康', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_eng', name: '工程/制造', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_service', name: '服务/零售', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_job_public', name: '公共部门/非营利', parentKey: 'cat_job', rootKey: 'content_category' },
+  { key: 'cat_paper', name: '学术论文', parentKey: 'category', rootKey: 'content_category' },
+  { key: 'cat_paper_nature', name: '自然科学', parentKey: 'cat_paper', rootKey: 'content_category' },
+  { key: 'cat_paper_nature_phys', name: '物理/天文', parentKey: 'cat_paper_nature', rootKey: 'content_category' },
+  { key: 'cat_paper_nature_chem', name: '化学/材料', parentKey: 'cat_paper_nature', rootKey: 'content_category' },
+  { key: 'cat_paper_nature_bio', name: '生物/生态', parentKey: 'cat_paper_nature', rootKey: 'content_category' },
+  { key: 'cat_paper_nature_earth', name: '地球/环境', parentKey: 'cat_paper_nature', rootKey: 'content_category' },
+  { key: 'cat_paper_eng', name: '工程技术', parentKey: 'cat_paper', rootKey: 'content_category' },
+  { key: 'cat_paper_eng_cs', name: '计算机/人工智能', parentKey: 'cat_paper_eng', rootKey: 'content_category' },
+  { key: 'cat_paper_eng_ee', name: '电子/通信', parentKey: 'cat_paper_eng', rootKey: 'content_category' },
+  { key: 'cat_paper_eng_mech', name: '机械/能源', parentKey: 'cat_paper_eng', rootKey: 'content_category' },
+  { key: 'cat_paper_med', name: '医学/健康', parentKey: 'cat_paper', rootKey: 'content_category' },
+  { key: 'cat_paper_soc', name: '社会科学', parentKey: 'cat_paper', rootKey: 'content_category' },
+  { key: 'cat_paper_soc_econ', name: '经济/管理', parentKey: 'cat_paper_soc', rootKey: 'content_category' },
+  { key: 'cat_paper_soc_edu', name: '教育/心理', parentKey: 'cat_paper_soc', rootKey: 'content_category' },
+  { key: 'cat_paper_soc_pol', name: '社会学/政治', parentKey: 'cat_paper_soc', rootKey: 'content_category' },
+  { key: 'cat_paper_soc_law', name: '法律', parentKey: 'cat_paper_soc', rootKey: 'content_category' },
+  { key: 'cat_paper_hum', name: '人文艺术', parentKey: 'cat_paper', rootKey: 'content_category' },
+  { key: 'cat_paper_hum_hist', name: '历史/哲学', parentKey: 'cat_paper_hum', rootKey: 'content_category' },
+  { key: 'cat_paper_hum_lit', name: '文学/语言', parentKey: 'cat_paper_hum', rootKey: 'content_category' },
+  { key: 'cat_paper_hum_art', name: '艺术/建筑', parentKey: 'cat_paper_hum', rootKey: 'content_category' },
   { key: 'lang', name: '语言学习', parentKey: null, rootKey: 'language' },
   { key: 'lang_grammar', name: '语法', parentKey: 'lang', rootKey: 'language' },
   { key: 'lang_grammar_clause', name: '从句', parentKey: 'lang_grammar', rootKey: 'language' },

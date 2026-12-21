@@ -20,6 +20,8 @@ type Props = {
   subtitle?: string;
   selectedIds: string[];
   single?: boolean;
+  /** Hide whole branches from the picker (e.g. 内容分类, which is edited separately). */
+  excludeRootKeys?: string[];
   onClose: () => void;
   onSave: (ids: string[]) => Promise<void> | void;
   onChanged?: () => void;
@@ -40,7 +42,8 @@ export function TagPicker(props: Props) {
   return <TagPickerDialog {...props} />;
 }
 
-function TagPickerDialog({ title, subtitle, selectedIds, single = false, onClose, onSave, onChanged }: Omit<Props, 'open'>) {
+function TagPickerDialog({ title, subtitle, selectedIds, single = false, excludeRootKeys, onClose, onSave, onChanged }: Omit<Props, 'open'>) {
+  const excludeKey = (excludeRootKeys ?? []).join('|');
   const [nodes, setNodes] = useState<ClientTag[]>([]);
   const [selected, setSelected] = useState<string[]>(selectedIds);
   const [query, setQuery] = useState('');
@@ -52,9 +55,13 @@ function TagPickerDialog({ title, subtitle, selectedIds, single = false, onClose
 
   const loadTags = useCallback(async () => {
     const data = await requestJson<{ tags: ClientTag[] }>('/api/tags');
-    setNodes(data.tags);
-    return data.tags;
-  }, []);
+    const excluded = excludeKey ? excludeKey.split('|') : [];
+    const visible = excluded.length
+      ? data.tags.filter((t) => !excluded.includes(t.rootKey ?? ''))
+      : data.tags;
+    setNodes(visible);
+    return visible;
+  }, [excludeKey]);
 
   useEffect(() => {
     let cancelled = false;

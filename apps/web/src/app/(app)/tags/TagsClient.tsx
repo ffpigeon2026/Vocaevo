@@ -9,6 +9,7 @@ import { toast } from '@/components/toast';
 type EditorState = { id: string | null; name: string; parentId: string } | null;
 
 function rootClass(rootKey: string | null): string {
+  if (rootKey === 'content_category') return 'root-category';
   if (rootKey === 'language') return 'root-lang';
   if (rootKey === 'reading_topic') return 'root-ielts';
   if (rootKey === 'knowledge') return 'root-kb';
@@ -190,7 +191,7 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
 
       <div className="stat-row mb-16" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
         <div className="stat"><div className="label">标签总数</div><div className="value">{nodes.length} <small>个</small></div><div className="delta">多层级树状结构</div></div>
-        <div className="stat"><div className="label">根分组</div><div className="value">{stats.roots} <small>个</small></div><div className="delta">语言学习 / 阅读题材 / 小知识…</div></div>
+        <div className="stat"><div className="label">根分组</div><div className="value">{stats.roots} <small>个</small></div><div className="delta">内容分类 / 语言学习 / 阅读题材 / 小知识…</div></div>
         <div className="stat"><div className="label">最大层级</div><div className="value">{stats.depth} <small>层</small></div><div className="delta">例如：语言学习 → 语法 → 从句 → 宾语从句</div></div>
         <div className="stat"><div className="label">已使用标签</div><div className="value">{stats.used} <small>个</small></div><div className="delta">被文章 / 词条 / 句子 / 小知识引用</div></div>
       </div>

@@ -12,6 +12,7 @@ const createSchema = z.object({
   body: z.string().trim().min(20).max(200_000),
   publishedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   cefr: z.string().max(10).nullable().optional(),
+  categoryId: z.string().uuid().nullable().optional(),
 });
 
 export async function GET() {

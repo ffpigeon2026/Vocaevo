@@ -1,9 +1,12 @@
-import { and, count, desc, eq } from 'drizzle-orm';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { contents, knowledgeItems, lexiconItems, materialTags, sentenceItems, tags } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
-import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
-import { suggestArticleTagPaths } from '@/modules/tags/suggest';
+import { addMaterialTag, materialSubject, suggestedMaterialTags } from '@/modules/tags/service';
+import { CONTENT_CATEGORY_ROOT_KEY, CONTENT_CATEGORY_ROOT_NAME } from '@/modules/tags/default-tree';
+import { ensureContentCategoryTree } from '@/modules/tags/init';
+import { suggestArticleTagPaths, suggestContentCategoryPath } from '@/modules/tags/suggest';
 import { countWords, extractArticleFromUrl } from '@/modules/ingest/extract';
+import { getStorage } from '@/modules/storage';
 import type { TagSource } from '@/shared/types';
 
 export type ContentTagDto = {
@@ -19,11 +22,26 @@ export type ContentListItem = typeof contents.$inferSelect & {
   tags: ContentTagDto[];
   tagSource: TagSource;
   topic: string | null;
+  /** 内容库多级分类所在节点（内容分类分支）；未分类为 null */
+  categoryId: string | null;
+  /** 去掉「内容分类」根节点后的展示路径，如「新闻 / 教育/语言」 */
+  category: string | null;
+  /** 分类路径各层名称（不含根节点），用于树形筛选与逐级展示 */
+  categoryPath: string[];
 };
+
+function pickCategory(categoryTags: ContentTagDto[]): Pick<ContentListItem, 'categoryId' | 'category' | 'categoryPath'> {
+  if (!categoryTags.length) return { categoryId: null, category: null, categoryPath: [] };
+  const deepest = categoryTags.reduce((best, cur) => (cur.path.length > best.path.length ? cur : best));
+  const parts = deepest.path.split(' / ');
+  const relative = parts[0] === CONTENT_CATEGORY_ROOT_NAME ? parts.slice(1) : parts;
+  return { categoryId: deepest.id, category: relative.join(' / ') || null, categoryPath: relative };
+}
 
 async function tagsForContents(userId: string, contentIds: string[]) {
   if (!contentIds.length) return new Map<string, { tags: ContentTagDto[]; source: TagSource }>();
   return withUserTx(userId, async (tx) => {
+    await ensureContentCategoryTree(tx, userId);
     const allTags = await tx.select().from(tags).where(eq(tags.userId, userId));
     const byId = new Map(allTags.map((t) => [t.id, t]));
     const rows = await tx
@@ -85,7 +103,8 @@ export async function listContents(userId: string): Promise<ContentListItem[]> {
   return rows.map((row) => {
     const info = tagMap.get(row.id) ?? { tags: [], source: 'ai' as TagSource };
     const topic = info.tags.find((t) => t.rootKey === 'reading_topic')?.name ?? null;
-    return { ...row, tags: info.tags, tagSource: info.source, topic };
+    const category = pickCategory(info.tags.filter((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY));
+    return { ...row, tags: info.tags, tagSource: info.source, topic, ...category };
   });
 }
 
@@ -103,6 +122,7 @@ export async function createContent(
     body: string;
     publishedDate?: string;
     cefr?: string | null;
+    categoryId?: string | null;
   },
 ): Promise<string> {
   const title = input.title.trim();
@@ -113,6 +133,7 @@ export async function createContent(
   const publishedDate = input.publishedDate || new Date().toISOString().slice(0, 10);
   const source = input.source?.trim() || '手动粘贴';
   return withUserTx(userId, async (tx) => {
+    await ensureContentCategoryTree(tx, userId);
     const [row] = await tx
       .insert(contents)
       .values({
@@ -132,17 +153,114 @@ export async function createContent(
     for (const tagId of tagIds) {
       await addMaterialTag(tx, userId, 'content', row.id, tagId, 'ai');
     }
+    let categoryTagId: string | null = null;
+    let categorySource: TagSource = 'ai';
+    if (input.categoryId) {
+      const [category] = await tx
+        .select()
+        .from(tags)
+        .where(
+          and(
+            eq(tags.id, input.categoryId),
+            eq(tags.userId, userId),
+            eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY),
+          ),
+        )
+        .limit(1);
+      if (!category) throw new Error('内容分类不存在');
+      if (!category.parentId) throw new Error('请选择具体的分类');
+      categoryTagId = category.id;
+      categorySource = 'user';
+    } else {
+      const [suggestedId] = await suggestedMaterialTags(tx, userId, [suggestContentCategoryPath(title, body)]);
+      categoryTagId = suggestedId ?? null;
+    }
+    if (categoryTagId) {
+      await addMaterialTag(tx, userId, 'content', row.id, categoryTagId, categorySource);
+    }
     return row.id;
   });
 }
 
-export async function importContentFromUrl(userId: string, url: string): Promise<string> {
+export async function importContentFromUrl(
+  userId: string,
+  url: string,
+  categoryId?: string | null,
+): Promise<string> {
   const article = await extractArticleFromUrl(url);
-  return createContent(userId, {
+  const id = await createContent(userId, {
     title: article.title,
     source: article.site,
     sourceUrl: article.sourceUrl,
     body: article.body,
+    categoryId,
+  });
+  if (article.snapshotHtml) {
+    const key = `users/${userId}/contents/${id}/snapshot.html`;
+    try {
+      await getStorage().put(key, article.snapshotHtml, 'text/html; charset=utf-8');
+      await withUserTx(userId, async (tx) => {
+        await tx
+          .update(contents)
+          .set({ snapshotKey: key, updatedAt: new Date() })
+          .where(and(eq(contents.id, id), eq(contents.userId, userId)));
+      });
+    } catch (error) {
+      // Snapshot is an enhancement: keep the readable article even if object storage is down.
+      console.warn(
+        '[ingest] snapshot upload failed; article saved without snapshot:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
+  return id;
+}
+
+/**
+ * 调整一篇文章在内容库多级分类中的位置。内容分类分支下的标签最多保留一个，
+ * 与「阅读题材」等其他多维标签互不影响。
+ */
+export async function setContentCategory(
+  userId: string,
+  contentId: string,
+  categoryId: string | null,
+): Promise<void> {
+  await withUserTx(userId, async (tx) => {
+    await ensureContentCategoryTree(tx, userId);
+    const subject = await materialSubject(tx, userId, 'content', contentId);
+    if (!subject) throw new Error('文章不存在');
+    const categoryTags = await tx
+      .select({ id: tags.id })
+      .from(tags)
+      .where(and(eq(tags.userId, userId), eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY)));
+    const categoryIds = categoryTags.map((t) => t.id);
+    if (categoryIds.length) {
+      await tx
+        .delete(materialTags)
+        .where(
+          and(
+            eq(materialTags.userId, userId),
+            eq(materialTags.materialType, 'content'),
+            eq(materialTags.materialId, contentId),
+            inArray(materialTags.tagId, categoryIds),
+          ),
+        );
+    }
+    if (!categoryId) return;
+    const [target] = await tx
+      .select()
+      .from(tags)
+      .where(and(eq(tags.id, categoryId), eq(tags.userId, userId), eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY)))
+      .limit(1);
+    if (!target) throw new Error('内容分类不存在');
+    if (!target.parentId) throw new Error('请选择具体的分类');
+    await tx.insert(materialTags).values({
+      userId,
+      materialType: 'content',
+      materialId: contentId,
+      tagId: categoryId,
+      source: 'user',
+    });
   });
 }
 

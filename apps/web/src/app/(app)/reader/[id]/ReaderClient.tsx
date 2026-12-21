@@ -5,8 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ExternalLink, Plus, Sparkles, X } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
-import { TagPicker } from '@/components/TagPicker';
+import { CategorySelect } from '@/components/CategorySelect';
+import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
+import { CONTENT_CATEGORY_ROOT_KEY } from '@/modules/tags/default-tree';
 import type { ReaderDataDto } from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
@@ -45,12 +47,14 @@ function ParagraphText({ text, sentences }: { text: string; sentences: Array<{ i
   );
 }
 
-export function ReaderClient({ data }: { data: ReaderDataDto }) {
+export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; categoryTags: ClientTag[] }) {
   const router = useRouter();
   const { content, words, sentences, knowledge } = data;
+  const [categorySaving, setCategorySaving] = useState(false);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [pending, setPending] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [paperSize, setPaperSize] = useState<'small' | 'normal' | 'large'>('normal');
   const [sepia, setSepia] = useState(false);
 
@@ -193,6 +197,23 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
     router.refresh();
   }
 
+  async function changeCategory(nextCategoryId: string) {
+    if ((content.categoryId ?? '') === nextCategoryId || categorySaving) return;
+    setCategorySaving(true);
+    try {
+      await clientFetch(`/api/contents/${content.id}/category`, {
+        method: 'PATCH',
+        body: JSON.stringify({ categoryId: nextCategoryId || null }),
+      });
+      toast(nextCategoryId ? '已更新内容分类' : '已移出分类');
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '更新分类失败', 'warn');
+    } finally {
+      setCategorySaving(false);
+    }
+  }
+
   const paperClass = `reader-paper${paperSize === 'small' ? ' small' : paperSize === 'large' ? ' large' : ''}${sepia ? ' sepia' : ''}`;
 
   return (
@@ -244,13 +265,25 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
               {content.tagSource === 'user' ? '已手动调整' : 'AI 推荐'}
             </span>
           </div>
+          <div className="field" style={{ marginBottom: 10 }}>
+            <label htmlFor="reader-category" className="small muted">内容分类（内容库多级分类）</label>
+            <CategorySelect
+              id="reader-category"
+              tags={categoryTags}
+              value={content.categoryId ?? ''}
+              onChange={(value) => void changeCategory(value)}
+              disabled={categorySaving}
+            />
+          </div>
           <div className="tag-chip-list" style={{ marginBottom: 10 }}>
             {content.tags.length ? (
-              content.tags.map((tag) => (
+              content.tags
+                .filter((tag) => tag.rootKey !== CONTENT_CATEGORY_ROOT_KEY)
+                .map((tag) => (
                 <span key={tag.id} className="tag-pill" title={tag.path}>
                   {tag.name}
                 </span>
-              ))
+                ))
             ) : (
               <span className="small muted">未选择标签</span>
             )}
@@ -259,7 +292,7 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
             调整标签
           </button>
           <div className="xsmall muted mt-8" style={{ lineHeight: 1.6 }}>
-            AI 按统一标签树推荐；「阅读题材」分支中的标签同时作为内容库的题材分类，其余标签用于多维分析。
+            内容分类决定内容库中的多级归属（单选）；「阅读题材」等其他标签来自统一标签树，用于多维分析。AI 推荐可随时手动调整。
           </div>
         </section>
 
@@ -276,6 +309,21 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
               </a>
             ) : (
               <b>手动粘贴</b>
+            )}
+          </div>
+          <div className="reader-meta-line">
+            <span>原页快照</span>
+            {content.snapshotKey ? (
+              <button
+                type="button"
+                className="link"
+                onClick={() => setSnapshotOpen(true)}
+                style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 650 }}
+              >
+                查看快照 →
+              </button>
+            ) : (
+              <b style={{ color: 'var(--ink-3)', fontWeight: 500 }}>暂无快照</b>
             )}
           </div>
           <div className="reader-meta-line"><span>可见性</span><b>仅自己可见</b></div>
@@ -362,8 +410,9 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
       <TagPicker
         open={tagPickerOpen}
         title="调整文章标签"
-        subtitle="来自统一标签树 · 可多选；「阅读题材」分支中的标签同时作为题材分类"
-        selectedIds={content.tags.map((t) => t.id)}
+        subtitle="来自统一标签树 · 可多选；内容分类请在「文章标签」卡片中单独调整"
+        excludeRootKeys={[CONTENT_CATEGORY_ROOT_KEY]}
+        selectedIds={content.tags.filter((t) => t.rootKey !== CONTENT_CATEGORY_ROOT_KEY).map((t) => t.id)}
         onClose={() => setTagPickerOpen(false)}
         onSave={saveArticleTags}
         onChanged={() => router.refresh()}
@@ -443,6 +492,30 @@ export function ReaderClient({ data }: { data: ReaderDataDto }) {
                   {savingKnowledge ? '保存中…' : '保存小知识'}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {snapshotOpen && content.snapshotKey ? (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="snapshot-title">
+          <div className="modal wide" style={{ maxWidth: 1100, width: 'calc(100vw - 48px)' }}>
+            <div className="modal-head">
+              <div>
+                <h3 id="snapshot-title">原页快照</h3>
+                <p>导入时保存的清洗后页面；在沙箱 iframe 中只读展示，不执行脚本。</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSnapshotOpen(false)} aria-label="关闭">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ paddingTop: 8 }}>
+              <iframe
+                title="原页快照"
+                src={`/api/contents/${content.id}/snapshot`}
+                sandbox=""
+                style={{ width: '100%', height: '68vh', border: '1px solid var(--line)', borderRadius: 10, background: '#fff' }}
+              />
             </div>
           </div>
         </div>

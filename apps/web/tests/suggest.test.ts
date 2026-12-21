@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPathMap, suggestArticleTagPaths, suggestKnowledgeTagPaths, suggestSentenceTagPaths, suggestWordTagPaths } from '@/modules/tags/suggest';
+import { buildPathMap, suggestArticleTagPaths, suggestContentCategoryPath, suggestKnowledgeTagPaths, suggestSentenceTagPaths, suggestWordTagPaths } from '@/modules/tags/suggest';
 import { DEFAULT_TAG_TREE } from '@/modules/tags/default-tree';
 
 describe('AI tag recommendation (local deterministic fallback)', () => {
@@ -18,6 +18,9 @@ describe('AI tag recommendation (local deterministic fallback)', () => {
     expect(map.get('语言学习/语法/从句/宾语从句')).toBeTruthy();
     expect(map.get('小知识/历史/饮食')).toBeTruthy();
     expect(map.get('阅读题材/教育/语言')).toBeTruthy();
+    expect(map.get('内容分类/新闻')).toBeTruthy();
+    expect(map.get('内容分类/招聘广告')).toBeTruthy();
+    expect(map.get('内容分类/学术论文/工程技术')).toBeTruthy();
   });
 
   it('recommends word tags by lemma or phrase', () => {
@@ -48,5 +51,28 @@ describe('AI tag recommendation (local deterministic fallback)', () => {
     );
     expect(paths).toContainEqual(['阅读题材', '教育/语言']);
     expect(paths).toContainEqual(['语言学习', '表达', '写作句型']);
+  });
+
+  it('recommends a multi-level content library category', () => {
+    expect(
+      suggestContentCategoryPath(
+        'Why adults can still become fluent in a new language',
+        'Researchers study language acquisition and deliberate practice every day.',
+      ),
+    ).toEqual(['内容分类', '新闻', '教育/语言']);
+
+    expect(
+      suggestContentCategoryPath(
+        'Senior Software Developer',
+        'We are hiring a senior developer. Responsibilities include building APIs. Qualifications: five years of experience. Apply now.',
+      ),
+    ).toEqual(['内容分类', '招聘广告', '科技/互联网']);
+
+    expect(
+      suggestContentCategoryPath(
+        'Deep learning for climate prediction',
+        'Abstract. This paper presents an algorithm. Keywords: machine learning. References include work by Smith et al. doi:10.1000/xyz.',
+      ),
+    ).toEqual(['内容分类', '学术论文', '工程技术']);
   });
 });

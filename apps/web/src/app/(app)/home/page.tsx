@@ -66,14 +66,16 @@ export default async function HomePage() {
               <div className="q-k">{latest.source} · {latest.publishedDate}</div>
               <div className="q-t">{latest.title}</div>
               <div className="q-d">
-                题材：{latest.topic ?? '未分类'} · 进度 {latest.progress}% · {latest.wordCount} 词
+                分类：{latest.category ?? '未分类'} · 进度 {latest.progress}% · {latest.wordCount} 词
               </div>
               <div className="row wrap gap-6 mt-12">
-                {latest.tags.map((tag) => (
+                {latest.tags
+                  .filter((tag) => tag.rootKey !== 'content_category')
+                  .map((tag) => (
                   <span key={tag.id} className="tag-pill" title={tag.path}>
                     {tag.name}
                   </span>
-                ))}
+                  ))}
               </div>
               <div className="row wrap gap-8 mt-16">
                 <Link className="btn btn-primary" href={`/reader/${latest.id}`}>

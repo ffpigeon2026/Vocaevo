@@ -20,10 +20,14 @@ export type ContentDto = {
   wordCount: number;
   progress: number;
   cefr: string | null;
+  snapshotKey: string | null;
   body: string;
   tags: TagItemDto[];
   tagSource: TagSource;
   topic: string | null;
+  categoryId: string | null;
+  category: string | null;
+  categoryPath: string[];
 };
 
 export type ReaderWordDto = {

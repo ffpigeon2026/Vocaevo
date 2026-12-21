@@ -6,7 +6,7 @@
   <title>内容库 · Vocaevo 原型</title>
   <link rel="stylesheet" href="assets/style.css">
 </head>
-<body data-page="library" data-title="内容库" data-crumb="我的私有内容 · 文章导入">
+<body data-page="library" data-title="内容库" data-crumb="我的私有内容 · 多级分类">
 <div class="app">
   <aside class="sidebar" id="sidebar"></aside>
   <div class="main">
@@ -16,8 +16,8 @@
       <div class="page-head">
         <div>
           <div class="eyebrow">内容库 · Content</div>
-          <h1>你的阅读材料，都在这里。</h1>
-          <p class="lede">粘贴链接抓取或手动粘贴正文。你导入的内容默认<strong>仅自己可见</strong>；AI 会为文章自动推荐题材分类，你可以在阅读页随时调整。</p>
+          <h1>你的阅读材料，按多级分类归档。</h1>
+          <p class="lede">内容库按「新闻 / 招聘广告 / 学术论文」分门别类，每类下可继续细分（题材、行业、学科……）。粘贴链接抓取或手动粘贴正文；你导入的内容默认<strong>仅自己可见</strong>，分类可在阅读页随时调整。</p>
         </div>
         <button class="btn btn-primary" id="btn-open-import">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -27,24 +27,35 @@
 
       <!-- 我的内容 -->
       <section>
-        <div class="lib-toolbar">
-          <div class="search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input class="input" id="lib-search" type="search" placeholder="搜索标题或来源…">
+        <div class="lib-layout">
+          <aside class="lib-side">
+            <div class="section-head" style="margin-bottom:8px">
+              <h2 style="font-size:13.5px">内容分类</h2>
+            </div>
+            <div id="lib-cat-tree"></div>
+            <div class="xsmall muted mt-12" style="line-height:1.7">一篇内容归属一个分类；点击分类可按其下所有子级筛选。分类树可在「标签管理」中增删、改名或继续加层级。</div>
+          </aside>
+          <div class="lib-main">
+            <div class="lib-toolbar">
+              <div class="search">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input class="input" id="lib-search" type="search" placeholder="搜索标题、来源、分类或标签…">
+              </div>
+              <div class="seg" id="lib-filter">
+                <button class="active" data-filter="all">全部</button>
+                <button data-filter="unread">未读完</button>
+                <button data-filter="done">已读完</button>
+                <button data-filter="words">含生词</button>
+              </div>
+              <span class="spacer"></span>
+              <span class="small muted" id="lib-count"></span>
+            </div>
+            <div class="lib-card" id="lib-list"></div>
+            <div class="preview-banner mt-16" style="margin-bottom:0">
+              <span class="banner-ico">i</span>
+              <span>去重口径：同一用户内按 canonical URL + 正文内容哈希；抓取失败会保存 partial（标题 + 链接 + 摘要）并提示手动粘贴。快照 HTML 与图片存放在私有对象存储，按 <span class="mono">users/{userId}/</span> 前缀隔离。</span>
+            </div>
           </div>
-          <div class="seg" id="lib-filter">
-            <button class="active" data-filter="all">全部</button>
-            <button data-filter="unread">未读完</button>
-            <button data-filter="done">已读完</button>
-            <button data-filter="words">含生词</button>
-          </div>
-          <span class="spacer"></span>
-          <span class="small muted" id="lib-count"></span>
-        </div>
-        <div class="lib-card" id="lib-list"></div>
-        <div class="preview-banner mt-16" style="margin-bottom:0">
-          <span class="banner-ico">i</span>
-          <span>去重口径：同一用户内按 canonical URL + 正文内容哈希；抓取失败会保存 partial（标题 + 链接 + 摘要）并提示手动粘贴。快照 HTML 与图片存放在私有对象存储，按 <span class="mono">users/{userId}/</span> 前缀隔离。</span>
         </div>
       </section>
 
@@ -74,6 +85,11 @@
           <input class="input" id="import-url" type="url" value="https://thedailylens.example/2026/12/why-adults-fluent" placeholder="https://…">
           <div class="hint">服务端抓取会做 SSRF 校验与正文提取，并保存单文件快照。反爬、付费墙或需登录时会提示你改为手动粘贴。</div>
         </div>
+        <div class="field mt-12">
+          <label for="import-url-category">内容分类（可选）</label>
+          <select class="select input-sm" id="import-url-category"></select>
+          <div class="hint">不选择时由系统按标题与正文推荐（AI 推荐）；导入后可在阅读器里调整。</div>
+        </div>
         <div class="row wrap mt-12">
           <button class="btn btn-primary" id="btn-fetch">抓取并保存</button>
           <button class="btn btn-ghost btn-sm" id="btn-demo-fail">模拟抓取失败</button>
@@ -97,6 +113,11 @@
           <textarea class="textarea" id="manual-body" rows="7" placeholder="把文章正文粘贴到这里…"></textarea>
           <div class="hint">内容会按段落切分为 segments；语言默认按正文自动识别，可在保存后修正。</div>
         </div>
+        <div class="field mt-12">
+          <label for="import-manual-category">内容分类（可选）</label>
+          <select class="select input-sm" id="import-manual-category"></select>
+          <div class="hint">不选择时由系统按标题与正文推荐；例如招聘广告可归入「招聘广告 → 行业」，学术论文归入「学术论文 → 学科」。</div>
+        </div>
         <div class="row wrap mt-12">
           <button class="btn btn-primary" id="btn-save-manual">保存到内容库</button>
           <span class="small muted">LLM 难度/主题扫描在 M2 异步补充</span>
@@ -112,42 +133,95 @@
 <script>
 (function () {
   var mine = [
-    { id: 'c1', title: 'Why adults can still become fluent in a new language', site: 'The Daily Lens', date: '2026-12-16', words: 642, progress: 62, saved: 5, cefr: 'B2', topic: '教育/语言', href: 'reader.html' },
-    { id: 'c2', title: 'Inside the race to build quieter cities', site: 'Northern Review', date: '2026-12-15', words: 1104, progress: 100, saved: 7, cefr: 'C1', topic: '环境', href: 'reader.html' },
-    { id: 'c3', title: 'The museum that lets you touch everything', site: 'Public Domain Weekly', date: '2026-12-14', words: 836, progress: 20, saved: 2, cefr: 'B2', topic: '艺术/建筑', href: 'reader.html' },
-    { id: 'c4', title: 'A short history of the humble paper cup', site: '手动粘贴', date: '2026-12-12', words: 518, progress: 35, saved: 4, cefr: 'B1', topic: '历史/考古', href: 'reader.html' },
-    { id: 'c5', title: 'What cities can learn from night trains', site: 'The Continental', date: '2026-12-10', words: 920, progress: 0, saved: 0, cefr: 'B2', topic: '科技/发明', href: 'reader.html' },
-    { id: 'c6', title: 'The quiet return of the neighbourhood library', site: 'Civic Journal', date: '2026-12-08', words: 760, progress: 88, saved: 6, cefr: 'B2', topic: '社会/文化', href: 'reader.html' },
-    { id: 'c7', title: 'Why weather forecasts are getting harder', site: 'Field Notes', date: '2026-12-05', words: 684, progress: 100, saved: 3, cefr: 'C1', topic: '环境', href: 'reader.html' },
-    { id: 'c8', title: 'Why we still love paper maps', site: '手动粘贴', date: '2026-12-01', words: 432, progress: 40, saved: 2, cefr: 'B1', topic: '历史/考古', href: 'reader.html' }
+    { id: 'c1', title: 'Why adults can still become fluent in a new language', site: 'The Daily Lens', date: '2026-12-16', words: 642, progress: 62, saved: 5, cefr: 'B2', href: 'reader.html' },
+    { id: 'c2', title: 'Inside the race to build quieter cities', site: 'Northern Review', date: '2026-12-15', words: 1104, progress: 100, saved: 7, cefr: 'C1', href: 'reader.html' },
+    { id: 'c3', title: 'The museum that lets you touch everything', site: 'Public Domain Weekly', date: '2026-12-14', words: 836, progress: 20, saved: 2, cefr: 'B2', href: 'reader.html' },
+    { id: 'c4', title: 'A short history of the humble paper cup', site: '手动粘贴', date: '2026-12-12', words: 518, progress: 35, saved: 4, cefr: 'B1', href: 'reader.html' },
+    { id: 'c5', title: 'What cities can learn from night trains', site: 'The Continental', date: '2026-12-10', words: 920, progress: 0, saved: 0, cefr: 'B2', href: 'reader.html' },
+    { id: 'c6', title: 'The quiet return of the neighbourhood library', site: 'Civic Journal', date: '2026-12-08', words: 760, progress: 88, saved: 6, cefr: 'B2', href: 'reader.html' },
+    { id: 'c7', title: 'Why weather forecasts are getting harder', site: 'Field Notes', date: '2026-12-05', words: 684, progress: 100, saved: 3, cefr: 'C1', href: 'reader.html' },
+    { id: 'c8', title: 'Why we still love paper maps', site: '手动粘贴', date: '2026-12-01', words: 432, progress: 40, saved: 2, cefr: 'B1', href: 'reader.html' }
   ];
-  /* 文章题材标签来自统一标签树（阅读题材分支）的分配结果 */
-  var libraryTagNodes = V.loadTagNodes();
-  function articleTopicName(id) {
-    var ids = V.getAssignedTagIds('article', id);
-    for (var i = 0; i < ids.length; i++) {
-      var n = V.getTagNode(libraryTagNodes, ids[i]);
-      if (n && n.parentId === 'ielts') return n.name;
-    }
-    var def = V.getTagNode(libraryTagNodes, 'topic_edu_lang');
-    if (def) return def.name;
-    return '未分类';
-  }
-  mine.forEach(function (c) { c.topic = articleTopicName(c.id); });
+
+  /* 内容库的多级分类来自统一标签树的「内容分类」分支：内容分类 → 新闻 / 招聘广告 / 学术论文 → … */
+  var nodes = V.loadTagNodes();
+  var catRootNode = nodes.filter(function (n) { return n.id === 'category' && !n.parentId; })[0] || null;
+  var catSet = {};
+  if (catRootNode) V.tagDescendantIds(nodes, catRootNode.id).forEach(function (id) { catSet[id] = true; });
+  var selectedCatId = null;
   var filter = 'all';
   var keyword = '';
+
+  function categoryPathOf(tagId) {
+    if (!tagId) return [];
+    return V.tagPath(nodes, tagId).split(' / ').slice(1);
+  }
+  function articleCategoryId(articleId) {
+    var ids = V.getAssignedTagIds('article', articleId);
+    for (var i = 0; i < ids.length; i++) {
+      if (catSet[ids[i]]) return ids[i];
+    }
+    return null;
+  }
+  function subtreeIds(nodeId) {
+    var map = {};
+    V.tagDescendantIds(nodes, nodeId).forEach(function (id) { map[id] = true; });
+    return map;
+  }
+  function countInSubtree(nodeId) {
+    var sub = subtreeIds(nodeId);
+    return mine.filter(function (c) {
+      var cid = articleCategoryId(c.id);
+      return cid && sub[cid];
+    }).length;
+  }
+  function suggestCategoryId(title, body) {
+    var t = (title + ' ' + body).toLowerCase();
+    if (/\b(we('re| are) hiring|now hiring|job description|responsibilities|qualifications|apply now|salary|vacancies?|full-time position|part-time position)\b/.test(t)) return 'cat_job';
+    if (/\b(abstract|keywords|doi|et al\.|references|this paper|this study|methodology|hypothesis|participants)\b/.test(t)) return 'cat_paper';
+    return 'cat_news_society';
+  }
+  function assignCategory(articleId, chosenCatId, title, body, source) {
+    var catId = chosenCatId || suggestCategoryId(title, body);
+    var others = V.getAssignedTagIds('article', articleId).filter(function (id) { return !catSet[id]; });
+    V.setAssignedTagIds('article', articleId, others.concat(catId ? [catId] : []), source || 'ai');
+    return catId;
+  }
+  function categoryOptionsHtml() {
+    var html = '<option value="">自动识别（AI 推荐）</option>';
+    if (!catRootNode) return html;
+    (function walk(parentId, depth) {
+      V.tagChildren(nodes, parentId).forEach(function (n) {
+        html += '<option value="' + V.esc(n.id) + '">' + new Array(depth + 1).join('　') + V.esc(n.name) + '</option>';
+        walk(n.id, depth + 1);
+      });
+    })(catRootNode.id, 0);
+    return html;
+  }
+  function treeHtml() {
+    var html = '<button class="lib-cat-item' + (selectedCatId === null ? ' active' : '') + '" data-cat-id="__all__">' +
+      '<span class="lib-cat-name">全部内容</span><span class="lib-cat-count">' + mine.length + '</span></button>';
+    if (!catRootNode) return html + '<div class="xsmall muted mt-8">分类标签为空。</div>';
+    (function walk(parentId, depth) {
+      V.tagChildren(nodes, parentId).forEach(function (n) {
+        html += '<button class="lib-cat-item' + (selectedCatId === n.id ? ' active' : '') + '" data-cat-id="' + V.esc(n.id) + '" style="padding-left:' + (8 + depth * 14) + 'px">' +
+          '<span class="lib-cat-name">' + V.esc(n.name) + '</span><span class="lib-cat-count">' + countInSubtree(n.id) + '</span></button>';
+        walk(n.id, depth + 1);
+      });
+    })(catRootNode.id, 0);
+    return html;
+  }
 
   function rowHtml(c) {
     var done = c.progress >= 100;
     var status = done ? '<span class="badge badge-green">已读完</span>' : (c.progress > 0 ? '<span class="badge badge-amber">阅读 ' + c.progress + '%</span>' : '<span class="badge badge-outline">未开始</span>');
-    var extraTagIds = V.getAssignedTagIds('article', c.id).filter(function (id) {
-      var n = V.getTagNode(libraryTagNodes, id);
-      return n && n.parentId !== 'ielts';
-    });
+    var catId = articleCategoryId(c.id);
+    var catName = catId ? categoryPathOf(catId).join(' / ') : '未分类';
+    var extraTagIds = V.getAssignedTagIds('article', c.id).filter(function (id) { return !catSet[id]; });
     return '<div class="lib-row" data-id="' + c.id + '">' +
       '<div class="grow">' +
         '<div class="t"><a href="' + c.href + '">' + V.esc(c.title) + '</a></div>' +
-        '<div class="m"><span>' + V.esc(c.site) + '</span><span>' + c.date + '</span><span>' + c.words + ' 词</span><span class="badge badge-green">题材 · ' + V.esc(c.topic || '待分类') + '</span>' + V.tagChipsHtml(extraTagIds, '') + '<span class="badge">CEFR ' + c.cefr + '</span>' + (c.saved ? '<span>生词 ' + c.saved + ' 条</span>' : '<span>暂无生词</span>') + '</div>' +
+        '<div class="m"><span>' + V.esc(c.site) + '</span><span>' + c.date + '</span><span>' + c.words + ' 词</span><span class="badge ' + (catId ? 'badge-green' : 'badge-outline') + '">分类 · ' + V.esc(catName) + '</span>' + V.tagChipsHtml(extraTagIds, '') + '<span class="badge">CEFR ' + c.cefr + '</span>' + (c.saved ? '<span>生词 ' + c.saved + ' 条</span>' : '<span>暂无生词</span>') + '</div>' +
       '</div>' +
       '<div class="r">' +
         '<div class="pct"><div class="n">' + (c.progress > 0 ? c.progress + '%' : '未开始') + '</div><div class="progress thin"><span style="width:' + c.progress + '%"></span></div></div>' +
@@ -157,8 +231,19 @@
     '</div>';
   }
   function renderMine() {
+    document.getElementById('lib-cat-tree').innerHTML = treeHtml();
+    var selectedSub = selectedCatId ? subtreeIds(selectedCatId) : null;
     var list = mine.filter(function (c) {
-      if (keyword && (c.title + ' ' + c.site + ' ' + (c.topic || '')).toLowerCase().indexOf(keyword.toLowerCase()) === -1) return false;
+      if (selectedSub) {
+        var cid = articleCategoryId(c.id);
+        if (!cid || !selectedSub[cid]) return false;
+      }
+      if (keyword) {
+        var catId = articleCategoryId(c.id);
+        var hay = (c.title + ' ' + c.site + ' ' + (catId ? categoryPathOf(catId).join(' ') : '') + ' ' +
+          V.getAssignedTagIds('article', c.id).map(function (id) { return V.tagPath(nodes, id); }).join(' ')).toLowerCase();
+        if (hay.indexOf(keyword.toLowerCase()) === -1) return false;
+      }
       if (filter === 'unread') return c.progress < 100;
       if (filter === 'done') return c.progress >= 100;
       if (filter === 'words') return c.saved > 0;
@@ -166,9 +251,17 @@
     });
     document.getElementById('lib-list').innerHTML = list.length
       ? list.map(rowHtml).join('')
-      : '<div class="lib-empty">没有符合条件的内容。<br>调整筛选条件，或点击右上角「导入文章」。</div>';
-    document.getElementById('lib-count').textContent = '共 ' + list.length + ' 篇私有内容';
+      : '<div class="lib-empty">没有符合条件的内容。<br>调整搜索或分类筛选，或点击右上角「导入文章」。</div>';
+    document.getElementById('lib-count').textContent = '共 ' + mine.length + ' 篇 · 当前显示 ' + list.length + ' 篇' + (selectedCatId ? ' · 已按分类筛选' : '');
   }
+
+  document.getElementById('lib-cat-tree').addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-cat-id]');
+    if (!btn) return;
+    var id = btn.getAttribute('data-cat-id');
+    selectedCatId = id === '__all__' ? null : id;
+    renderMine();
+  });
 
   /* filters */
   V.qsa('#lib-filter button').forEach(function (b) {
@@ -183,6 +276,8 @@
 
   /* import modal */
   document.getElementById('btn-open-import').addEventListener('click', function () { V.openModal('import-modal'); });
+  document.getElementById('import-url-category').innerHTML = categoryOptionsHtml();
+  document.getElementById('import-manual-category').innerHTML = categoryOptionsHtml();
   V.qsa('.import-tabs button').forEach(function (b) {
     b.addEventListener('click', function () {
       V.qsa('.import-tabs button').forEach(function (x) { x.classList.remove('active'); });
@@ -223,20 +318,18 @@
         title: 'A new article imported from ' + host,
         site: host,
         date: '2026-12-17',
-        words: 0,
+        words: 640,
         progress: 0,
         saved: 0,
         cefr: '—',
-        topic: '社会/文化',
         href: 'reader.html'
       };
-      newItem.words = 640;
       mine.unshift(newItem);
-      if (V.getTagNode(libraryTagNodes, 'topic_society')) V.setAssignedTagIds('article', newItem.id, ['topic_society']);
-      newItem.topic = articleTopicName(newItem.id);
+      var chosen = document.getElementById('import-url-category').value;
+      var catId = assignCategory(newItem.id, chosen, newItem.title, '', chosen ? 'user' : 'ai');
       renderMine();
-      var aiTopicName = articleTopicName(newItem.id);
-      setStatus('import-url-status', '<span>已保存到「我的内容」：<b>A new article imported from ' + V.esc(host) + '</b>（演示标题，快照已归档）。AI 推荐题材：<b>' + V.esc(aiTopicName) + '</b>（来自统一标签树，可在阅读页调整）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
+      var catName = categoryPathOf(catId).join(' / ') || '未分类';
+      setStatus('import-url-status', '<span>已保存到「我的内容」：<b>' + V.esc(newItem.title) + '</b>（演示标题，快照已归档）。内容分类：<b>' + V.esc(catName) + '</b>（' + (chosen ? '已手动选择' : 'AI 推荐') + '，可在阅读页调整）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
       V.toast('抓取成功，已保存文章快照（演示）');
     }, 1300);
   });
@@ -250,7 +343,7 @@
     if (!title) { V.toast('请填写标题', 'warn'); return; }
     if (!body) { V.toast('请粘贴正文', 'warn'); return; }
     var words = body.split(/\s+/).filter(Boolean).length;
-    mine.unshift({
+    var newItem = {
       id: 'c' + Date.now(),
       title: title,
       site: '手动粘贴',
@@ -259,11 +352,14 @@
       progress: 0,
       saved: 0,
       cefr: '—',
-        topic: '未分类',
       href: 'reader.html'
-    });
+    };
+    mine.unshift(newItem);
+    var chosen = document.getElementById('import-manual-category').value;
+    var catId = assignCategory(newItem.id, chosen, title, body, chosen ? 'user' : 'ai');
     renderMine();
-    setStatus('import-manual-status', '<span>已保存到「我的内容」，共 ' + words + ' 词、' + body.split(/\n+/).filter(Boolean).length + ' 段（演示）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
+    var catName = categoryPathOf(catId).join(' / ') || '未分类';
+    setStatus('import-manual-status', '<span>已保存到「我的内容」，共 ' + words + ' 词、' + body.split(/\n+/).filter(Boolean).length + ' 段（演示）。内容分类：<b>' + V.esc(catName) + '</b>（' + (chosen ? '已手动选择' : 'AI 推荐') + '）。</span><a class="link" href="reader.html">进入阅读器 →</a>');
     document.getElementById('manual-title').value = '';
     document.getElementById('manual-body').value = '';
     V.toast('手动粘贴的内容已保存（演示）');

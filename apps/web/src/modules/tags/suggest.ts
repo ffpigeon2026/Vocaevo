@@ -134,3 +134,89 @@ function dedupePaths(paths: string[][]): string[][] {
     return true;
   });
 }
+
+function distinctHits(text: string, patterns: RegExp[]): number {
+  return patterns.filter((re) => re.test(text)).length;
+}
+
+const NEWS_SUBCATEGORY_RULES: Array<{ name: string; re: RegExp }> = [
+  { name: '时政/国际', re: /\b(politics|political|election|government|president|minister|parliament|diplomat|international|war|treaty|summit|border|congress|senate|policy)\b/ },
+  { name: '经济/商业', re: /\b(economy|economic|inflation|market|markets|trade|business|company|startup|finance|bank|tax|investment|tariff|gdp|profit)\b/ },
+  { name: '科技/发明', re: /\b(technology|tech|invention|inventor|robot|robots|algorithm|software|internet|smartphone|computer|digital|machine|artificial intelligence)\b/ },
+  { name: '环境/气候', re: /\b(environment|environmental|climate|pollution|weather|noise|renewable|carbon|forest|ocean|conservation|waste|emissions?)\b/ },
+  { name: '医疗/健康', re: /\b(health|medical|hospital|disease|vaccine|mental|diet|exercise|sleep|stress|patient|doctors?|nurses?)\b/ },
+  { name: '教育/语言', re: /\b(language|learning|learner|learners|education|school|university|student|teaching|grammar|vocabulary|fluent|fluency|bilingual)\b/ },
+  { name: '科学/探索', re: /\b(science|scientific|research|researchers|space|astronom\w*|physics|biology|chemistry|dna|fossil|experiment|discovery|species)\b/ },
+  { name: '艺术/文化', re: /\b(art|arts|museum|museum|music|painting|literature|film|theatre|festival|architecture|poet|novel)\b/ },
+  { name: '体育/娱乐', re: /\b(sport|sports|football|basketball|olympic|tennis|athlete|match|entertainment|celebrity|movie|concert)\b/ },
+  { name: '历史/人物', re: /\b(history|historic|ancient|archaeolog\w*|biography|century|medieval|renaissance|empire)\b/ },
+  { name: '生活/社会', re: /\b(community|neighbourhood|neighborhood|library|lifestyle|family|travel|food|housing|city|urban)\b/ },
+];
+
+const JOB_INDUSTRY_RULES: Array<{ name: string; re: RegExp }> = [
+  { name: '医疗/健康', re: /\b(nurse|nursing|doctor|clinical|pharmacist|healthcare|medical|hospital|therapist|dentist|surgery|caregiver)\b/ },
+  { name: '科技/互联网', re: /\b(software|developer|frontend|backend|full[- ]stack|devops|cloud|computer|programming|product manager|ux|ui designer|information technology|\bit\b)\b/ },
+  { name: '教育/学术', re: /\b(teacher|lecturer|tutor|professor|university|school|education|teaching|postdoc|academic|research)\b/ },
+  { name: '金融/商业', re: /\b(finance|accountant|accounting|banking|bank|audit|marketing|sales|business|consulting|insurance|investment|tax)\b/ },
+  { name: '工程/制造', re: /\b(mechanical|electrical|civil|manufacturing|technician|plant|production|construction|engineer|engineering)\b/ },
+  { name: '服务/零售', re: /\b(retail|hospitality|waiter|waitress|customer service|sales assistant|restaurant|hotel|cashier|shop assistant|store|barista)\b/ },
+  { name: '公共部门/非营利', re: /\b(government|public sector|council|ngo|charity|non-?profit|nonprofit|civil service|administration)\b/ },
+];
+
+const PAPER_DISCIPLINE_RULES: Array<{ name: string; re: RegExp }> = [
+  { name: '医学/健康', re: /\b(medical|clinical|patients?|disease|cancer|therapy|drug|surgery|epidemiology|nursing|psychiatry)\b/ },
+  { name: '自然科学', re: /\b(physics|astronomy|quantum|chemistry|materials?|biology|ecology|cell|gene|genetic|species|geology|earth|ocean|molecular|evolution)\b/ },
+  { name: '工程技术', re: /\b(computer|algorithm|machine learning|deep learning|neural|software|engineering|circuit|signal|telecommunication|robot|energy|mechanical|electrical|control systems?)\b/ },
+  { name: '社会科学', re: /\b(economics|economic|management|psychology|education|sociology|politics|political|law|legal|policy|finance|marketing|anthropolog\w*)\b/ },
+  { name: '人文艺术', re: /\b(history|philosophy|literature|literary|art|music|religion|linguistics|language|archaeology|classics|architecture)\b/ },
+];
+
+/**
+ * AI (deterministic local fallback) recommendation for the content library's
+ * multi-level category: 内容分类 → 内容类型 → 细分类别. Always returns a path
+ * beginning with 内容分类; the second level is one of 新闻 / 招聘广告 / 学术论文.
+ */
+export function suggestContentCategoryPath(title: string, body: string): string[] {
+  const text = `${title}\n${body}`.toLowerCase();
+
+  const jobScore = distinctHits(text, [
+    /\bwe(?:'re| are) hiring\b/,
+    /\bnow hiring\b/,
+    /\bjob description\b/,
+    /\bjob title\b/,
+    /\bresponsibilities\b/,
+    /\b(?:key )?requirements\b/,
+    /\bqualifications\b/,
+    /\bapply now\b/,
+    /\bhow to apply\b/,
+    /\b(?:salary|compensation)\b/,
+    /\bbenefits\b/,
+    /\bvacanc(?:y|ies)\b/,
+    /\b(full[- ]time|part[- ]time|permanent|contract) (?:position|role|job)\b/,
+    /\bwe are looking for\b/,
+  ]);
+  const paperScore = distinctHits(text, [
+    /\babstract\b/,
+    /\bkeywords\b/,
+    /\bdoi\b/,
+    /\bet al\./,
+    /\breferences\b/,
+    /\bthis (?:paper|study|article)\b/,
+    /\bwe (?:present|propose|introduce|investigate|examine)\b/,
+    /\b(?:methodology|hypothesis|participants|findings|literature review)\b/,
+    /\bpeer[- ]reviewed\b/,
+    /\b(?:journal|proceedings|preprint)\b/,
+  ]);
+
+  if (jobScore >= 2 && jobScore >= paperScore) {
+    const industry = JOB_INDUSTRY_RULES.find((r) => r.re.test(text));
+    return ['内容分类', '招聘广告', ...(industry ? [industry.name] : [])];
+  }
+  if (paperScore >= 2) {
+    const discipline = PAPER_DISCIPLINE_RULES.find((r) => r.re.test(text));
+    return ['内容分类', '学术论文', ...(discipline ? [discipline.name] : [])];
+  }
+  const sub = NEWS_SUBCATEGORY_RULES.find((r) => r.re.test(text));
+  return ['内容分类', '新闻', sub?.name ?? '社会/文化'];
+}
+

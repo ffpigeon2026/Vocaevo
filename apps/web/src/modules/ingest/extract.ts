@@ -1,5 +1,6 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
+import { buildSnapshotHtml } from './snapshot';
 
 const BLOCKED_HOST =
   /^(localhost|127\.|0\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|\[::1\]|::1)$/i;
@@ -22,6 +23,7 @@ export async function extractArticleFromUrl(urlInput: string): Promise<{
   site: string;
   body: string;
   sourceUrl: string;
+  snapshotHtml: string;
 }> {
   let parsed: URL;
   try {
@@ -62,10 +64,18 @@ export async function extractArticleFromUrl(urlInput: string): Promise<{
   }
   const body = normalizeBody(article.textContent);
   const site = article.siteName || parsed.hostname.replace(/^www\./, '');
+  const title = (article.title || parsed.hostname).trim();
+  const snapshotHtml = buildSnapshotHtml({
+    title,
+    source: site,
+    sourceUrl: parsed.toString(),
+    articleHtml: article.content || '',
+  });
   return {
-    title: (article.title || parsed.hostname).trim(),
+    title,
     site,
     body,
     sourceUrl: parsed.toString(),
+    snapshotHtml,
   };
 }

@@ -17,7 +17,7 @@
         <div>
           <div class="eyebrow">标签管理 · Tags</div>
           <h1>所有标签，都来自同一棵标签树。</h1>
-          <p class="lede">文章题材、词条、句子、小知识的标签都从这棵统一的标签树中选择。可以为任意层级新增子标签、改名、移动或删除；改名 / 移动后各页面显示同步更新，删除标签会从所有已打该标签的对象上移除。</p>
+          <p class="lede">内容分类、词条、句子、小知识的标签都从这棵统一的标签树中选择。可以为任意层级新增子标签、改名、移动或删除；改名 / 移动后各页面显示同步更新，删除标签会从所有已打该标签的对象上移除。</p>
         </div>
         <button class="btn btn-primary" id="btn-add-root">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -27,7 +27,7 @@
 
       <div class="stat-row mb-16" style="grid-template-columns:repeat(4,1fr)">
         <div class="stat"><div class="label">标签总数</div><div class="value" id="tag-stat-total">0 <small>个</small></div><div class="delta">多层级树状结构</div></div>
-        <div class="stat"><div class="label">根分组</div><div class="value" id="tag-stat-roots">0 <small>个</small></div><div class="delta">语言学习 / 阅读题材 / 小知识…</div></div>
+        <div class="stat"><div class="label">根分组</div><div class="value" id="tag-stat-roots">0 <small>个</small></div><div class="delta">内容分类 / 语言学习 / 阅读题材 / 小知识…</div></div>
         <div class="stat"><div class="label">最大层级</div><div class="value" id="tag-stat-depth">0 <small>层</small></div><div class="delta">例如：语言学习 → 语法 → 从句 → 宾语从句</div></div>
         <div class="stat"><div class="label">已使用标签</div><div class="value" id="tag-stat-used">0 <small>个</small></div><div class="delta">被文章 / 词条 / 句子 / 小知识引用</div></div>
       </div>
@@ -49,7 +49,7 @@
 
       <div class="preview-banner mt-16" style="margin-bottom:0">
         <span class="banner-ico">i</span>
-        <span><strong>统一标签约定：</strong>标签只在这棵树里创建和维护；在文章题材、词条、句子、小知识里只能从树中选择，不能直接输入新标签。标签与「小知识 AI 预设内容」（文化背景 / 词汇延伸等）是两套概念：前者是分类标签，后者是 AI 生成的内容板块。</span>
+        <span><strong>统一标签约定：</strong>标签只在这棵树里创建和维护；在内容分类、词条、句子、小知识里只能从树中选择，不能直接输入新标签。「内容分类」分支（新闻 / 招聘广告 / 学术论文及其子分类）同时作为内容库的多级分类，可自由增删、改名或继续加层级。标签与「小知识 AI 预设内容」（文化背景 / 词汇延伸等）是两套概念：前者是分类标签，后者是 AI 生成的内容板块。</span>
       </div>
 
     </main>

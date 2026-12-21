@@ -136,10 +136,10 @@ const WORDS: SeedWord[] = [
 ];
 
 const ARTICLE_TAGS: Record<string, string[]> = {
-  c1: ['topic_edu_lang', 'lang_expr_writing'],
-  c2: ['topic_env'],
-  c4: ['topic_history'],
-  c6: ['topic_society'],
+  c1: ['cat_news_edu', 'topic_edu_lang', 'lang_expr_writing'],
+  c2: ['cat_news_env', 'topic_env'],
+  c4: ['cat_news_history', 'topic_history'],
+  c6: ['cat_news_society', 'topic_society'],
 };
 
 async function main() {

@@ -69,13 +69,13 @@
               <a class="quick-card" href="reader.html">
                 <div class="q-ico">读</div>
                 <div class="q-t">继续阅读</div>
-                <div class="q-d">Why adults can still become fluent…<br>题材：<span id="home-quick-topic">教育/语言</span> · 进度 62%</div>
+                <div class="q-d">Why adults can still become fluent…<br>分类：<span id="home-quick-topic">新闻 / 教育/语言</span> · 进度 62%</div>
                 <div class="q-go">打开阅读器 →</div>
               </a>
               <a class="quick-card" href="library.html">
                 <div class="q-ico">＋</div>
                 <div class="q-t">导入新文章</div>
-                <div class="q-d">粘贴 URL 抓取，或手动粘贴正文；AI 自动推荐题材分类。</div>
+                <div class="q-d">粘贴 URL 抓取，或手动粘贴正文；AI 自动推荐内容分类。</div>
                 <div class="q-go">去内容库 →</div>
               </a>
               <a class="quick-card" href="notebook.html">
@@ -96,7 +96,7 @@
               <div class="thumb g1">W</div>
               <div class="grow">
                 <div class="t"><a href="reader.html">Why adults can still become fluent in a new language</a></div>
-                <div class="m"><span>The Daily Lens</span><span>12月16日</span><span>642 词</span><span class="badge badge-green" id="home-topic-badge">题材 · 教育/语言</span><span class="badge badge-ai">AI 难度 B2</span></div>
+                <div class="m"><span>The Daily Lens</span><span>12月16日</span><span>642 词</span><span class="badge badge-green" id="home-topic-badge">分类 · 新闻 / 教育/语言</span><span class="badge badge-ai">AI 难度 B2</span></div>
               </div>
               <div class="right"><div class="small muted">阅读 62%</div><div class="progress thin" style="width:80px;margin-top:5px"><span style="width:62%"></span></div></div>
             </div>
@@ -206,20 +206,17 @@
 (function () {
   var nodes = V.loadTagNodes();
   var ids = V.getAssignedTagIds('article', 'c1');
-  var topic = null;
-  for (var i = 0; i < ids.length; i++) {
-    var n = V.getTagNode(nodes, ids[i]);
-    if (n && n.parentId === 'ielts') { topic = n.name; break; }
-  }
-  if (!topic) {
-    var def = V.getTagNode(nodes, 'topic_edu_lang') || V.tagChildren(nodes, 'ielts')[0] || null;
-    if (def) topic = def.name;
-  }
-  if (topic) {
+  var catRoot = nodes.filter(function (n) { return n.id === 'category' && !n.parentId; })[0] || null;
+  var catSet = {};
+  if (catRoot) V.tagDescendantIds(nodes, catRoot.id).forEach(function (id) { catSet[id] = true; });
+  var categoryId = null;
+  for (var i = 0; i < ids.length; i++) if (catSet[ids[i]]) { categoryId = ids[i]; break; }
+  var category = categoryId ? V.tagPath(nodes, categoryId).split(' / ').slice(1).join(' / ') : null;
+  if (category) {
     var q = document.getElementById('home-quick-topic');
     var b = document.getElementById('home-topic-badge');
-    if (q) q.textContent = topic;
-    if (b) b.textContent = '题材 · ' + topic;
+    if (q) q.textContent = category;
+    if (b) b.textContent = '分类 · ' + category;
   }
 })();
 </script>

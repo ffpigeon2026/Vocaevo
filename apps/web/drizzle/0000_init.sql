@@ -182,13 +182,23 @@ begin
       'create policy %I on %I using (user_id = nullif(current_setting(''app.user_id'', true), '''')::uuid) with check (user_id = nullif(current_setting(''app.user_id'', true), '''')::uuid)',
       t || '_tenant', t
     );
-    execute format('grant select, insert, update, delete on table %I to vocaevo_app', t);
+    -- Local / VPS deployments create the runtime role vocaevo_app; managed
+    -- Postgres (e.g. Supabase) may not have it, so only grant when it exists.
+    if exists (select 1 from pg_roles where rolname = 'vocaevo_app') then
+      execute format('grant select, insert, update, delete on table %I to vocaevo_app', t);
+    end if;
   end loop;
 end
 $$;
 
 -- Local auth tables are accessed before a user context exists (login / signup).
 -- They are not tenant-private content; private materials remain protected by RLS.
-grant select, insert, update, delete on table "users", "sessions" to vocaevo_app;
-grant select, insert, update, delete on all tables in schema public to vocaevo_app;
-grant usage, select on all sequences in schema public to vocaevo_app;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'vocaevo_app') then
+    execute 'grant select, insert, update, delete on table "users", "sessions" to vocaevo_app';
+    execute 'grant select, insert, update, delete on all tables in schema public to vocaevo_app';
+    execute 'grant usage, select on all sequences in schema public to vocaevo_app';
+  end if;
+end
+$$;

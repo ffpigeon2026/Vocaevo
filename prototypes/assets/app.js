@@ -199,6 +199,48 @@
   V.TAG_ASSIGN_KEY = 'vocaevo_tag_assignments_v1';
   V.TAG_SOURCE_KEY = 'vocaevo_tag_source_v1';
   V.DEFAULT_TAG_TREE = [
+    { id: 'category', name: '内容分类', parentId: null },
+    { id: 'cat_news', name: '新闻', parentId: 'category' },
+    { id: 'cat_news_world', name: '时政/国际', parentId: 'cat_news' },
+    { id: 'cat_news_business', name: '经济/商业', parentId: 'cat_news' },
+    { id: 'cat_news_tech', name: '科技/发明', parentId: 'cat_news' },
+    { id: 'cat_news_society', name: '社会/文化', parentId: 'cat_news' },
+    { id: 'cat_news_env', name: '环境/气候', parentId: 'cat_news' },
+    { id: 'cat_news_health', name: '医疗/健康', parentId: 'cat_news' },
+    { id: 'cat_news_edu', name: '教育/语言', parentId: 'cat_news' },
+    { id: 'cat_news_science', name: '科学/探索', parentId: 'cat_news' },
+    { id: 'cat_news_arts', name: '艺术/文化', parentId: 'cat_news' },
+    { id: 'cat_news_sports', name: '体育/娱乐', parentId: 'cat_news' },
+    { id: 'cat_news_history', name: '历史/人物', parentId: 'cat_news' },
+    { id: 'cat_news_life', name: '生活/社会', parentId: 'cat_news' },
+    { id: 'cat_job', name: '招聘广告', parentId: 'category' },
+    { id: 'cat_job_tech', name: '科技/互联网', parentId: 'cat_job' },
+    { id: 'cat_job_finance', name: '金融/商业', parentId: 'cat_job' },
+    { id: 'cat_job_edu', name: '教育/学术', parentId: 'cat_job' },
+    { id: 'cat_job_health', name: '医疗/健康', parentId: 'cat_job' },
+    { id: 'cat_job_eng', name: '工程/制造', parentId: 'cat_job' },
+    { id: 'cat_job_service', name: '服务/零售', parentId: 'cat_job' },
+    { id: 'cat_job_public', name: '公共部门/非营利', parentId: 'cat_job' },
+    { id: 'cat_paper', name: '学术论文', parentId: 'category' },
+    { id: 'cat_paper_nature', name: '自然科学', parentId: 'cat_paper' },
+    { id: 'cat_paper_nature_phys', name: '物理/天文', parentId: 'cat_paper_nature' },
+    { id: 'cat_paper_nature_chem', name: '化学/材料', parentId: 'cat_paper_nature' },
+    { id: 'cat_paper_nature_bio', name: '生物/生态', parentId: 'cat_paper_nature' },
+    { id: 'cat_paper_nature_earth', name: '地球/环境', parentId: 'cat_paper_nature' },
+    { id: 'cat_paper_eng', name: '工程技术', parentId: 'cat_paper' },
+    { id: 'cat_paper_eng_cs', name: '计算机/人工智能', parentId: 'cat_paper_eng' },
+    { id: 'cat_paper_eng_ee', name: '电子/通信', parentId: 'cat_paper_eng' },
+    { id: 'cat_paper_eng_mech', name: '机械/能源', parentId: 'cat_paper_eng' },
+    { id: 'cat_paper_med', name: '医学/健康', parentId: 'cat_paper' },
+    { id: 'cat_paper_soc', name: '社会科学', parentId: 'cat_paper' },
+    { id: 'cat_paper_soc_econ', name: '经济/管理', parentId: 'cat_paper_soc' },
+    { id: 'cat_paper_soc_edu', name: '教育/心理', parentId: 'cat_paper_soc' },
+    { id: 'cat_paper_soc_pol', name: '社会学/政治', parentId: 'cat_paper_soc' },
+    { id: 'cat_paper_soc_law', name: '法律', parentId: 'cat_paper_soc' },
+    { id: 'cat_paper_hum', name: '人文艺术', parentId: 'cat_paper' },
+    { id: 'cat_paper_hum_hist', name: '历史/哲学', parentId: 'cat_paper_hum' },
+    { id: 'cat_paper_hum_lit', name: '文学/语言', parentId: 'cat_paper_hum' },
+    { id: 'cat_paper_hum_art', name: '艺术/建筑', parentId: 'cat_paper_hum' },
     { id: 'lang', name: '语言学习', parentId: null },
     { id: 'lang_grammar', name: '语法', parentId: 'lang' },
     { id: 'lang_grammar_clause', name: '从句', parentId: 'lang_grammar' },
@@ -251,8 +293,10 @@
   ];
   V.DEFAULT_TAG_ASSIGNMENTS = {
     article: {
-      c1: ['topic_edu_lang', 'lang_expr_writing'], c2: ['topic_env'], c3: ['topic_art'], c4: ['topic_history'],
-      c5: ['topic_tech'], c6: ['topic_society'], c7: ['topic_env'], c8: ['topic_history']
+      c1: ['cat_news_edu', 'topic_edu_lang', 'lang_expr_writing'], c2: ['cat_news_env', 'topic_env'],
+      c3: ['cat_news_arts', 'topic_art'], c4: ['cat_news_history', 'topic_history'],
+      c5: ['cat_news_tech', 'topic_tech'], c6: ['cat_news_society', 'topic_society'],
+      c7: ['cat_news_env', 'topic_env'], c8: ['cat_news_history', 'topic_history']
     },
     word: {
       w1: ['lang_vocab_roots'], w2: ['lang_vocab_roots'], w10: ['lang_vocab_collocation']
@@ -267,6 +311,10 @@
   V.loadTagNodes = function () {
     var arr = V.store.get(V.TAG_TREE_KEY, null);
     if (!Array.isArray(arr) || !arr.length) arr = JSON.parse(JSON.stringify(V.DEFAULT_TAG_TREE));
+    var hasCategory = arr.some(function (n) { return n && n.id === 'category' && !n.parentId; });
+    if (!hasCategory) {
+      V.DEFAULT_TAG_TREE.forEach(function (n) { if (n.id === 'category' || n.id.indexOf('cat_') === 0) arr.push(n); });
+    }
     var seen = {};
     return arr.filter(function (n) {
       if (!n || !n.id || !n.name || seen[n.id]) return false;
@@ -309,6 +357,17 @@
     if (!a || typeof a !== 'object') a = JSON.parse(JSON.stringify(V.DEFAULT_TAG_ASSIGNMENTS));
     ['article', 'word', 'sentence', 'knowledge'].forEach(function (k) {
       if (!a[k] || typeof a[k] !== 'object') a[k] = {};
+    });
+    /* 旧版本地存储：为尚未设置「内容分类」的文章补上默认分类 */
+    var catIds = {};
+    V.DEFAULT_TAG_TREE.forEach(function (n) { if (n.id === 'category' || n.id.indexOf('cat_') === 0) catIds[n.id] = true; });
+    Object.keys(V.DEFAULT_TAG_ASSIGNMENTS.article).forEach(function (id) {
+      var list = Array.isArray(a.article[id]) ? a.article[id] : [];
+      var hasCat = list.some(function (tid) { return !!catIds[tid]; });
+      if (hasCat) return;
+      var def = V.DEFAULT_TAG_ASSIGNMENTS.article[id].filter(function (tid) { return !!catIds[tid]; })[0];
+      if (def) list.push(def);
+      a.article[id] = list;
     });
     return a;
   };

@@ -26,7 +26,7 @@
           <span class="eyebrow" style="color:#f0c067">Vocaevo · 桌面 Web 原型 · 阅读</span>
         </div>
         <h1>先把<em>阅读闭环</em>走通，<br>把每个月的积累留下来。</h1>
-        <p>这是一套可点击的静态原型，目前只保留阅读部分：导入文章、AI 题材分类、精读查词、笔记本（词条、句子与小知识）、统一标签管理、FSRS 复习、时间线与统计。听、写、说会在后续版本再加入。页面内数据全部为演示数据，不连接真实服务。</p>
+        <p>这是一套可点击的静态原型，目前只保留阅读部分：导入文章、内容库多级分类（新闻 / 招聘广告 / 学术论文）、精读查词、笔记本（词条、句子与小知识）、统一标签管理、FSRS 复习、时间线与统计。听、写、说会在后续版本再加入。页面内数据全部为演示数据，不连接真实服务。</p>
         <div class="hero-meta">
           <div><b>12 个页面</b>覆盖阅读闭环、时间线与统一标签</div>
           <div><b>桌面浏览器优先</b>1280px 及以上体验最佳</div>
@@ -43,7 +43,7 @@
           <a class="flow-step" href="login.html"><span class="n">01 · 进入</span><span class="t">登录 / 邀请</span><span class="d">邮箱 + 密码或魔法链接</span></a>
           <a class="flow-step" href="onboarding.html"><span class="n">02 · 建档</span><span class="t">建档引导</span><span class="d">时区、目标、可跳过阶段</span></a>
           <a class="flow-step" href="library.html"><span class="n">03 · 输入</span><span class="t">导入文章</span><span class="d">URL 抓取或手动粘贴</span></a>
-          <a class="flow-step" href="reader.html"><span class="n">04 · 精读</span><span class="t">阅读 + 查词</span><span class="d">题材分类、快照、选词选句</span></a>
+          <a class="flow-step" href="reader.html"><span class="n">04 · 精读</span><span class="t">阅读 + 查词</span><span class="d">内容分类、快照、选词选句</span></a>
           <a class="flow-step" href="notebook.html"><span class="n">05 · 沉淀</span><span class="t">笔记本</span><span class="d">词条、句子与小知识</span></a>
           <a class="flow-step" href="review.html"><span class="n">06 · 记忆</span><span class="t">FSRS 复习</span><span class="d">四档评分，原句语境</span></a>
           <a class="flow-step" href="timeline.html"><span class="n">07 · 回看</span><span class="t">时间线</span><span class="d">按月汇总，自维护阶段</span></a>
@@ -90,7 +90,7 @@
           <a class="screen-card" href="reader.html">
             <div class="sc-top"><span class="sc-ico">读</span><span class="badge badge-green">M1</span></div>
             <div class="sc-name">阅读器</div>
-            <div class="sc-desc">文章标签（统一标签树多选，AI 推荐可调整，其中阅读题材分支作为题材分类）；阅读信息里可点开原文与快照；选词 / 选句加入笔记本，句子在正文高亮；选中文字还可「记小知识」。</div>
+            <div class="sc-desc">文章标签（统一标签树多选，AI 推荐可调整；内容分类分支决定内容库的多级分类位置）；阅读信息里可点开原文与快照；选词 / 选句加入笔记本，句子在正文高亮；选中文字还可「记小知识」。</div>
             <div class="sc-foot">查看页面 <span class="arrow">→</span></div>
           </a>
           <a class="screen-card" href="review.html">
@@ -142,7 +142,7 @@
           </div>
           <div class="card card-pad">
             <div class="card-title">文章标签：AI 推荐 + 人工调整</div>
-            <p class="card-sub mt-8">文章标签统一从标签树多选（如 教育/语言 + 写作句型）；「阅读题材」分支中的标签同时作为内容库的题材分类，其余标签用于多维分析。</p>
+            <p class="card-sub mt-8">文章标签统一从标签树多选（如 写作句型 + 常见搭配）；内容分类单选，来自「内容分类」分支（新闻 / 招聘广告 / 学术论文及其子分类），决定内容库中的多级归属；其余标签用于多维分析。</p>
           </div>
           <div class="card card-pad">
             <div class="card-title">快照与原文并存</div>
