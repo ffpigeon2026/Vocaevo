@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
@@ -293,6 +294,7 @@ export function ReaderClient({
   const wordPopoverRef = useRef<HTMLDivElement>(null);
   const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
   const chunkPopoverRef = useRef<HTMLDivElement>(null);
+  const chunkDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
   const activeChunk = chunkPopover
     ? (chunks.find((chunk) => chunk.id === chunkPopover.chunkId) ?? null)
     : null;
@@ -510,6 +512,51 @@ export function ReaderClient({
     },
     [chunks],
   );
+
+  function handleChunkPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (target?.closest('button')) return;
+    const popover = chunkPopoverRef.current;
+    if (!popover) return;
+    event.preventDefault();
+    const rect = popover.getBoundingClientRect();
+    chunkDragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      baseLeft: rect.left,
+      baseTop: rect.top,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handleChunkPopoverDragMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = chunkDragRef.current;
+    const popover = chunkPopoverRef.current;
+    if (!drag || !popover) return;
+    const margin = 8;
+    const maxLeft = Math.max(margin, window.innerWidth - popover.offsetWidth - margin);
+    const maxTop = Math.max(margin, window.innerHeight - popover.offsetHeight - margin);
+    const left = Math.min(
+      Math.max(margin, drag.baseLeft + (event.clientX - drag.startX)),
+      maxLeft,
+    );
+    const top = Math.min(
+      Math.max(margin, drag.baseTop + (event.clientY - drag.startY)),
+      maxTop,
+    );
+    setChunkPopover((current) =>
+      current ? { ...current, left, top, bottom: undefined } : current,
+    );
+  }
+
+  function handleChunkPopoverDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!chunkDragRef.current) return;
+    chunkDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
 
   useEffect(() => {
     if (!activeAnnotationId) return;
@@ -1284,7 +1331,14 @@ export function ReaderClient({
               : { bottom: chunkPopover.bottom }),
           }}
         >
-          <div className="word-popover-head">
+          <div
+            className="word-popover-head chunk-popover-head"
+            title="按住拖动悬浮窗"
+            onPointerDown={handleChunkPopoverDragStart}
+            onPointerMove={handleChunkPopoverDragMove}
+            onPointerUp={handleChunkPopoverDragEnd}
+            onPointerCancel={handleChunkPopoverDragEnd}
+          >
             <div className="word-popover-heading">
               <span className="badge badge-outline">语块</span>
               <span className="chunk-popover-text">{activeChunk.text}</span>
@@ -1301,7 +1355,7 @@ export function ReaderClient({
           <div className="word-popover-body">
             <div className="word-popover-label">语块描述</div>
             <div className="chunk-popover-desc">{activeChunk.description}</div>
-            <div className="xsmall muted mt-8">原文语境已在正文中高亮</div>
+            <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
           </div>
         </div>
       ) : null}

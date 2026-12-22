@@ -1316,6 +1316,12 @@ h1, h2, h3, h4, p { margin: 0; }
   box-decoration-break: clone;
 }
 .chunk-popover { width: 360px; }
+.chunk-popover-head {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.chunk-popover-head:active { cursor: grabbing; }
 .chunk-popover-text {
   font-family: var(--font-read);
   font-size: 19px;
