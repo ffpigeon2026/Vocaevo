@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ExternalLink, Plus, Sparkles, X } from 'lucide-react';
@@ -8,6 +8,7 @@ import { clientFetch } from '@/components/client-fetch';
 import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
+import { buildWordMatcher, escapeRegex, splitByWordMatches, type WordMatcher } from '@/modules/reader/highlight';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
   CONTENT_DIMENSION_KEYS,
@@ -21,12 +22,32 @@ const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科�
 type PopupState = { x: number; y: number; text: string; context: string };
 type KnowledgeBlock = { type: string; text: string };
 
-function escapeRegex(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function renderHighlightedWords(text: string, matcher: WordMatcher | null) {
+  return splitByWordMatches(text, matcher).map((part, index) =>
+    part.lemma ? (
+      <mark
+        className="word saved"
+        key={`${index}-${part.text.slice(0, 8)}`}
+        title={`已加入词条：${part.lemma}`}
+      >
+        {part.text}
+      </mark>
+    ) : (
+      <Fragment key={`${index}-${part.text.slice(0, 8)}`}>{part.text}</Fragment>
+    ),
+  );
 }
 
-function ParagraphText({ text, sentences }: { text: string; sentences: Array<{ id: string; text: string }> }) {
-  const marks = useMemo(
+function ParagraphText({
+  text,
+  sentences,
+  words,
+}: {
+  text: string;
+  sentences: Array<{ id: string; text: string }>;
+  words: Array<{ id: string; lemma: string }>;
+}) {
+  const sentenceMarks = useMemo(
     () =>
       sentences
         .map((s) => s.text)
@@ -34,18 +55,19 @@ function ParagraphText({ text, sentences }: { text: string; sentences: Array<{ i
         .sort((a, b) => b.length - a.length),
     [text, sentences],
   );
-  if (!marks.length) return <>{text}</>;
-  const regex = new RegExp(`(${marks.map(escapeRegex).join('|')})`, 'g');
+  const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
+  if (!sentenceMarks.length) return <>{renderHighlightedWords(text, wordMatcher)}</>;
+  const regex = new RegExp(`(${sentenceMarks.map(escapeRegex).join('|')})`, 'g');
   const parts = text.split(regex);
   return (
     <>
       {parts.map((part, index) =>
-        marks.includes(part) ? (
+        sentenceMarks.includes(part) ? (
           <mark className="sentence-mark" key={`${index}-${part.slice(0, 8)}`}>
-            {part}
+            {renderHighlightedWords(part, wordMatcher)}
           </mark>
         ) : (
-          part
+          <Fragment key={`${index}-${part.slice(0, 8)}`}>{renderHighlightedWords(part, wordMatcher)}</Fragment>
         ),
       )}
     </>
@@ -259,12 +281,12 @@ export function ReaderClient({
           <div className="article-body" onMouseUp={handleMouseUp}>
             {paragraphs.map((p, i) => (
               <p key={i}>
-                <ParagraphText text={p} sentences={sentences} />
+                <ParagraphText text={p} sentences={sentences} words={words} />
               </p>
             ))}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后点「加入词条」；拖选句子后点「加入句子」，句子会在正文中高亮；选中任意文字还可「记小知识」。
+            提示：拖选单词或短语后点「加入词条」，已加入的词会在正文中高亮；拖选句子后点「加入句子」，句子会在正文中高亮；选中任意文字还可「记小知识」。
           </div>
         </article>
       </section>
