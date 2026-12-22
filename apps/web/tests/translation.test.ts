@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
-import { translateParagraphs } from '@/modules/llm/gateway';
+import { lookupWordDetailed, translateParagraphs } from '@/modules/llm/gateway';
 
-function llmResponse(translations: string[]): Response {
+function llmResponse(payload: unknown): Response {
   return new Response(
     JSON.stringify({
-      choices: [{ message: { content: JSON.stringify({ translations }) } }],
+      choices: [{ message: { content: JSON.stringify(payload) } }],
     }),
     { status: 200, headers: { 'content-type': 'application/json' } },
   );
@@ -33,7 +33,9 @@ describe('article paragraph translation', () => {
       const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
       const payload = JSON.parse(body.messages[1]!.content) as { paragraphs: string[] };
       batches.push(payload.paragraphs);
-      return llmResponse(payload.paragraphs.map((paragraph) => `译文：${paragraph.slice(0, 12)}`));
+      return llmResponse({
+        translations: payload.paragraphs.map((paragraph) => `译文：${paragraph.slice(0, 12)}`),
+      });
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -58,7 +60,7 @@ describe('article paragraph translation', () => {
 
   it('stops calling the LLM when a batch response is unusable', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
-    const fetchMock = vi.fn(async () => llmResponse(['only one translation']));
+    const fetchMock = vi.fn(async () => llmResponse({ translations: ['only one translation'] }));
     vi.stubGlobal('fetch', fetchMock);
 
     const paragraphs = Array.from({ length: 8 }, (_, index) => `Uncached paragraph number ${index + 1}.`);
@@ -66,5 +68,34 @@ describe('article paragraph translation', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result).toEqual(new Array(8).fill(null));
+  });
+});
+
+describe('word lookup response normalization', () => {
+  it('accepts arrays for collocations, examples and level instead of failing schema validation', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
+    const fetchMock = vi.fn(async () =>
+      llmResponse({
+        word: 'oversight',
+        phonetic: '/ˈəʊvəsaɪt/',
+        pos: 'n.',
+        definition: '监督；监管；疏忽',
+        level: ['CET6', '雅思'],
+        sense: ['监管职责', '无意中的疏忽'],
+        example: ['The committee has oversight of the budget.', 'The error was an oversight.'],
+        collocations: ['oversight of', 'regulatory oversight', 'human oversight'],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { lookup, failure } = await lookupWordDetailed('oversight', 'human oversight');
+
+    expect(failure).toBeNull();
+    expect(lookup.source).toBe('ai');
+    expect(lookup.definition).toBe('监督；监管；疏忽');
+    expect(lookup.level).toBe('CET6 · 雅思');
+    expect(lookup.sense).toBe('监管职责 无意中的疏忽');
+    expect(lookup.example).toBe('The committee has oversight of the budget.\nThe error was an oversight.');
+    expect(lookup.collocations).toBe('oversight of · regulatory oversight · human oversight');
   });
 });

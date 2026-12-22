@@ -17,15 +17,38 @@ export type GeneratedKnowledge = {
   text: string;
 }[];
 
+function textValue(value: unknown, separator: string): string {
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => textValue(item, separator))
+      .filter(Boolean)
+      .join(separator);
+  }
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+const flexibleText = (separator: string, required = false): z.ZodType<string> =>
+  z.preprocess(
+    (value) => textValue(value, separator),
+    required ? z.string().min(1) : z.string(),
+  ) as unknown as z.ZodType<string>;
+
 const lookupSchema = z.object({
-  word: z.string().min(1),
-  phonetic: z.string(),
-  pos: z.string(),
-  definition: z.string().min(1),
-  level: z.string(),
-  sense: z.string(),
-  example: z.string(),
-  collocations: z.string(),
+  word: flexibleText(' ', true),
+  phonetic: flexibleText(', '),
+  pos: flexibleText(' / '),
+  definition: flexibleText(' ', true),
+  level: flexibleText(' · '),
+  sense: flexibleText(' '),
+  example: flexibleText('\n'),
+  collocations: flexibleText(' · '),
 });
 
 const translateSchema = z.object({ translation: z.string().min(1) });
