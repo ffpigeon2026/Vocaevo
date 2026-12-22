@@ -288,7 +288,7 @@ export function LibraryClient({
                   onChange={(e) => setUrl(e.target.value)}
                   required
                 />
-                <div className="hint">仅支持可公开访问的静态网页；本地 / 内网地址会被拒绝。抓取失败时请切换到「手动粘贴」。</div>
+                <div className="hint">仅支持可公开访问的静态网页；本地 / 内网地址会被拒绝。抓取成功后会自动使用 AI 翻译全文并按段生成译文。抓取失败时请切换到「手动粘贴」。</div>
               </div>
               <div className="field">
                 <label htmlFor="import-url-category">内容分类（可选）</label>
@@ -315,7 +315,7 @@ export function LibraryClient({
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row gap-8">
                 <button className="btn btn-primary" type="submit" disabled={pending}>
-                  <Link2 size={15} /> {pending ? '抓取中…' : '抓取并保存'}
+                  <Link2 size={15} /> {pending ? '抓取并翻译中…' : '抓取并保存'}
                 </button>
               </div>
             </form>

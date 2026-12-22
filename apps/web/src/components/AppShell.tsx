@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AuthUser } from '@/shared/types';
+import { AiBackfillNotifier } from './AiBackfillNotifier';
 
 const NAV_GROUPS = [
   {
@@ -37,7 +38,10 @@ const NAV_GROUPS = [
   },
   {
     label: '系统',
-    items: [{ href: '/tags', label: '标签管理', icon: Tags }],
+    items: [
+      { href: '/tags', label: '标签管理', icon: Tags },
+      { href: '/logs', label: '运行日志', icon: FileText },
+    ],
   },
 ];
 
@@ -48,6 +52,7 @@ const TITLES: Array<{ match: RegExp; title: string; crumb: string }> = [
   { match: /^\/review/, title: '复习', crumb: 'FSRS · 认词卡' },
   { match: /^\/notebook/, title: '笔记本', crumb: '词条 · 句子 · 小知识' },
   { match: /^\/tags/, title: '标签管理', crumb: '统一标签树' },
+  { match: /^\/logs/, title: '运行日志', crumb: '关键运行事件与失败原因' },
   { match: /^\/stats/, title: '统计', crumb: '阅读沉淀与标签分析' },
 ];
 
@@ -126,6 +131,7 @@ export function AppShell({ user, demo, children }: { user: AuthUser; demo: boole
             <input placeholder="搜索文章、词条…（即将支持）" aria-label="搜索" />
           </div>
           <span className={`badge ${demo ? 'badge-amber' : 'badge-green'}`}>{demo ? '演示环境' : '生产环境'}</span>
+          <AiBackfillNotifier />
           <Link className="due-pill" href="/review">
             <Bell size={14} />
             今日待复习

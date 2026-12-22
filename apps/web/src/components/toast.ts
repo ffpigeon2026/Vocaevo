@@ -1,4 +1,4 @@
-export function toast(message: string, tone: 'ok' | 'warn' = 'ok') {
+export function toast(message: string, tone: 'ok' | 'warn' = 'ok', durationMs = 2800) {
   if (typeof document === 'undefined') return;
   let root = document.getElementById('toast-root');
   if (!root) {
@@ -14,5 +14,5 @@ export function toast(message: string, tone: 'ok' | 'warn' = 'ok') {
   text.textContent = message;
   el.append(dot, text);
   root.appendChild(el);
-  window.setTimeout(() => el.remove(), 2800);
+  window.setTimeout(() => el.remove(), durationMs);
 }

@@ -10,7 +10,13 @@ import {
   tags,
 } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
-import { generateKnowledge, lookupWord, translateSentence, type GeneratedKnowledge } from '@/modules/llm/gateway';
+import {
+  generateKnowledge,
+  lookupWordDetailed,
+  translateSentenceDetailed,
+  type GeneratedKnowledge,
+} from '@/modules/llm/gateway';
+import { writeRuntimeLog } from '@/modules/logs/service';
 import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
 import {
   suggestKnowledgeTagPaths,
@@ -129,7 +135,22 @@ export async function addWord(
   });
   if (!content) throw new Error('文章不存在');
   const context = input.context?.trim() || content.body.slice(0, 200);
-  const lookedUp = await lookupWord(clean, context);
+  const { lookup: lookedUp, failure: lookupFailure } = await lookupWordDetailed(clean, context);
+  if (lookupFailure && lookupFailure.code !== 'missing_api_key') {
+    await writeRuntimeLog(userId, {
+      level: 'warn',
+      category: 'ai',
+      event: 'word_lookup_failed',
+      message: `词条「${clean}」AI 查词失败，已使用本地回退：${lookupFailure.message}`,
+      details: {
+        word: clean,
+        contentId: input.contentId,
+        reasonCode: lookupFailure.code,
+        reasonMessage: lookupFailure.message,
+        httpStatus: lookupFailure.status ?? null,
+      },
+    });
+  }
   const now = new Date();
   return withUserTx(userId, async (tx) => {
     const [item] = await tx
@@ -184,7 +205,22 @@ export async function addSentence(
   if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
-  const translation = await translateSentence(text);
+  const { translation, failure: translationFailure } = await translateSentenceDetailed(text);
+  if (translationFailure && translationFailure.code !== 'missing_api_key') {
+    await writeRuntimeLog(userId, {
+      level: 'warn',
+      category: 'ai',
+      event: 'sentence_translation_failed',
+      message: `句子 AI 翻译失败：${translationFailure.message}`,
+      details: {
+        contentId: input.contentId,
+        text: text.slice(0, 180),
+        reasonCode: translationFailure.code,
+        reasonMessage: translationFailure.message,
+        httpStatus: translationFailure.status ?? null,
+      },
+    });
+  }
   return withUserTx(userId, async (tx) => {
     const [item] = await tx
       .insert(sentenceItems)

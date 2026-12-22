@@ -30,6 +30,10 @@ const lookupSchema = z.object({
 
 const translateSchema = z.object({ translation: z.string().min(1) });
 
+const translateParagraphsSchema = z.object({
+  translations: z.array(z.string().min(1)).min(1),
+});
+
 const knowledgeSchema = z.object({
   blocks: z
     .array(z.object({ type: z.string().min(1), text: z.string().min(1) }))
@@ -185,13 +189,45 @@ const LOCAL_TRANSLATIONS: Record<string, string> = {
     '“大脑在童年之后变得过于僵化”这个想法因其简单而吸引人——但大体上是错误的。',
 };
 
-async function chatJson<T>(system: string, user: string, schema: z.ZodType<T>): Promise<T | null> {
+export type LlmFailure = {
+  code:
+    | 'missing_api_key'
+    | 'timeout'
+    | 'network_error'
+    | 'http_error'
+    | 'invalid_response'
+    | 'empty_response'
+    | 'invalid_json'
+    | 'schema_mismatch';
+  message: string;
+  status?: number;
+};
+
+type LlmCallResult<T> = { ok: true; data: T } | { ok: false; failure: LlmFailure };
+
+function errorName(error: unknown): string {
+  return typeof error === 'object' && error !== null && 'name' in error ? String((error as { name: unknown }).name) : '';
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === 'string' ? error : '';
+}
+
+async function callChatJson<T>(
+  system: string,
+  user: string,
+  schema: z.ZodType<T>,
+  timeoutMs = 20_000,
+): Promise<LlmCallResult<T>> {
   const apiKey = process.env.DEEPSEEK_API_KEY;
-  if (!apiKey) return null;
+  if (!apiKey) {
+    return { ok: false, failure: { code: 'missing_api_key', message: '未配置 DEEPSEEK_API_KEY' } };
+  }
   const baseUrl = process.env.LLM_BASE_URL || 'https://api.deepseek.com';
   const model = process.env.LLM_DEFAULT_MODEL || 'deepseek-chat';
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20_000);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
       method: 'POST',
@@ -211,59 +247,219 @@ async function chatJson<T>(system: string, user: string, schema: z.ZodType<T>): 
       signal: controller.signal,
     });
     if (!response.ok) {
-      console.warn(`LLM request failed (${response.status}); falling back to local demo data`);
-      return null;
+      let detail = '';
+      try {
+        const text = (await response.text()).trim();
+        if (text) {
+          try {
+            const parsed = JSON.parse(text) as { error?: unknown; message?: unknown };
+            if (typeof parsed.error === 'string') detail = parsed.error;
+            else if (
+              parsed.error &&
+              typeof parsed.error === 'object' &&
+              'message' in parsed.error &&
+              typeof (parsed.error as { message?: unknown }).message === 'string'
+            ) {
+              detail = (parsed.error as { message: string }).message;
+            } else if (typeof parsed.message === 'string') {
+              detail = parsed.message;
+            } else {
+              detail = text;
+            }
+          } catch {
+            detail = text;
+          }
+        }
+      } catch {
+        // Ignore body read failures; the HTTP status is still useful.
+      }
+      const failure: LlmFailure = {
+        code: 'http_error',
+        status: response.status,
+        message: `AI 接口返回 HTTP ${response.status}${detail ? `：${detail.slice(0, 300)}` : ''}`,
+      };
+      console.warn('[llm]', failure.message);
+      return { ok: false, failure };
     }
-    const payload = (await response.json()) as {
+    let payload: {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const content = payload.choices?.[0]?.message?.content;
-    if (!content) return null;
-    const parsed = schema.safeParse(JSON.parse(content) as unknown);
-    if (!parsed.success) {
-      console.warn('LLM response failed schema validation; falling back to local demo data');
-      return null;
+    try {
+      payload = (await response.json()) as typeof payload;
+    } catch {
+      const failure: LlmFailure = { code: 'invalid_response', message: 'AI 响应不是有效的 JSON' };
+      console.warn('[llm]', failure.message);
+      return { ok: false, failure };
     }
-    return parsed.data;
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) {
+      const failure: LlmFailure = { code: 'empty_response', message: 'AI 返回内容为空' };
+      console.warn('[llm]', failure.message);
+      return { ok: false, failure };
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(content);
+    } catch {
+      const failure: LlmFailure = { code: 'invalid_json', message: 'AI 返回内容不是有效 JSON' };
+      console.warn('[llm]', failure.message);
+      return { ok: false, failure };
+    }
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      const path = issue?.path.length ? issue.path.join('.') : '(root)';
+      const failure: LlmFailure = {
+        code: 'schema_mismatch',
+        message: `AI 返回结果格式不符合预期（${path}：${issue?.message ?? '校验失败'}）`,
+      };
+      console.warn('[llm]', failure.message);
+      return { ok: false, failure };
+    }
+    return { ok: true, data: parsed.data };
   } catch (error) {
-    console.warn('LLM request error; falling back to local demo data', error instanceof Error ? error.message : error);
-    return null;
+    const name = errorName(error);
+    const message = errorMessage(error);
+    const failure: LlmFailure =
+      name === 'AbortError' || name === 'TimeoutError' || /timeout|aborted/i.test(message)
+        ? { code: 'timeout', message: `AI 请求超时（${Math.round(timeoutMs / 1000)} 秒）` }
+        : { code: 'network_error', message: `AI 请求失败：${message || '网络异常'}` };
+    console.warn('[llm]', failure.message);
+    return { ok: false, failure };
   } finally {
     clearTimeout(timeout);
   }
 }
 
-export async function lookupWord(word: string, context: string): Promise<WordLookup> {
+async function chatJson<T>(
+  system: string,
+  user: string,
+  schema: z.ZodType<T>,
+  timeoutMs = 20_000,
+): Promise<T | null> {
+  const result = await callChatJson(system, user, schema, timeoutMs);
+  return result.ok ? result.data : null;
+}
+
+export type LookupWordDetailedResult = {
+  lookup: WordLookup;
+  failure: LlmFailure | null;
+};
+
+export async function lookupWordDetailed(word: string, context: string): Promise<LookupWordDetailedResult> {
   const clean = word.replace(/\s+/g, ' ').trim();
-  const result = await chatJson(
+  const result = await callChatJson(
     'You are an English-Chinese learner dictionary. Return strict JSON with keys word, phonetic, pos, definition, level, sense, example, collocations. Use concise Chinese definitions. level should mention common exams such as CET4/CET6/雅思/托福 when appropriate.',
     `Word/phrase: ${clean}\nContext: ${context}`,
     lookupSchema,
   );
-  if (result) return { ...result, word: clean, source: 'ai' };
+  if (result.ok) return { lookup: { ...result.data, word: clean, source: 'ai' }, failure: null };
   const local = LOCAL_DICT[clean.toLowerCase()];
-  if (local) return { word: clean, ...local, source: 'demo' };
+  if (local) return { lookup: { word: clean, ...local, source: 'demo' }, failure: result.failure };
   return {
-    word: clean,
-    phonetic: '',
-    pos: '',
-    definition: `${clean}（本地演示释义；配置 DEEPSEEK_API_KEY 后由 AI 按语境生成）`,
-    level: '待 AI 标注',
-    sense: context ? `语境：${context.slice(0, 120)}` : '',
-    example: '',
-    collocations: '',
-    source: 'demo',
+    lookup: {
+      word: clean,
+      phonetic: '',
+      pos: '',
+      definition: `${clean}（本地演示释义；配置 DEEPSEEK_API_KEY 后由 AI 按语境生成）`,
+      level: '待 AI 标注',
+      sense: context ? `语境：${context.slice(0, 120)}` : '',
+      example: '',
+      collocations: '',
+      source: 'demo',
+    },
+    failure: result.failure,
   };
 }
 
-export async function translateSentence(text: string): Promise<string | null> {
-  const result = await chatJson(
+export async function lookupWord(word: string, context: string): Promise<WordLookup> {
+  return (await lookupWordDetailed(word, context)).lookup;
+}
+
+export type TranslateSentenceDetailedResult = {
+  translation: string | null;
+  failure: LlmFailure | null;
+};
+
+export async function translateSentenceDetailed(text: string): Promise<TranslateSentenceDetailedResult> {
+  const result = await callChatJson(
     'Translate the English sentence into natural, concise Chinese. Return strict JSON: {"translation":"..."}',
     text,
     translateSchema,
   );
-  if (result) return result.translation;
-  return LOCAL_TRANSLATIONS[text] ?? null;
+  if (result.ok) return { translation: result.data.translation, failure: null };
+  return { translation: LOCAL_TRANSLATIONS[text] ?? null, failure: result.failure };
+}
+
+export async function translateSentence(text: string): Promise<string | null> {
+  return (await translateSentenceDetailed(text)).translation;
+}
+
+const TRANSLATION_BATCH_MAX_PARAGRAPHS = 6;
+const TRANSLATION_BATCH_MAX_CHARS = 4_000;
+const TRANSLATION_TIMEOUT_MS = 45_000;
+
+export type ParagraphTranslationsDetailedResult = {
+  translations: Array<string | null>;
+  failures: LlmFailure[];
+};
+
+/**
+ * Translates all paragraphs of an article in order. Each returned item lines up
+ * with the input paragraph at the same index; null means no translation was
+ * available for that paragraph (e.g. the model returned an unusable response).
+ */
+export async function translateParagraphsDetailed(
+  paragraphs: string[],
+): Promise<ParagraphTranslationsDetailedResult> {
+  const results: Array<string | null> = new Array(paragraphs.length).fill(null);
+  const failures: LlmFailure[] = [];
+  let aiAvailable = Boolean(process.env.DEEPSEEK_API_KEY);
+  if (!aiAvailable) failures.push({ code: 'missing_api_key', message: '未配置 DEEPSEEK_API_KEY' });
+  let start = 0;
+  while (start < paragraphs.length) {
+    let end = start;
+    let chars = 0;
+    while (end < paragraphs.length && end - start < TRANSLATION_BATCH_MAX_PARAGRAPHS) {
+      const length = paragraphs[end]?.length ?? 0;
+      if (end > start && chars + length > TRANSLATION_BATCH_MAX_CHARS) break;
+      chars += length;
+      end++;
+    }
+    const batch = paragraphs.slice(start, end);
+    let translations: string[] | null = null;
+    if (aiAvailable) {
+      const result = await callChatJson(
+        'You are a professional English-to-Chinese translator for an English learning article. Translate every paragraph into natural, accurate Simplified Chinese. Preserve paragraph order and one-to-one correspondence: do not merge, split, summarize, or omit paragraphs. Return strict JSON: {"translations":["...","..."]} with exactly the same number of items as the input paragraphs array.',
+        JSON.stringify({ paragraphs: batch }),
+        translateParagraphsSchema,
+        TRANSLATION_TIMEOUT_MS,
+      );
+      if (!result.ok) {
+        failures.push(result.failure);
+      } else if (result.data.translations.length !== batch.length) {
+        const failure: LlmFailure = {
+          code: 'schema_mismatch',
+          message: `AI 返回的段落译文数量不匹配（期望 ${batch.length}，实际 ${result.data.translations.length}）`,
+        };
+        console.warn('[llm]', failure.message);
+        failures.push(failure);
+      } else {
+        translations = result.data.translations.map((translation) => translation.trim());
+      }
+      if (!translations) aiAvailable = false;
+    }
+    for (let offset = 0; offset < batch.length; offset++) {
+      const paragraph = batch[offset]!;
+      results[start + offset] = translations?.[offset] || LOCAL_TRANSLATIONS[paragraph] || null;
+    }
+    start = end;
+  }
+  return { translations: results, failures };
+}
+
+export async function translateParagraphs(paragraphs: string[]): Promise<Array<string | null>> {
+  return (await translateParagraphsDetailed(paragraphs)).translations;
 }
 
 export async function generateKnowledge(options: string[], context: string): Promise<GeneratedKnowledge> {

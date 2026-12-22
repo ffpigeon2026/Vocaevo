@@ -243,7 +243,15 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
       </div>
 
       {editor ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tag-modal-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="tag-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setEditor(null);
+          }}
+        >
           <div className="modal">
             <div className="modal-head">
               <div>

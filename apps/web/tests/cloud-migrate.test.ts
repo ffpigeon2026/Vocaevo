@@ -27,6 +27,11 @@ import {
 } from '../scripts/cloud-migrate/lib';
 
 const DRIZZLE_DIR = path.resolve(process.cwd(), 'drizzle');
+const EXPECTED_MIGRATIONS = [
+  '0000_init.sql',
+  '0001_content_paragraph_translations.sql',
+  '0002_runtime_logs.sql',
+];
 
 describe('cloud-migrate helpers', () => {
   it('parses CLI arguments and defaults', () => {
@@ -329,7 +334,7 @@ describe('cloud migration integration', () => {
       drizzleDir: DRIZZLE_DIR,
     });
     expect(manifest.format).toBe(BUNDLE_FORMAT);
-    expect(manifest.schemaFiles.map((file) => file.name)).toEqual(['0000_init.sql']);
+    expect(manifest.schemaFiles.map((file) => file.name)).toEqual(EXPECTED_MIGRATIONS);
     const tableNames = manifest.tables.map((table) => table.name);
     expect(tableNames).toContain('users');
     expect(tableNames).toContain('tags');
@@ -372,7 +377,7 @@ describe('cloud migration integration', () => {
 
   it('plans an empty target read-only and reports pending schema migrations', async () => {
     const plan = await planImport({ bundleDir, targetDbUrl, targetStorage, migrate: true });
-    expect(plan.pendingMigrations).toEqual(['0000_init.sql']);
+    expect(plan.pendingMigrations).toEqual(EXPECTED_MIGRATIONS);
     expect(plan.blocking).toEqual([]);
     expect(plan.tables.every((table) => !table.targetExists)).toBe(true);
     expect(plan.objects.missing).toBe(2);
@@ -406,7 +411,7 @@ describe('cloud migration integration', () => {
 
   it('applies schema, uploads objects and inserts all rows, then verifies', async () => {
     const result = await importBundle({ bundleDir, targetDbUrl, targetStorage });
-    expect(result.schemaMigrationsApplied).toEqual(['0000_init.sql']);
+    expect(result.schemaMigrationsApplied).toEqual(EXPECTED_MIGRATIONS);
     expect(result.rowsInsertedTotal).toBe(manifest.totals.rows);
     expect(result.rowsInserted.users).toBe(1);
     expect(result.rowsInserted.tags).toBe(2);
@@ -455,7 +460,7 @@ describe('cloud migration integration', () => {
       );
       expect(rls).toHaveLength(3);
       expect(rls.every((row) => row.relrowsecurity)).toBe(true);
-      expect(await getAppliedMigrations(sql)).toEqual(['0000_init.sql']);
+      expect(await getAppliedMigrations(sql)).toEqual(EXPECTED_MIGRATIONS);
     } finally {
       await sql.end();
     }

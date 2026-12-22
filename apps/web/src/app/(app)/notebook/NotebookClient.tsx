@@ -260,7 +260,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
       {/* Word modal */}
       {word ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setWordId(null);
+          }}
+        >
           <div className="modal wide word-modal">
             <div className="modal-head">
               <div>
@@ -323,7 +330,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
       {/* Sentence modal */}
       {sentence ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSentenceId(null);
+          }}
+        >
           <div className="modal medium">
             <div className="modal-head">
               <div>
@@ -336,7 +350,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               <div className="sentence-modal-quote">“{sentence.text}”</div>
               <div className="sentence-modal-trans">
                 <div className="k"><span className="badge badge-ai">AI 译文</span></div>
-                {sentence.translation || <span className="muted">还没有译文；配置 AI Key 后加入句子时自动生成。</span>}
+                {sentence.translation || <span className="muted">还没有译文；配置 AI Key 后刷新页面会自动补全。</span>}
               </div>
               <div className="sentence-modal-meta">
                 <span>{sentence.sourceTitle ?? '来源未知'}</span>
@@ -355,7 +369,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
       {/* Knowledge modal */}
       {knowledge ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setKnowledgeId(null);
+          }}
+        >
           <div className="modal medium">
             <div className="modal-head">
               <div>

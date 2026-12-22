@@ -22,6 +22,7 @@ export type ContentDto = {
   cefr: string | null;
   snapshotKey: string | null;
   body: string;
+  paragraphTranslations: Array<string | null>;
   tags: TagItemDto[];
   tagSource: TagSource;
   topic: string | null;

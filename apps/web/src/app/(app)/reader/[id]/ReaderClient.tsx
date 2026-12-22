@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, ExternalLink, Plus, Sparkles, X } from 'lucide-react';
@@ -9,6 +9,7 @@ import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import { buildWordMatcher, escapeRegex, splitByWordMatches, type WordMatcher } from '@/modules/reader/highlight';
+import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
   CONTENT_DIMENSION_KEYS,
@@ -85,11 +86,13 @@ export function ReaderClient({
   const { content, words, sentences, knowledge } = data;
   const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [paperSize, setPaperSize] = useState<'small' | 'normal' | 'large'>('normal');
   const [sepia, setSepia] = useState(false);
+  const [openTranslations, setOpenTranslations] = useState<Record<number, boolean>>({});
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [quote, setQuote] = useState('');
@@ -100,27 +103,48 @@ export function ReaderClient({
   const [savingKnowledge, setSavingKnowledge] = useState(false);
   const [modalError, setModalError] = useState('');
 
-  const paragraphs = content.body.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const paragraphs = splitParagraphs(content.body);
+  const hasTranslationTools =
+    Boolean(content.sourceUrl) || content.paragraphTranslations.some((translation) => Boolean(translation?.trim()));
+
+  useEffect(() => {
+    if (!popup) return;
+    function handleClickOutside(event: MouseEvent) {
+      if (popupRef.current && !popupRef.current.contains(event.target as Node)) {
+        setPopup(null);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [popup]);
 
   function clearSelection() {
     setPopup(null);
     window.getSelection()?.removeAllRanges();
   }
 
-  function handleMouseUp(e: React.MouseEvent<HTMLDivElement>) {
+  function handleContextMenu(e: React.MouseEvent<HTMLDivElement>) {
     const selection = window.getSelection();
-    if (!selection || selection.isCollapsed) return;
+    if (!selection || selection.isCollapsed) {
+      setPopup(null);
+      return;
+    }
     const text = selection.toString().replace(/\s+/g, ' ').trim();
     if (!text || text.length > 500) {
       setPopup(null);
       return;
     }
+    e.preventDefault();
     const target = e.target as HTMLElement;
     const paragraph = target.closest('p');
-    const context = paragraph?.textContent?.trim() || text;
-    const rect = selection.getRangeAt(0).getBoundingClientRect();
-    const x = Math.max(12, Math.min(window.innerWidth - 330, rect.left));
-    const y = Math.max(12, Math.min(window.innerHeight - 250, rect.bottom + 8));
+    let context = text;
+    if (paragraph) {
+      const clone = paragraph.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('.para-translate-btn').forEach((node) => node.remove());
+      context = clone.textContent?.replace(/\s+/g, ' ').trim() || text;
+    }
+    const x = Math.max(12, Math.min(window.innerWidth - 322, e.clientX));
+    const y = Math.max(12, Math.min(window.innerHeight - 250, e.clientY + 8));
     setPopup({ x, y, text, context });
   }
 
@@ -278,15 +302,41 @@ export function ReaderClient({
             <span>·</span>
             <span className="badge badge-ai">AI 难度 {content.cefr ?? 'B2'}</span>
           </div>
-          <div className="article-body" onMouseUp={handleMouseUp}>
-            {paragraphs.map((p, i) => (
-              <p key={i}>
-                <ParagraphText text={p} sentences={sentences} words={words} />
-              </p>
-            ))}
+          <div className="article-body" onContextMenu={handleContextMenu}>
+            {paragraphs.map((p, i) => {
+              const translation = content.paragraphTranslations?.[i]?.trim() || null;
+              const translationOpen = Boolean(openTranslations[i]);
+              return (
+                <div className="reader-paragraph" key={i}>
+                  <p>
+                    <ParagraphText text={p} sentences={sentences} words={words} />
+                    {hasTranslationTools ? (
+                      <button
+                        type="button"
+                        className="para-translate-btn"
+                        aria-expanded={translationOpen}
+                        onClick={() => setOpenTranslations((prev) => ({ ...prev, [i]: !prev[i] }))}
+                      >
+                        {translationOpen ? '收起翻译' : '查看翻译'}
+                      </button>
+                    ) : null}
+                  </p>
+                  {translationOpen && translation ? (
+                    <div className="para-translation" lang="zh-CN">
+                      {translation}
+                    </div>
+                  ) : null}
+                  {translationOpen && !translation ? (
+                    <div className="para-translation para-translation-empty" lang="zh-CN">
+                      本段暂无 AI 译文：请确认已配置 DEEPSEEK_API_KEY，刷新页面后会自动补全。
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后点「加入词条」，已加入的词会在正文中高亮；拖选句子后点「加入句子」，句子会在正文中高亮；选中任意文字还可「记小知识」。
+            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「记小知识」。
           </div>
         </article>
       </section>
@@ -388,7 +438,7 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有词条，在正文里拖选单词试试。</div>
+            <div className="small muted">还没有词条，在正文里拖选单词后右键试试。</div>
           )}
         </section>
 
@@ -406,7 +456,7 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有句子，拖选一句正文试试。</div>
+            <div className="small muted">还没有句子，拖选一句正文后右键试试。</div>
           )}
         </section>
 
@@ -427,13 +477,13 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有小知识，选中一句话点「记小知识」。</div>
+            <div className="small muted">还没有小知识，选中一句话右键点「记小知识」。</div>
           )}
         </section>
       </aside>
 
       {popup ? (
-        <div className="selection-pop" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label="选区操作">
+        <div ref={popupRef} className="selection-pop" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label="选区操作">
           <div className="sp-head">
             <span className="sp-title">已选中 {popup.text.length > 24 ? `${popup.text.slice(0, 24)}…` : popup.text}</span>
             <button type="button" className="icon-btn" onClick={clearSelection} aria-label="关闭">
@@ -463,7 +513,15 @@ export function ReaderClient({
       />
 
       {knowledgeOpen ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="kb-modal-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kb-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setKnowledgeOpen(false);
+          }}
+        >
           <div className="modal medium">
             <div className="modal-head">
               <div>
@@ -542,7 +600,15 @@ export function ReaderClient({
       ) : null}
 
       {snapshotOpen && content.snapshotKey ? (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="snapshot-title">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="snapshot-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSnapshotOpen(false);
+          }}
+        >
           <div className="modal wide" style={{ maxWidth: 1100, width: 'calc(100vw - 48px)' }}>
             <div className="modal-head">
               <div>

@@ -51,6 +51,10 @@ export const contents = pgTable(
     progress: integer('progress').notNull().default(0),
     cefr: text('cefr'),
     body: text('body').notNull(),
+    paragraphTranslations: jsonb('paragraph_translations')
+      .$type<Array<string | null>>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     snapshotKey: text('snapshot_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -210,4 +214,19 @@ export const lifePhases = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('life_phases_user_idx').on(t.userId, t.startMonth)],
+);
+
+export const runtimeLogs = pgTable(
+  'runtime_logs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    level: text('level').notNull().default('info'),
+    category: text('category').notNull(),
+    event: text('event').notNull(),
+    message: text('message').notNull(),
+    details: jsonb('details').$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('runtime_logs_user_created_idx').on(t.userId, t.createdAt)],
 );

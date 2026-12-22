@@ -13,7 +13,10 @@ import {
 import { ensureContentClassificationTree, ensureDimensionTag } from '@/modules/tags/init';
 import { suggestArticleTagPaths, suggestContentCategoryPath } from '@/modules/tags/suggest';
 import { countWords, extractArticleFromUrl } from '@/modules/ingest/extract';
+import { translateParagraphsDetailed } from '@/modules/llm/gateway';
+import { writeRuntimeLog } from '@/modules/logs/service';
 import { getStorage } from '@/modules/storage';
+import { splitParagraphs } from './paragraphs';
 import type { TagSource } from '@/shared/types';
 
 export type ContentTagDto = {
@@ -283,13 +286,75 @@ export async function importContentFromUrl(
       });
     } catch (error) {
       // Snapshot is an enhancement: keep the readable article even if object storage is down.
+      const reason = error instanceof Error ? error.message : String(error);
       console.warn(
         '[ingest] snapshot upload failed; article saved without snapshot:',
-        error instanceof Error ? error.message : error,
+        reason,
       );
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ingest',
+        event: 'snapshot_upload_failed',
+        message: `原页快照保存失败，文章已保存但暂无快照：${reason}`,
+        details: { contentId: id, reasonMessage: reason },
+      });
     }
   }
+  try {
+    const paragraphs = splitParagraphs(article.body);
+    const { translations, failures } = await translateParagraphsDetailed(paragraphs);
+    if (translations.some((translation) => translation !== null)) {
+      await updateContentParagraphTranslations(userId, id, translations);
+    }
+    const relevantFailures = failures.filter((failure) => failure.code !== 'missing_api_key');
+    if (relevantFailures.length) {
+      const first = relevantFailures[0]!;
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ingest',
+        event: 'article_translation_failed',
+        message: `文章「${article.title}」AI 段落翻译未完全成功：${first.message}`,
+        details: {
+          contentId: id,
+          title: article.title,
+          totalParagraphs: paragraphs.length,
+          translatedParagraphs: translations.filter((translation) => Boolean(translation?.trim())).length,
+          failureCount: relevantFailures.length,
+          reasonCode: first.code,
+          reasonMessage: first.message,
+          httpStatus: first.status ?? null,
+        },
+      });
+    }
+  } catch (error) {
+    // Translation is an enhancement: the scraped article stays readable if the LLM is unavailable.
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(
+      '[ingest] paragraph translation failed; article saved without translations:',
+      reason,
+    );
+    await writeRuntimeLog(userId, {
+      level: 'error',
+      category: 'ingest',
+      event: 'article_translation_failed',
+      message: `文章「${article.title}」AI 段落翻译失败：${reason}`,
+      details: { contentId: id, title: article.title, reasonCode: 'exception', reasonMessage: reason },
+    });
+  }
   return id;
+}
+
+export async function updateContentParagraphTranslations(
+  userId: string,
+  contentId: string,
+  translations: Array<string | null>,
+): Promise<void> {
+  await withUserTx(userId, async (tx) => {
+    await tx
+      .update(contents)
+      .set({ paragraphTranslations: translations, updatedAt: new Date() })
+      .where(and(eq(contents.id, contentId), eq(contents.userId, userId)));
+  });
 }
 
 /**

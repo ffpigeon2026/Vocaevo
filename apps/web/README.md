@@ -54,9 +54,9 @@ npm run start              # 或 Docker / VPS 进程管理器
 
 - **认证**：本地 `users` / `sessions` 表 + scrypt 密码哈希 + httpOnly 会话 Cookie；空库首次访问 `/login` 时创建第一个管理员账号；邀请制注册、找回密码、后续账号管理、Supabase Auth 尚未接入。
 - **多租户隔离**：业务表全部带 `user_id` 并启用 Postgres RLS；运行时使用 `NOBYPASSRLS` 角色 `vocaevo_app`，每个事务通过 `withUserTx` 设置 `app.user_id`；`npm test` 包含跨用户隔离集成测试。
-- **内容库**：多维度分类库——左侧按统一标签树中的分类维度筛选：内容分类（`content_category`，新闻 / 招聘广告 / 学术论文及各子类，如新闻类型）与来源网站（`content_source`，如 Silicon Republic），每个维度单选、不同维度可同时归属并组合筛选；点击分类按其子级汇总计数并筛选，列表显示各维度分类徽章；支持搜索、手动粘贴入库、URL 抓取（Readability + linkedom，并自动识别 WordPress 站点、通过其 REST API 提取正文，带 SSRF 基础防护；失败可改手动粘贴），导入时可选择各维度分类（内容分类不选则按标题与正文做本地规则推荐，来源网站不选则按文章站点 / 来源名称自动归类）；阅读器可随时调整各维度分类，通用标签保存不会覆盖维度分类。
+- **内容库**：多维度分类库——左侧按统一标签树中的分类维度筛选：内容分类（`content_category`，新闻 / 招聘广告 / 学术论文及各子类，如新闻类型）与来源网站（`content_source`，如 Silicon Republic），每个维度单选、不同维度可同时归属并组合筛选；点击分类按其子级汇总计数并筛选，列表显示各维度分类徽章；支持搜索、手动粘贴入库、URL 抓取（Readability + linkedom，并自动识别 WordPress 站点、通过其 REST API 提取正文，带 SSRF 基础防护；失败可改手动粘贴），导入时可选择各维度分类（内容分类不选则按标题与正文做本地规则推荐，来源网站不选则按文章站点 / 来源名称自动归类）；URL 抓取成功后自动调用 LLM 逐段翻译全文并保存逐段译文，阅读器正文每段末尾内联提供「查看翻译」小按钮展开该段译文（未配置 AI Key 或翻译失败时文章照常保存并提示暂无译文）；阅读器可随时调整各维度分类，通用标签保存不会覆盖维度分类。
 - **对象存储（本地 Silo / 线上 R2）**：`StorageAdapter` 支持 `s3`（AWS SDK v3，连接本地 Silo 或 Cloudflare R2）与 `local`（本地文件系统）两种驱动；URL 导入会保存清洗后的原页快照 `snapshot.html` 到对象存储并记录 `snapshot_key`；阅读器「阅读信息」显示「查看快照」，通过鉴权 + 严格 CSP + 全沙箱 iframe 预览。
-- **阅读器**：正文按段渲染、已保存句子高亮、拖选文字弹出操作条：
+- **阅读器**：正文按段渲染、已保存句子高亮、拖选文字后右键弹出操作条（点击空白处关闭）：
   - 加入词条（自动创建 FSRS 卡片 + AI 推荐标签）
   - 加入句子（保存译文回退 / 可接 DeepSeek + AI 推荐标签）
   - 记小知识（选择预设要点 → AI 生成内容 → 可补充 → 保存 + AI 推荐标签）
@@ -65,7 +65,8 @@ npm run start              # 或 Docker / VPS 进程管理器
 - **标签管理**：统一树形标签树，新增根 / 子标签、改名、移动父标签、级联删除、按名称 / 路径搜索、使用次数统计，修改实时同步到文章 / 词条 / 句子 / 小知识。
 - **FSRS 复习**：`ts-fsrs` 6 服务端评分；评分按钮默认可用（无需先看释义），空格可按需显示 / 收起释义，键盘 1–4；Again 回今日队尾；复习日志落库。
 - **统计**：原始材料概览、词条状态、标签引用聚合（多维度标签分析基础）。
-- **AI 网关**：`src/modules/llm/gateway.ts` 统一调用；配置 `DEEPSEEK_API_KEY` 时走 OpenAI 兼容接口并做 Zod 校验；未配置 Key 时使用确定的本地回退数据（查词词典、句子翻译、小知识模板）。
+- **AI 网关**：`src/modules/llm/gateway.ts` 统一调用；配置 `DEEPSEEK_API_KEY` 时走 OpenAI 兼容接口并做 Zod 校验；未配置 Key 时使用确定的本地回退数据（查词词典、句子翻译、小知识模板）。配置 Key 后进入应用时，系统会自动补全此前等待 AI 的内容——`待 AI 标注` / 本地演示释义的词条、缺少译文的句子、以及尚未生成段落译文的抓取文章——并在顶部显示「AI 自动补全中 / AI 已补全 N 项」状态和完成提示；补全完成后页面自动刷新。
+- **运行日志**：`runtime_logs` 表（RLS 租户隔离）记录关键运行事件与失败原因，例如 AI 自动补全/查词/句子翻译/文章段落翻译失败（含错误码、HTTP 状态与接口返回信息）、原页快照上传失败、待补全队列完成等；侧边栏「运行日志」页（`/logs`）支持按错误 / 警告 / 信息筛选并展开查看详情，AI 补全失败时顶部提示可直接跳转到日志页。
 - **云端迁移工具**：`scripts/cloud-migrate.ts` 可把本地 Postgres 数据、对象存储文件与 schema 迁移版本打包为自校验 bundle（`cloud:export`），再只读预检（`cloud:plan`）、导入云端（`cloud:import --apply`）并校验（`cloud:verify`）。支持本地 Silo / 本地目录 → Cloudflare R2 / S3 兼容存储与 Supabase / 托管 Postgres。会话不迁移，重复导入幂等可续传；完整步骤、安全边界与云端环境变量见 [docs/CLOUD_MIGRATION.md](../../docs/CLOUD_MIGRATION.md)。
 - **样式**：复用 `prototypes` 的视觉样式（`src/app/prototype.css`），并使用 Tailwind CSS v4 工具类。
 

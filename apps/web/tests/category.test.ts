@@ -5,7 +5,13 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
 import { contents, users } from '@/db/schema';
-import { createContent, listContents, setContentCategory, setContentDimension } from '@/modules/contents/service';
+import {
+  createContent,
+  listContents,
+  setContentCategory,
+  setContentDimension,
+  updateContentParagraphTranslations,
+} from '@/modules/contents/service';
 import { createTag, getMaterialTags, listTags, setMaterialTags } from '@/modules/tags/service';
 import { CONTENT_CATEGORY_ROOT_KEY, CONTENT_SOURCE_ROOT_KEY } from '@/modules/tags/default-tree';
 
@@ -171,5 +177,15 @@ describe('content library multi-level categories (service + RLS)', () => {
     const [item] = await listContents(userC);
     expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('Legacy News');
     expect(item?.categoryPath.length).toBeGreaterThan(0);
+  });
+
+  it('stores per-paragraph translations with the content item', async () => {
+    const id = await createContent(userA, {
+      title: 'A story with translations',
+      body: 'First paragraph of the story.\n\nSecond paragraph of the story.',
+    });
+    await updateContentParagraphTranslations(userA, id, ['第一段译文', null, '第三段译文']);
+    const item = (await listContents(userA)).find((c) => c.id === id);
+    expect(item?.paragraphTranslations).toEqual(['第一段译文', null, '第三段译文']);
   });
 });
