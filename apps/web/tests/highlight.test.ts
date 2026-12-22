@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWordMatcher, splitByWordMatches } from '@/modules/reader/highlight';
+import { buildWordMatcher, findWordMatchRanges, splitByWordMatches } from '@/modules/reader/highlight';
 import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
 
 function highlighted(text: string, lemmas: string[]): string[] {
@@ -33,6 +33,28 @@ describe('reader saved-word highlighting', () => {
 
   it('returns plain text when there are no saved words', () => {
     expect(splitByWordMatches('Plain text.', null)).toEqual([{ text: 'Plain text.', lemma: null }]);
+  });
+
+  it('finds overlapping saved word entries independently', () => {
+    const text = 'Learners hit a plateau before mastering artificial intelligence.';
+    const matcher = buildWordMatcher([
+      { lemma: 'hit a plateau' },
+      { lemma: 'plateau' },
+      { lemma: 'artificial intelligence' },
+      { lemma: 'artificial' },
+    ]);
+    const ranges = findWordMatchRanges(text, matcher);
+    expect(
+      ranges.map((range) => ({
+        text: text.slice(range.start, range.end),
+        lemma: range.lemma,
+      })),
+    ).toEqual([
+      { text: 'hit a plateau', lemma: 'hit a plateau' },
+      { text: 'plateau', lemma: 'plateau' },
+      { text: 'artificial intelligence', lemma: 'artificial intelligence' },
+      { text: 'artificial', lemma: 'artificial' },
+    ]);
   });
 });
 

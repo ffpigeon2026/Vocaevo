@@ -25,6 +25,13 @@ export function normalizeHighlightText(value: string): string {
   return value.replace(/\s+/g, ' ').trim();
 }
 
+function lemmaPattern(lemma: string): string {
+  const escaped = escapeRegex(lemma).replace(/\s+/g, '\\s+');
+  const start = /^[A-Za-z0-9]/.test(lemma) ? '(?<![A-Za-z0-9])' : '';
+  const end = /[A-Za-z0-9]$/.test(lemma) ? '(?![A-Za-z0-9])' : '';
+  return `${start}${escaped}${end}`;
+}
+
 /**
  * Builds a case-insensitive whole-word / whole-phrase matcher for saved words.
  * Longer phrases come first so "artificial intelligence" wins over "artificial".
@@ -41,12 +48,7 @@ export function buildWordMatcher(words: SavedWord[]): WordMatcher | null {
 
   const patterns = Array.from(lemmas.values())
     .sort((a, b) => b.length - a.length)
-    .map((lemma) => {
-      const escaped = escapeRegex(lemma).replace(/\s+/g, '\\s+');
-      const start = /^[A-Za-z0-9]/.test(lemma) ? '(?<![A-Za-z0-9])' : '';
-      const end = /[A-Za-z0-9]$/.test(lemma) ? '(?![A-Za-z0-9])' : '';
-      return `${start}${escaped}${end}`;
-    });
+    .map(lemmaPattern);
   return { regex: new RegExp(`(${patterns.join('|')})`, 'gi'), lemmas };
 }
 
@@ -68,18 +70,19 @@ export function splitByWordMatches(text: string, matcher: WordMatcher | null): W
  */
 export function findWordMatchRanges(text: string, matcher: WordMatcher | null): WordMatchRange[] {
   if (!text || !matcher) return [];
-  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
   const ranges: WordMatchRange[] = [];
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
-    if (!match[0]) {
-      regex.lastIndex += 1;
-      continue;
-    }
-    const lemma = matcher.lemmas.get(normalizeHighlightText(match[0]).toLowerCase());
-    if (lemma) {
+  // Match every saved lemma independently so overlapping entries (e.g. a
+  // phrase and a word inside it) are all returned and can be rendered/clicked.
+  for (const lemma of matcher.lemmas.values()) {
+    const regex = new RegExp(lemmaPattern(lemma), 'gi');
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (!match[0]) {
+        regex.lastIndex += 1;
+        continue;
+      }
       ranges.push({ start: match.index, end: match.index + match[0].length, lemma });
     }
   }
-  return ranges;
+  return ranges.sort((a, b) => a.start - b.start || b.end - b.start - (a.end - a.start));
 }

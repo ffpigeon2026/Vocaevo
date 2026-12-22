@@ -1231,6 +1231,13 @@ h1, h2, h3, h4, p { margin: 0; }
 /* ============ Reader ============ */
 .reader-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; align-items: start; }
 .reader-main { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.reader-top {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 20;
+  background: var(--surface);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
 .reader-toolbar {
   display: flex;
   align-items: center;
@@ -1239,9 +1246,6 @@ h1, h2, h3, h4, p { margin: 0; }
   border-bottom: 1px solid var(--line);
   background: var(--surface-2);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  position: sticky;
-  top: var(--topbar-h);
-  z-index: 20;
   flex-wrap: wrap;
 }
 .reader-toolbar .tt { font-size: 12.5px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
@@ -1287,6 +1291,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .word:hover { background: var(--surface-3); }
 .word.saved { background: linear-gradient(transparent 62%, #f6e3b8 62%); border-bottom: 1px solid rgba(185, 109, 21, 0.4); }
 .word.saved:hover { background: #f8e7c0; }
+.word.saved .word.saved {
+  background: #f6e3b8;
+  border-bottom: 2px solid rgba(185, 109, 21, 0.72);
+  border-radius: 2px;
+}
 .word.lookup-active { background: var(--brand-100); box-shadow: 0 0 0 1px var(--brand-200); }
 .sentence-mark {
   background: #dfeaf7;

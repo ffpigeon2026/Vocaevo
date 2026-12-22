@@ -194,7 +194,9 @@ function ParagraphText({
         const end = points[index + 1]!;
         if (end <= start) return null;
         const segment = text.slice(start, end);
-        const word = wordSpans.find((span) => span.start <= start && span.end >= end);
+        const coveringWords = wordSpans
+          .filter((span) => span.start <= start && span.end >= end)
+          .sort((a, b) => a.end - a.start - (b.end - b.start));
         const coveringChunks = chunkSpans.filter(
           (chunk) => chunk.start <= start && chunk.end >= end,
         );
@@ -207,21 +209,24 @@ function ParagraphText({
           (annotation) => annotation.start <= start && annotation.end >= end,
         );
 
-        let node: ReactNode = word ? (
-          <mark
-            className="word saved"
-            title={`点击查看词条：${word.lemma}`}
-            onClick={(event) => {
-              if (window.getSelection()?.toString().trim()) return;
-              event.stopPropagation();
-              onWordClick?.(word.lemma, event);
-            }}
-          >
-            {segment}
-          </mark>
-        ) : (
-          segment
-        );
+        let node: ReactNode = segment;
+        for (const word of coveringWords) {
+          node = (
+            <mark
+              key={`${word.lemma}-${word.start}-${word.end}`}
+              className="word saved"
+              data-word={word.lemma}
+              title={`点击查看词条：${word.lemma}`}
+              onClick={(event) => {
+                if (window.getSelection()?.toString().trim()) return;
+                event.stopPropagation();
+                onWordClick?.(word.lemma, event);
+              }}
+            >
+              {node}
+            </mark>
+          );
+        }
         for (const chunk of coveringChunks) {
           node = (
             <mark
@@ -909,6 +914,7 @@ export function ReaderClient({
   return (
     <div className="reader-layout">
       <section className="reader-main">
+        <div className="reader-top">
         <div className="reader-toolbar">
           <Link className="btn btn-ghost btn-sm" href="/library">
             <ArrowLeft size={14} /> 内容库
@@ -957,6 +963,7 @@ export function ReaderClient({
             <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
             批注（悬停或选中时）
           </span>
+        </div>
         </div>
         <div className={`reader-workspace${showAnnotations ? ' has-annotations' : ''}`}>
         <article className={paperClass}>
