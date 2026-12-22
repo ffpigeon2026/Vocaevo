@@ -18,6 +18,7 @@ import type {
   NotebookChunkDto,
   NotebookCohesionDto,
   NotebookDataDto,
+  NotebookSegmentationDto,
   SentenceNoteDto,
   TagItemDto,
 } from '@/shared/dto';
@@ -61,28 +62,25 @@ function TagRow({ tags, source, onEdit }: { tags: TagItemDto[]; source: 'ai' | '
 
 export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const router = useRouter();
-  const [tab, setTab] = useState<'words' | 'sentences' | 'segmentations' | 'knowledge'>('words');
+  const [tab, setTab] = useState<'words' | 'sentences' | 'knowledge'>('words');
   const [wordQuery, setWordQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sentenceQuery, setSentenceQuery] = useState('');
-  const [sentenceCategory, setSentenceCategory] = useState<'sentences' | 'chunks' | 'cohesions'>('sentences');
-  const [segmentationQuery, setSegmentationQuery] = useState('');
-  const [segmentationTagFilter, setSegmentationTagFilter] = useState('all');
+  const [sentenceCategory, setSentenceCategory] = useState<
+    'chunks' | 'cohesions' | 'segmentations'
+  >('chunks');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
   const [sentenceId, setSentenceId] = useState<string | null>(null);
-  const [segmentationId, setSegmentationId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
   const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
   const [childModalContext, setChildModalContext] = useState<string | null>(null);
-  const [deletingSegmentation, setDeletingSegmentation] = useState(false);
 
   const word = data.words.find((w) => w.id === wordId) ?? null;
   const sentence = data.sentences.find((s) => s.id === sentenceId) ?? null;
-  const segmentation = data.segmentations.find((s) => s.id === segmentationId) ?? null;
   const knowledge = data.knowledge.find((k) => k.id === knowledgeId) ?? null;
 
   const chunkEntries = useMemo(
@@ -99,6 +97,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       ),
     [data.sentences],
   );
+  const segmentationEntries = useMemo(
+    () =>
+      data.sentences.flatMap((parent) =>
+        parent.segmentations.map((segmentation) => ({ segmentation, parent })),
+      ),
+    [data.sentences],
+  );
 
   const filteredWords = useMemo(() => {
     const q = wordQuery.trim().toLowerCase();
@@ -108,20 +113,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       return `${w.lemma} ${w.definition ?? ''} ${w.tags.map((t) => t.name).join(' ')}`.toLowerCase().includes(q);
     });
   }, [data.words, statusFilter, wordQuery]);
-
-  const filteredSentences = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    return data.sentences.filter((s) => {
-      if (!q) return true;
-      const childText = [
-        ...s.chunks.map((c) => `${c.text} ${c.description}`),
-        ...s.cohesions.map((c) => `${c.text} ${c.description}`),
-      ].join(' ');
-      return `${s.text} ${s.translation ?? ''} ${childText} ${s.sourceTitle ?? ''} ${s.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [data.sentences, sentenceQuery]);
 
   const filteredChunkEntries = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
@@ -143,30 +134,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     });
   }, [cohesionEntries, sentenceQuery]);
 
+  const filteredSegmentationEntries = useMemo(() => {
+    const q = sentenceQuery.trim().toLowerCase();
+    return segmentationEntries.filter(({ segmentation, parent }) => {
+      if (!q) return true;
+      return `${segmentation.text} ${segmentation.parts.join(' ')} ${segmentation.context ?? ''} ${parent.text} ${segmentation.tags.map((t) => t.name).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [segmentationEntries, sentenceQuery]);
+
   const knowledgeTags = useMemo(() => {
     const map = new Map<string, string>();
     for (const k of data.knowledge) for (const t of k.tags) map.set(t.id, t.name);
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [data.knowledge]);
-
-  const segmentationTags = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const s of data.segmentations) for (const t of s.tags) map.set(t.id, t.name);
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [data.segmentations]);
-
-  const filteredSegmentations = useMemo(() => {
-    const q = segmentationQuery.trim().toLowerCase();
-    return data.segmentations.filter((s) => {
-      if (segmentationTagFilter !== 'all' && !s.tags.some((t) => t.id === segmentationTagFilter)) {
-        return false;
-      }
-      if (!q) return true;
-      return `${s.text} ${s.parts.join(' ')} ${s.context ?? ''} ${s.sourceTitle ?? ''} ${s.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [data.segmentations, segmentationQuery, segmentationTagFilter]);
 
   const filteredKnowledge = useMemo(() => {
     const q = knowledgeQuery.trim().toLowerCase();
@@ -211,6 +193,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       sentenceText: sentence.text,
       initialText: '',
       initialDescription: '',
+      initialExample: sentence.text,
     });
     setChildModalContext(sentence.context ?? null);
   }
@@ -229,6 +212,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       sentenceText: parent.text,
       initialText: child.text,
       initialDescription: child.description,
+      initialExample: child.example ?? parent.context ?? parent.text,
       tags: child.tags,
       tagSource: child.tagSource,
     });
@@ -246,6 +230,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           contentId: childModal.contentId,
           text: draft.text,
           description: draft.description,
+          example: draft.example,
           context: childModalContext ?? undefined,
           sentenceId: childModal.sentenceId,
           sentenceText: childModal.sentenceText,
@@ -260,7 +245,11 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       if (!childModal.id) throw new Error('缺少要修改的笔记');
       await clientFetch(`${endpoint}/${childModal.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ text: draft.text, description: draft.description }),
+        body: JSON.stringify({
+          text: draft.text,
+          description: draft.description,
+          example: draft.example,
+        }),
       });
       toast(childModal.kind === 'chunk' ? '已保存语块' : '已保存语篇衔接');
     }
@@ -289,24 +278,29 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   async function deleteSentenceNote(id: string) {
     await clientFetch(`/api/sentences/${id}`, { method: 'DELETE' });
     setSentenceId(null);
-    toast('已删除句子及它的语块、语篇衔接');
+    toast('已删除句子及它的语块、语篇衔接、断句');
     router.refresh();
   }
 
-  async function deleteSegmentation(id: string) {
-    if (deletingSegmentation) return;
-    if (!window.confirm('确定删除这条断句分析吗？')) return;
-    setDeletingSegmentation(true);
-    try {
-      await clientFetch(`/api/segmentations/${id}`, { method: 'DELETE' });
-      setSegmentationId(null);
-      toast('已删除断句分析');
-      router.refresh();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '删除断句分析失败', 'warn');
-    } finally {
-      setDeletingSegmentation(false);
-    }
+  async function analyzeSegmentationForSentence(sentence: SentenceNoteDto) {
+    await clientFetch('/api/segmentations', {
+      method: 'POST',
+      body: JSON.stringify({
+        contentId: sentence.contentId,
+        text: sentence.text,
+        context: sentence.context ?? sentence.text,
+        sentenceId: sentence.id,
+        sentenceText: sentence.text,
+      }),
+    });
+    toast('已完成断句分析，已保存到句子笔记');
+    router.refresh();
+  }
+
+  async function deleteSegmentationForSentence(segmentation: NotebookSegmentationDto) {
+    await clientFetch(`/api/segmentations/${segmentation.id}`, { method: 'DELETE' });
+    toast('已删除断句');
+    router.refresh();
   }
 
   return (
@@ -314,9 +308,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       <div className="page-head">
         <div>
           <div className="eyebrow">笔记本 · Notebook</div>
-          <h1>词条、句子、断句和小知识，都收在一个本子里。</h1>
+          <h1>词条、句子和小知识，都收在一个本子里。</h1>
           <p className="lede">
-            语块和语篇衔接是句子笔记的二级分类，在「句子」中统一添加、查看和修改；所有内容都可以从统一标签树选择多维标签。
+            语块、语篇衔接和断句都是句子笔记的二级分类，在「句子」中统一添加、查看和修改；所有内容都可以从统一标签树选择多维标签。
           </p>
         </div>
       </div>
@@ -327,9 +321,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         </button>
         <button type="button" className={`tab${tab === 'sentences' ? ' active' : ''}`} onClick={() => setTab('sentences')}>
           句子 <span className="badge">{data.sentences.length}</span>
-        </button>
-        <button type="button" className={`tab${tab === 'segmentations' ? ' active' : ''}`} onClick={() => setTab('segmentations')}>
-          断句 <span className="badge">{data.segmentations.length}</span>
         </button>
         <button type="button" className={`tab${tab === 'knowledge' ? ' active' : ''}`} onClick={() => setTab('knowledge')}>
           小知识 <span className="badge">{data.knowledge.length}</span>
@@ -408,13 +399,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             <div className="tabs sentence-subtabs">
               <button
                 type="button"
-                className={`tab${sentenceCategory === 'sentences' ? ' active' : ''}`}
-                onClick={() => setSentenceCategory('sentences')}
-              >
-                句子 <span className="badge">{data.sentences.length}</span>
-              </button>
-              <button
-                type="button"
                 className={`tab${sentenceCategory === 'chunks' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('chunks')}
               >
@@ -427,6 +411,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               >
                 语篇衔接 <span className="badge">{cohesionEntries.length}</span>
               </button>
+              <button
+                type="button"
+                className={`tab${sentenceCategory === 'segmentations' ? ' active' : ''}`}
+                onClick={() => setSentenceCategory('segmentations')}
+              >
+                断句 <span className="badge">{segmentationEntries.length}</span>
+              </button>
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 280 }}>
               <Search size={14} />
@@ -434,11 +425,11 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 className="input"
                 type="search"
                 placeholder={
-                  sentenceCategory === 'sentences'
-                    ? '搜索句子、译文、二级笔记或标签…'
-                    : sentenceCategory === 'chunks'
-                      ? '搜索语块、描述或所属句子…'
-                      : '搜索语篇衔接、解释或所属句子…'
+                  sentenceCategory === 'chunks'
+                    ? '搜索语块、描述或所属句子…'
+                    : sentenceCategory === 'cohesions'
+                      ? '搜索语篇衔接、解释或所属句子…'
+                      : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
                 onChange={(e) => setSentenceQuery(e.target.value)}
@@ -446,71 +437,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             </div>
           </div>
 
-          {sentenceCategory === 'sentences' ? (
-            data.sentences.length === 0 ? (
-              <div className="card card-pad lib-empty">
-                还没有句子。去阅读器里选中句子右键「加入句子」，或直接添加语块 / 语篇衔接时会自动归属到对应句子。
-              </div>
-            ) : filteredSentences.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的句子。换个关键词试试。</div>
-            ) : (
-              <div className="col gap-12">
-                {filteredSentences.map((s) => (
-                  <article
-                    key={s.id}
-                    className="card card-pad sentence-note-card"
-                    data-sentence-id={s.id}
-                    onClick={() => setSentenceId(s.id)}
-                  >
-                    <div className="sb-quote">“{s.text}”</div>
-                    {s.translation ? (
-                      <div className="sentence-note-trans">{s.translation}</div>
-                    ) : (
-                      <div className="small muted mt-8">译文待 AI 补全，也可点开句子笔记手动填写。</div>
-                    )}
-                    <div className="sentence-note-children">
-                      <div className="sentence-note-child-group">
-                        <span className="badge badge-green">语块 {s.chunks.length}</span>
-                        {s.chunks.length ? (
-                          s.chunks.map((chunk) => (
-                            <span className="sentence-note-child-chip" key={chunk.id}>
-                              {chunk.text}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="small muted">暂无</span>
-                        )}
-                      </div>
-                      <div className="sentence-note-child-group">
-                        <span className="badge badge-amber">语篇衔接 {s.cohesions.length}</span>
-                        {s.cohesions.length ? (
-                          s.cohesions.map((cohesion) => (
-                            <span className="sentence-note-child-chip" key={cohesion.id}>
-                              {cohesion.text}
-                            </span>
-                          ))
-                        ) : (
-                          <span className="small muted">暂无</span>
-                        )}
-                      </div>
-                    </div>
-                    <div
-                      className="sb-meta"
-                      style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
-                    >
-                      <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
-                      {s.tags.map((t) => (
-                        <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )
-          ) : sentenceCategory === 'chunks' ? (
+          {sentenceCategory === 'chunks' ? (
             chunkEntries.length === 0 ? (
               <div className="card card-pad lib-empty">
-                还没有语块。打开任意句子笔记后点击「添加语块」，或在阅读器里选中表达右键「添加语块」。
+                还没有语块。在阅读器里选中表达右键「添加语块」；已有笔记可在卡片中打开「句子笔记」补充。
               </div>
             ) : filteredChunkEntries.length === 0 ? (
               <div className="card card-pad lib-empty">没有符合条件的语块。换个关键词试试。</div>
@@ -528,6 +458,17 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge-green">语块</span>
                       <span className="small muted">{chunk.sourceTitle ?? '来源未知'}</span>
+                      <button
+                        type="button"
+                        className="link"
+                        style={{ border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: 'inherit', cursor: 'pointer' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSentenceId(parent.id);
+                        }}
+                      >
+                        句子笔记
+                      </button>
                       {chunk.tags.map((t) => (
                         <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
                       ))}
@@ -536,85 +477,63 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : cohesionEntries.length === 0 ? (
+          ) : sentenceCategory === 'cohesions' ? (
+            cohesionEntries.length === 0 ? (
+              <div className="card card-pad lib-empty">
+                还没有语篇衔接。在阅读器里选中衔接词右键「添加语篇衔接」；已有笔记可在卡片中打开「句子笔记」补充。
+              </div>
+            ) : filteredCohesionEntries.length === 0 ? (
+              <div className="card card-pad lib-empty">没有符合条件的语篇衔接。换个关键词试试。</div>
+            ) : (
+              <div className="col gap-12">
+                {filteredCohesionEntries.map(({ cohesion, parent }) => (
+                  <article
+                    key={cohesion.id}
+                    className="card card-pad cohesion-card sentence-child-card"
+                    onClick={() => openChildEdit('cohesion', cohesion, parent)}
+                  >
+                    <div className="cohesion-card-text">{cohesion.text}</div>
+                    <div className="cohesion-card-desc">{cohesion.description}</div>
+                    <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
+                    <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="badge badge-amber">语篇衔接</span>
+                      <span className="small muted">{cohesion.sourceTitle ?? '来源未知'}</span>
+                      <button
+                        type="button"
+                        className="link"
+                        style={{ border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: 'inherit', cursor: 'pointer' }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSentenceId(parent.id);
+                        }}
+                      >
+                        句子笔记
+                      </button>
+                      {cohesion.tags.map((t) => (
+                        <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : segmentationEntries.length === 0 ? (
             <div className="card card-pad lib-empty">
-              还没有语篇衔接。打开任意句子笔记后点击「添加语篇衔接」，或在阅读器里选中衔接词右键「添加语篇衔接」。
+              还没有断句。在阅读器里选中句子右键「断句分析」；已有断句可点击卡片打开「句子笔记」补充。
             </div>
-          ) : filteredCohesionEntries.length === 0 ? (
-            <div className="card card-pad lib-empty">没有符合条件的语篇衔接。换个关键词试试。</div>
+          ) : filteredSegmentationEntries.length === 0 ? (
+            <div className="card card-pad lib-empty">没有符合条件的断句。换个关键词试试。</div>
           ) : (
             <div className="col gap-12">
-              {filteredCohesionEntries.map(({ cohesion, parent }) => (
+              {filteredSegmentationEntries.map(({ segmentation, parent }) => (
                 <article
-                  key={cohesion.id}
-                  className="card card-pad cohesion-card sentence-child-card"
-                  onClick={() => openChildEdit('cohesion', cohesion, parent)}
-                >
-                  <div className="cohesion-card-text">{cohesion.text}</div>
-                  <div className="cohesion-card-desc">{cohesion.description}</div>
-                  <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
-                  <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span className="badge badge-amber">语篇衔接</span>
-                    <span className="small muted">{cohesion.sourceTitle ?? '来源未知'}</span>
-                    {cohesion.tags.map((t) => (
-                      <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
-        </section>
-      ) : null}
-
-      {tab === 'segmentations' ? (
-        <section>
-          <div className="row wrap gap-8" style={{ marginBottom: 12, alignItems: 'center' }}>
-            <div className="row wrap gap-6">
-              <button
-                type="button"
-                className={`chip${segmentationTagFilter === 'all' ? ' active' : ''}`}
-                onClick={() => setSegmentationTagFilter('all')}
-              >
-                全部
-              </button>
-              {segmentationTags.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`chip${segmentationTagFilter === t.id ? ' active' : ''}`}
-                  onClick={() => setSegmentationTagFilter(t.id)}
-                >
-                  {t.name}
-                </button>
-              ))}
-            </div>
-            <div className="search-box" style={{ marginLeft: 'auto', width: 260 }}>
-              <Search size={14} />
-              <input
-                className="input"
-                type="search"
-                placeholder="搜索断句、来源或标签…"
-                value={segmentationQuery}
-                onChange={(e) => setSegmentationQuery(e.target.value)}
-              />
-            </div>
-          </div>
-          {filteredSegmentations.length === 0 ? (
-            <div className="card card-pad lib-empty">
-              还没有断句分析。去阅读器里选中一句，右键点「断句分析」试试；分析结果会在这里按断句分类保存。
-            </div>
-          ) : (
-            <div className="col gap-12">
-              {filteredSegmentations.map((s) => (
-                <article
-                  key={s.id}
-                  className="card card-pad segmentation-card"
-                  onClick={() => setSegmentationId(s.id)}
+                  key={segmentation.id}
+                  className="card card-pad segmentation-card sentence-child-card"
+                  onClick={() => setSentenceId(parent.id)}
                 >
                   <div className="segmentation-card-text">
-                    {s.parts.length
-                      ? s.parts.map((part, index) => (
+                    {segmentation.parts.length
+                      ? segmentation.parts.map((part, index) => (
                           <Fragment key={`${index}-${part}`}>
                             {index > 0 ? (
                               <span className="seg-slash" aria-hidden="true">
@@ -624,24 +543,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                             {part}
                           </Fragment>
                         ))
-                      : s.text}
+                      : segmentation.text}
                   </div>
-                  <div
-                    className="sb-meta"
-                    style={{
-                      marginTop: 10,
-                      display: 'flex',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                    }}
-                  >
+                  <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
+                  <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <span className="badge badge-outline">断句</span>
-                    <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
-                    {s.tags.map((t) => (
-                      <span className="tag-pill" key={t.id} title={t.path}>
-                        {t.name}
-                      </span>
+                    <span className="small muted">{segmentation.sourceTitle ?? '来源未知'}</span>
+                    {segmentation.tags.map((t) => (
+                      <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
                     ))}
                   </div>
                 </article>
@@ -782,103 +691,11 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           if (sentence) openChildEdit(kind, child, sentence);
         }}
         onDeleteChild={deleteChildNote}
+        onAnalyzeSegmentation={
+          sentence ? () => analyzeSegmentationForSentence(sentence) : undefined
+        }
+        onDeleteSegmentation={deleteSegmentationForSentence}
       />
-
-      {/* Segmentation modal */}
-      {segmentation ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !deletingSegmentation) setSegmentationId(null);
-          }}
-        >
-          <div className="modal medium" style={{ maxWidth: 620 }}>
-            <div className="modal-head">
-              <div>
-                <h3>断句详情</h3>
-                <p>用 / 标出句子中各部分的切分位置；标签可手动调整。</p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={deletingSegmentation}
-                onClick={() => setSegmentationId(null)}
-                aria-label="关闭"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="modal-section" style={{ marginTop: 0 }}>
-                <div className="modal-section-title">原句</div>
-                <div className="kb-view-quote" style={{ marginTop: 0 }}>{segmentation.text}</div>
-              </div>
-              <div className="modal-section">
-                <div className="modal-section-title">断句切分</div>
-                <div className="segmentation-view-text">
-                  {segmentation.parts.length
-                    ? segmentation.parts.map((part, index) => (
-                        <Fragment key={`${index}-${part}`}>
-                          {index > 0 ? (
-                            <span className="seg-slash" aria-hidden="true">
-                              {' / '}
-                            </span>
-                          ) : null}
-                          {part}
-                        </Fragment>
-                      ))
-                    : segmentation.text}
-                </div>
-              </div>
-              {segmentation.context && segmentation.context !== segmentation.text ? (
-                <div className="modal-section">
-                  <div className="modal-section-title">原文语境</div>
-                  <div className="kb-view-quote" style={{ marginTop: 0 }}>{segmentation.context}</div>
-                </div>
-              ) : null}
-              <div className="modal-section">
-                <TagRow
-                  tags={segmentation.tags}
-                  source={segmentation.tagSource}
-                  onEdit={() =>
-                    setPicker({
-                      kind: 'segmentation',
-                      id: segmentation.id,
-                      title: '为断句选择标签',
-                      selectedIds: segmentation.tags.map((t) => t.id),
-                    })
-                  }
-                />
-              </div>
-              {segmentation.sourceTitle ? (
-                <div className="small muted mt-8">来源：{segmentation.sourceTitle}</div>
-              ) : null}
-              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ color: 'var(--red)' }}
-                  disabled={deletingSegmentation}
-                  onClick={() => void deleteSegmentation(segmentation.id)}
-                >
-                  {deletingSegmentation ? '删除中…' : '删除断句'}
-                </button>
-                <span style={{ marginRight: 'auto' }} />
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={deletingSegmentation}
-                  onClick={() => setSegmentationId(null)}
-                >
-                  关闭
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {/* Knowledge modal */}
       {knowledge ? (

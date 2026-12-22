@@ -10,6 +10,7 @@ import {
   addChunk,
   addCohesion,
   addSentence,
+  analyzeSentenceSegmentation,
   deleteSentence,
   listNotebook,
   listSentenceNotesForContent,
@@ -145,12 +146,22 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     });
     expect(derivedChunk.sentenceId).not.toBe(first.id);
 
+    const segmentation = await analyzeSentenceSegmentation(userA, {
+      contentId: contentA,
+      sentenceId: first.id,
+      sentenceText: FIRST,
+      text: FIRST,
+      context: paragraph,
+    });
+    expect(segmentation.sentenceId).toBe(first.id);
+
     const sentences = await listSentenceNotesForContent(userA, contentA);
     expect(sentences).toHaveLength(2);
     const firstNote = sentences.find((sentence) => sentence.id === first.id)!;
     expect(firstNote.text).toBe(FIRST);
     expect(firstNote.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(firstNote.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    expect(firstNote.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
     const secondNote = sentences.find((sentence) => sentence.id === derivedChunk.sentenceId)!;
     expect(secondNote.text).toBe(SECOND);
     expect(secondNote.chunks.map((item) => item.id)).toEqual([derivedChunk.id]);
@@ -159,6 +170,7 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     const notebookFirst = notebook.sentences.find((sentence) => sentence.id === first.id)!;
     expect(notebookFirst.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(notebookFirst.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    expect(notebookFirst.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
     expect(notebook.chunks.map((item) => item.id)).toEqual(
       expect.arrayContaining([chunk.id, derivedChunk.id]),
     );
@@ -167,6 +179,7 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     const readerFirst = reader?.sentences.find((sentence) => sentence.id === first.id);
     expect(readerFirst?.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(readerFirst?.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    expect(readerFirst?.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
     expect(reader?.chunks.every((item) => Boolean(item.sentenceId))).toBe(true);
     expect(reader?.cohesions.every((item) => Boolean(item.sentenceId))).toBe(true);
   });

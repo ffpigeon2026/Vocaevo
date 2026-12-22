@@ -58,6 +58,7 @@ export type ReaderChunkDto = {
   sentenceId: string;
   text: string;
   description: string;
+  example: string | null;
   context: string | null;
 };
 
@@ -66,11 +67,13 @@ export type ReaderCohesionDto = {
   sentenceId: string;
   text: string;
   description: string;
+  example: string | null;
   context: string | null;
 };
 
 export type ReaderSegmentationDto = {
   id: string;
+  sentenceId: string;
   text: string;
   parts: string[];
 };
@@ -137,6 +140,7 @@ export type NotebookChunkDto = {
   sentenceId: string;
   text: string;
   description: string;
+  example: string | null;
   context: string | null;
   sourceTitle: string | null;
   tags: TagItemDto[];
@@ -149,6 +153,7 @@ export type NotebookCohesionDto = {
   sentenceId: string;
   text: string;
   description: string;
+  example: string | null;
   context: string | null;
   sourceTitle: string | null;
   tags: TagItemDto[];
@@ -166,6 +171,7 @@ export type SentenceNoteDto = {
   tagSource: TagSource;
   chunks: NotebookChunkDto[];
   cohesions: NotebookCohesionDto[];
+  segmentations: NotebookSegmentationDto[];
 };
 
 export type NotebookSentenceDto = SentenceNoteDto;
@@ -173,6 +179,7 @@ export type NotebookSentenceDto = SentenceNoteDto;
 export type NotebookSegmentationDto = {
   id: string;
   contentId: string | null;
+  sentenceId: string;
   text: string;
   parts: string[];
   context: string | null;

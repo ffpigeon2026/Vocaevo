@@ -39,6 +39,7 @@ const SECOND_PARAGRAPH =
 const body = `${SENTENCE}\n\n${SECOND_PARAGRAPH}`;
 
 const COHESION_TEXT = 'before';
+const COHESION_EXAMPLE = SENTENCE;
 const COHESION_DESCRIPTION = [
   'before 引出时间先后与阶段推进：',
   '前半句先说明 agents 的 creative wishes 和 exchanges 变得“personal”，',
@@ -128,11 +129,13 @@ describe('notebook discourse cohesion (service + RLS)', () => {
       contentId: contentA,
       text: `  ${COHESION_TEXT}  `,
       description: `  ${COHESION_DESCRIPTION}  `,
+      example: `  ${COHESION_EXAMPLE}  `,
       context: SENTENCE,
     });
     expect(created).toMatchObject({
       text: COHESION_TEXT,
       description: COHESION_DESCRIPTION,
+      example: COHESION_EXAMPLE,
       context: SENTENCE,
     });
     expect(created.sentenceId).toBeTruthy();
@@ -143,6 +146,7 @@ describe('notebook discourse cohesion (service + RLS)', () => {
       id: created.id,
       text: COHESION_TEXT,
       description: COHESION_DESCRIPTION,
+      example: COHESION_EXAMPLE,
       context: SENTENCE,
     });
     expect(reader?.sentences).toHaveLength(1);
@@ -162,6 +166,7 @@ describe('notebook discourse cohesion (service + RLS)', () => {
       id: created.id,
       text: COHESION_TEXT,
       description: COHESION_DESCRIPTION,
+      example: COHESION_EXAMPLE,
       context: SENTENCE,
       sourceTitle: 'Cohesion report',
       tagSource: 'ai',

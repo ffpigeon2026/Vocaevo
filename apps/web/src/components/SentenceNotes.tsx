@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { Pencil, Plus, Scissors, Trash2, X } from 'lucide-react';
 import type {
   NotebookChunkDto,
   NotebookCohesionDto,
+  NotebookSegmentationDto,
   SentenceNoteDto,
   TagItemDto,
 } from '@/shared/dto';
@@ -16,6 +17,7 @@ export type SentenceChildItem = NotebookChunkDto | NotebookCohesionDto;
 export type ChildNoteDraft = {
   text: string;
   description: string;
+  example: string;
 };
 
 export type ChildNoteModalState = {
@@ -27,6 +29,7 @@ export type ChildNoteModalState = {
   sentenceText?: string;
   initialText: string;
   initialDescription: string;
+  initialExample?: string;
   tags?: TagItemDto[];
   tagSource?: TagSource;
 };
@@ -35,6 +38,7 @@ const CHILD_META: Record<
   SentenceChildKind,
   {
     label: string;
+    textLabel: string;
     descriptionLabel: string;
     addTitle: string;
     editTitle: string;
@@ -42,10 +46,12 @@ const CHILD_META: Record<
     editSubtitle: string;
     textPlaceholder: string;
     descriptionPlaceholder: string;
+    examplePlaceholder: string;
   }
 > = {
   chunk: {
     label: '语块',
+    textLabel: '语块',
     descriptionLabel: '语块描述',
     addTitle: '添加语块',
     editTitle: '编辑语块',
@@ -54,9 +60,12 @@ const CHILD_META: Record<
     textPlaceholder: '例如：in an incident that...',
     descriptionPlaceholder:
       '写下语块的结构、作用和用法，例如：\n【这个模块 = in an incident（定性）+ that...（评价/补充）\nin an incident（定性）：……\nthat ...（评价）：……】',
+    examplePlaceholder:
+      '写下令这个语块出现的例句，例如：\nThe company said its systems were breached in an incident that raised serious concerns about security.',
   },
   cohesion: {
     label: '语篇衔接',
+    textLabel: '衔接词',
     descriptionLabel: '衔接解释',
     addTitle: '添加语篇衔接',
     editTitle: '编辑语篇衔接',
@@ -65,6 +74,8 @@ const CHILD_META: Record<
     textPlaceholder: '例如：before',
     descriptionPlaceholder:
       '写下这个衔接的逻辑关系和用法，例如：\n【before 引出时间先后：先发生「the agents’ creative wishes took prominence and their exchanges became “personal”」，之后才「began prioritising self-selected goals」；可译为「在……之前 / 随后才……」】',
+    examplePlaceholder:
+      '写下这个衔接的例句，例如：\nOver time, the agents’ creative wishes took prominence and their exchanges became “personal”, before they eventually began prioritising self-selected goals, the company said.',
   },
 };
 
@@ -90,7 +101,7 @@ export function ChildNoteModal(props: ChildNoteModalProps) {
   const modal = props.modal;
   return (
     <ChildNoteModalInner
-      key={`${modal.kind}-${modal.mode}-${modal.id ?? ''}-${modal.sentenceId ?? ''}-${modal.initialText}`}
+      key={`${modal.kind}-${modal.mode}-${modal.id ?? ''}-${modal.sentenceId ?? ''}-${modal.initialText}-${modal.initialExample ?? ''}`}
       {...props}
       modal={modal}
     />
@@ -108,6 +119,7 @@ function ChildNoteModalInner({
 }) {
   const [text, setText] = useState(modal.initialText);
   const [description, setDescription] = useState(modal.initialDescription);
+  const [example, setExample] = useState(modal.initialExample ?? '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -118,8 +130,9 @@ function ChildNoteModalInner({
   async function submit() {
     const cleanText = text.replace(/\s+/g, ' ').trim();
     const cleanDescription = description.replace(/\r\n/g, '\n').trim();
+    const cleanExample = example.replace(/\r\n/g, '\n').trim();
     if (!cleanText) {
-      setError(`请填写${meta.label}`);
+      setError(`请填写${meta.textLabel}`);
       return;
     }
     if (!cleanDescription) {
@@ -129,7 +142,7 @@ function ChildNoteModalInner({
     setSaving(true);
     setError('');
     try {
-      await onSubmit({ text: cleanText, description: cleanDescription });
+      await onSubmit({ text: cleanText, description: cleanDescription, example: cleanExample });
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : `保存${meta.label}失败`);
@@ -148,7 +161,7 @@ function ChildNoteModalInner({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="modal" style={{ maxWidth: 640 }}>
+      <div className="modal" style={{ maxWidth: 920 }}>
         <div className="modal-head">
           <div>
             <h3 id={titleId}>{isEdit ? meta.editTitle : meta.addTitle}</h3>
@@ -165,45 +178,57 @@ function ChildNoteModalInner({
           </button>
         </div>
         <div className="modal-body">
-          {modal.sentenceText ? (
+          {modal.sentenceText || context ? (
             <div className="note-parent-sentence">
               <span className="note-parent-label">所属句子</span>
-              <span>{modal.sentenceText}</span>
-            </div>
-          ) : context ? (
-            <div className="note-parent-sentence">
-              <span className="note-parent-label">原文语境</span>
-              <span>{context}</span>
+              <span>{modal.sentenceText || context}</span>
             </div>
           ) : null}
-          <div className="field mt-12">
-            <label htmlFor={`${modal.kind}-note-text`}>{meta.label}</label>
-            <textarea
-              id={`${modal.kind}-note-text`}
-              className="textarea"
-              rows={2}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={meta.textPlaceholder}
-            />
-          </div>
-          <div className="field mt-12">
-            <label htmlFor={`${modal.kind}-note-description`}>{meta.descriptionLabel}</label>
-            <textarea
-              id={`${modal.kind}-note-description`}
-              className="textarea"
-              rows={9}
-              autoFocus
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                  e.preventDefault();
-                  void submit();
-                }
-              }}
-              placeholder={meta.descriptionPlaceholder}
-            />
+          <div className="note-editor-grid">
+            <div className="note-editor-col">
+              <div className="field">
+                <label htmlFor={`${modal.kind}-note-text`}>{meta.textLabel}</label>
+                <textarea
+                  id={`${modal.kind}-note-text`}
+                  className="textarea"
+                  rows={3}
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  placeholder={meta.textPlaceholder}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor={`${modal.kind}-note-description`}>{meta.descriptionLabel}</label>
+                <textarea
+                  id={`${modal.kind}-note-description`}
+                  className="textarea"
+                  rows={10}
+                  autoFocus
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void submit();
+                    }
+                  }}
+                  placeholder={meta.descriptionPlaceholder}
+                />
+              </div>
+            </div>
+            <div className="note-editor-col">
+              <div className="field">
+                <label htmlFor={`${modal.kind}-note-example`}>例句</label>
+                <textarea
+                  id={`${modal.kind}-note-example`}
+                  className="textarea"
+                  rows={14}
+                  value={example}
+                  onChange={(e) => setExample(e.target.value)}
+                  placeholder={meta.examplePlaceholder}
+                />
+              </div>
+            </div>
           </div>
           {isEdit && modal.tags && onEditTags ? (
             <div className="modal-section">
@@ -229,8 +254,8 @@ function ChildNoteModalInner({
           ) : null}
           <div className="modal-foot" style={{ padding: '16px 0 0' }}>
             <span className="xsmall muted" style={{ marginRight: 'auto' }}>
-              {modal.sentenceText
-                ? `归属句子：${modal.sentenceText.length > 36 ? `${modal.sentenceText.slice(0, 36)}…` : modal.sentenceText}`
+              {modal.sentenceText || context
+                ? `归属句子：${(modal.sentenceText || context || '').length > 36 ? `${(modal.sentenceText || context || '').slice(0, 36)}…` : modal.sentenceText || context}`
                 : '保存后可在句子笔记中查看'}
             </span>
             <button type="button" className="btn btn-ghost" disabled={saving} onClick={onClose}>
@@ -296,6 +321,8 @@ type SentenceNoteModalProps = {
   onAddChild?: (kind: SentenceChildKind) => void;
   onEditChild?: (kind: SentenceChildKind, child: SentenceChildItem) => void;
   onDeleteChild?: (kind: SentenceChildKind, child: SentenceChildItem) => Promise<void>;
+  onAnalyzeSegmentation?: () => Promise<void>;
+  onDeleteSegmentation?: (segmentation: NotebookSegmentationDto) => Promise<void>;
 };
 
 export function SentenceNoteModal(props: SentenceNoteModalProps) {
@@ -318,6 +345,8 @@ function SentenceNoteModalInner({
   onAddChild,
   onEditChild,
   onDeleteChild,
+  onAnalyzeSegmentation,
+  onDeleteSegmentation,
 }: Omit<SentenceNoteModalProps, 'sentence'> & { sentence: SentenceNoteDto }) {
   const [text, setText] = useState(sentence.text);
   const [translation, setTranslation] = useState(sentence.translation ?? '');
@@ -325,6 +354,8 @@ function SentenceNoteModalInner({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busyChildId, setBusyChildId] = useState<string | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [busySegmentationId, setBusySegmentationId] = useState<string | null>(null);
 
   async function save() {
     const cleanText = text.replace(/\s+/g, ' ').trim();
@@ -374,6 +405,33 @@ function SentenceNoteModalInner({
     }
   }
 
+  async function analyzeSegmentation() {
+    if (!onAnalyzeSegmentation) return;
+    setAnalyzing(true);
+    setError('');
+    try {
+      await onAnalyzeSegmentation();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '断句分析失败');
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  async function removeSegmentation(segmentation: NotebookSegmentationDto) {
+    if (!onDeleteSegmentation) return;
+    if (!window.confirm('确定删除这条断句分析吗？')) return;
+    setBusySegmentationId(segmentation.id);
+    setError('');
+    try {
+      await onDeleteSegmentation(segmentation);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除断句失败');
+    } finally {
+      setBusySegmentationId(null);
+    }
+  }
+
   const childSections: Array<{
     kind: SentenceChildKind;
     label: string;
@@ -411,7 +469,7 @@ function SentenceNoteModalInner({
         <div className="modal-head">
           <div>
             <h3 id="sentence-note-modal-title">句子笔记</h3>
-            <p>句子是语块与语篇衔接的归属；在这里统一查看、添加和修改。</p>
+            <p>句子是语块、语篇衔接和断句的归属；在这里统一查看、添加和修改。</p>
           </div>
           <button
             type="button"
@@ -485,6 +543,12 @@ function SentenceNoteModalInner({
                           <span className="k">{section.descriptionLabel}</span>
                           {child.description}
                         </div>
+                        {child.example ? (
+                          <div className="sentence-child-desc sentence-child-example">
+                            <span className="k">例句</span>
+                            {child.example}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="sentence-child-actions">
                         {onEditChild ? (
@@ -518,6 +582,79 @@ function SentenceNoteModalInner({
               )}
             </div>
           ))}
+
+          <div className="modal-section sentence-child-section">
+            <div className="sentence-child-head">
+              <div className="modal-section-title" style={{ marginBottom: 0 }}>
+                <span>二级分类 · 断句</span>
+                <span className="badge badge-outline">{sentence.segmentations.length}</span>
+              </div>
+              {sentence.segmentations.length === 0 && onAnalyzeSegmentation ? (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={analyzing || saving || deleting}
+                  onClick={() => void analyzeSegmentation()}
+                >
+                  <Scissors size={13} /> {analyzing ? '分析中…' : '断句分析'}
+                </button>
+              ) : null}
+            </div>
+            {sentence.segmentations.length ? (
+              <div className="sentence-child-list">
+                {sentence.segmentations.map((segmentation) => (
+                  <div
+                    className="sentence-child-row"
+                    key={segmentation.id}
+                    data-segmentation-id={segmentation.id}
+                  >
+                    <div className="sentence-child-main">
+                      <div className="sentence-segmentation-text">
+                        {segmentation.parts.length
+                          ? segmentation.parts.map((part, index) => (
+                              <Fragment key={`${index}-${part}`}>
+                                {index > 0 ? (
+                                  <span className="seg-slash" aria-hidden="true">
+                                    {' / '}
+                                  </span>
+                                ) : null}
+                                {part}
+                              </Fragment>
+                            ))
+                          : segmentation.text}
+                      </div>
+                      <div className="sentence-child-desc">
+                        <span className="k">原句</span>
+                        {segmentation.text}
+                      </div>
+                    </div>
+                    {onDeleteSegmentation ? (
+                      <div className="sentence-child-actions">
+                        <button
+                          type="button"
+                          className="icon-btn danger"
+                          title="删除断句"
+                          aria-label="删除断句"
+                          disabled={
+                            busySegmentationId === segmentation.id || saving || deleting || analyzing
+                          }
+                          onClick={() => void removeSegmentation(segmentation)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="small muted sentence-child-empty">
+                {onAnalyzeSegmentation
+                  ? '还没有断句，点击「断句分析」生成 / 切分位置。'
+                  : '还没有断句分析。'}
+              </div>
+            )}
+          </div>
 
           {error ? (
             <div className="field-error" role="alert">

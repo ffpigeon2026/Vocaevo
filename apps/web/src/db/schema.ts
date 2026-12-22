@@ -148,6 +148,7 @@ export const chunkItems = pgTable(
       .references(() => sentenceItems.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     description: text('description').notNull().default(''),
+    example: text('example'),
     context: text('context'),
     sourceTitle: text('source_title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -170,6 +171,7 @@ export const cohesionItems = pgTable(
       .references(() => sentenceItems.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     description: text('description').notNull().default(''),
+    example: text('example'),
     context: text('context'),
     sourceTitle: text('source_title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -188,6 +190,9 @@ export const segmentationItems = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    sentenceId: uuid('sentence_id')
+      .notNull()
+      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     parts: jsonb('parts').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     context: text('context'),
@@ -198,6 +203,7 @@ export const segmentationItems = pgTable(
   (t) => [
     index('segmentations_user_idx').on(t.userId, t.createdAt),
     index('segmentations_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('segmentations_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 

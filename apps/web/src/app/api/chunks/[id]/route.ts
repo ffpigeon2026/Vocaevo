@@ -9,10 +9,15 @@ const updateSchema = z
   .object({
     text: z.string().trim().min(1).max(500).optional(),
     description: z.string().trim().min(1).max(5000).optional(),
+    example: z.string().max(5000).optional(),
   })
-  .refine((value) => value.text !== undefined || value.description !== undefined, {
+  .refine(
+    (value) =>
+      value.text !== undefined || value.description !== undefined || value.example !== undefined,
+    {
     message: '没有可保存的修改',
-  });
+    },
+  );
 
 type RouteContext = { params: Promise<{ id: string }> };
 

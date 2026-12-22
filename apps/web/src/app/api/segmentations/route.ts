@@ -9,6 +9,8 @@ const schema = z.object({
   contentId: z.string().uuid(),
   text: z.string().trim().min(1).max(500),
   context: z.string().max(20000).optional(),
+  sentenceId: z.string().uuid().optional(),
+  sentenceText: z.string().max(2000).optional(),
 });
 
 export async function POST(request: Request) {

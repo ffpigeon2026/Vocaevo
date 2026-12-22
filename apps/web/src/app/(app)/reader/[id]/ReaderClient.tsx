@@ -54,7 +54,13 @@ import {
   isContentDimensionRootKey,
 } from '@/modules/tags/default-tree';
 import type { DimensionTagGroup } from '@/modules/tags/dimensions';
-import type { ReaderAnnotationDto, ReaderDataDto, ReaderWordDto } from '@/shared/dto';
+import type {
+  NotebookSegmentationDto,
+  ReaderAnnotationDto,
+  ReaderDataDto,
+  ReaderWordDto,
+  SentenceNoteDto,
+} from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
 const WORD_STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -391,7 +397,7 @@ function ParagraphText({
               key={`${annotation.id}-${start}`}
               className={`annotation-mark${highlighted ? ' highlight' : ''}`}
               data-annotation-mark={annotation.id}
-              title="批注：点击查看右侧批注"
+              title="备注：点击查看右侧备注"
               onClick={(event) => {
                 event.stopPropagation();
                 onAnnotationClick?.(annotation.id);
@@ -730,13 +736,13 @@ export function ReaderClient({
       setCohesionPopover(null);
       setPopup(null);
       const rect = event.currentTarget.getBoundingClientRect();
-      const width = 360;
+      const width = Math.min(680, window.innerWidth - 24);
       const margin = 12;
       const left = Math.max(
         margin,
         Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
       );
-      if (rect.bottom + margin + 240 <= window.innerHeight) {
+      if (rect.bottom + margin + 420 <= window.innerHeight) {
         setChunkPopover({ chunkId, left, top: rect.bottom + 10 });
       } else {
         setChunkPopover({ chunkId, left, bottom: window.innerHeight - rect.top + 10 });
@@ -753,13 +759,13 @@ export function ReaderClient({
       setChunkPopover(null);
       setPopup(null);
       const rect = event.currentTarget.getBoundingClientRect();
-      const width = 380;
+      const width = Math.min(680, window.innerWidth - 24);
       const margin = 12;
       const left = Math.max(
         margin,
         Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
       );
-      if (rect.bottom + margin + 240 <= window.innerHeight) {
+      if (rect.bottom + margin + 420 <= window.innerHeight) {
         setCohesionPopover({ cohesionId, left, top: rect.bottom + 10 });
       } else {
         setCohesionPopover({ cohesionId, left, bottom: window.innerHeight - rect.top + 10 });
@@ -965,8 +971,8 @@ export function ReaderClient({
       }
     }
     sentenceText = sentenceText.replace(/\s+/g, ' ').trim() || text;
-    const x = Math.max(12, Math.min(window.innerWidth - 322, e.clientX));
-    const y = Math.max(12, Math.min(window.innerHeight - 250, e.clientY + 8));
+    const x = Math.max(12, Math.min(window.innerWidth - 372, e.clientX));
+    const y = Math.max(12, Math.min(window.innerHeight - 330, e.clientY + 8));
     setPopup({ x, y, text, context, sentenceText, anchor });
   }
 
@@ -978,7 +984,7 @@ export function ReaderClient({
   function openAnnotationCreate() {
     if (!popup) return;
     if (!popup.anchor) {
-      toast('批注暂只支持同一段落内的选区', 'warn');
+      toast('备注暂只支持同一段落内的选区', 'warn');
       return;
     }
     setAnnotationModal({
@@ -1002,6 +1008,7 @@ export function ReaderClient({
       sentenceText: popup.sentenceText || popup.text,
       initialText: popup.text,
       initialDescription: '',
+      initialExample: popup.sentenceText || popup.context || popup.text,
     });
     setChildModalContext(popup.context);
     clearSelection();
@@ -1017,6 +1024,7 @@ export function ReaderClient({
       sentenceText: activeSentence.text,
       initialText: '',
       initialDescription: '',
+      initialExample: activeSentence.text,
     });
     setChildModalContext(activeSentence.context ?? null);
   }
@@ -1032,6 +1040,7 @@ export function ReaderClient({
       sentenceText: activeSentence.text,
       initialText: child.text,
       initialDescription: child.description,
+      initialExample: child.example ?? activeSentence.context ?? activeSentence.text,
       tags: child.tags,
       tagSource: child.tagSource,
     });
@@ -1049,6 +1058,7 @@ export function ReaderClient({
           contentId: childModal.contentId,
           text: draft.text,
           description: draft.description,
+          example: draft.example,
           context: childModalContext ?? undefined,
           sentenceId: childModal.sentenceId,
           sentenceText: childModal.sentenceText,
@@ -1063,7 +1073,11 @@ export function ReaderClient({
       if (!childModal.id) throw new Error('缺少要修改的笔记');
       await clientFetch(`${endpoint}/${childModal.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ text: draft.text, description: draft.description }),
+        body: JSON.stringify({
+          text: draft.text,
+          description: draft.description,
+          example: draft.example,
+        }),
       });
       toast(childModal.kind === 'chunk' ? '已保存语块' : '已保存语篇衔接');
     }
@@ -1092,7 +1106,7 @@ export function ReaderClient({
   async function deleteSentenceNote(sentenceId: string) {
     await clientFetch(`/api/sentences/${sentenceId}`, { method: 'DELETE' });
     setSentenceModalId(null);
-    toast('已删除句子及它的语块、语篇衔接');
+    toast('已删除句子及它的语块、语篇衔接、断句');
     router.refresh();
   }
 
@@ -1117,7 +1131,7 @@ export function ReaderClient({
     if (!annotationModal) return;
     const comment = annotationText.replace(/\r\n/g, '\n').trim();
     if (!comment) {
-      setAnnotationError('请填写批注内容');
+      setAnnotationError('请填写备注内容');
       return;
     }
     setSavingAnnotation(true);
@@ -1136,7 +1150,7 @@ export function ReaderClient({
         });
         setActiveAnnotationId(created.id);
         applyAnnotationsVisible(true);
-        toast('已添加批注（仅作备注，不参与复习）');
+        toast('已添加备注（不参与复习）');
         router.refresh();
       } else {
         const updated = await clientFetch<ReaderAnnotationDto>(
@@ -1146,14 +1160,14 @@ export function ReaderClient({
             body: JSON.stringify({ comment }),
           },
         );
-        toast('已保存批注修改');
+        toast('已保存备注修改');
         setActiveAnnotationId(updated.id);
         router.refresh();
       }
       setAnnotationModal(null);
       setAnnotationText('');
     } catch (err) {
-      setAnnotationError(err instanceof Error ? err.message : '保存批注失败');
+      setAnnotationError(err instanceof Error ? err.message : '保存备注失败');
     } finally {
       setSavingAnnotation(false);
     }
@@ -1169,10 +1183,10 @@ export function ReaderClient({
       setAnnotationModal((current) =>
         current?.mode === 'edit' && current.id === id ? null : current,
       );
-      toast('已删除批注');
+      toast('已删除备注');
       router.refresh();
     } catch (err) {
-      toast(err instanceof Error ? err.message : '删除批注失败', 'warn');
+      toast(err instanceof Error ? err.message : '删除备注失败', 'warn');
     } finally {
       setDeletingAnnotationId(null);
     }
@@ -1196,24 +1210,6 @@ export function ReaderClient({
     }
   }
 
-  async function addSentence() {
-    if (!popup) return;
-    setPending(true);
-    try {
-      await clientFetch<{ id: string; translation: string | null }>('/api/sentences', {
-        method: 'POST',
-        body: JSON.stringify({ contentId: content.id, text: popup.text, context: popup.context }),
-      });
-      toast('已加入句子，AI 已推荐标签');
-      clearSelection();
-      router.refresh();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '加入句子失败', 'warn');
-    } finally {
-      setPending(false);
-    }
-  }
-
   async function analyzeSegmentation() {
     if (!popup) return;
     setPending(true);
@@ -1224,12 +1220,13 @@ export function ReaderClient({
           contentId: content.id,
           text: popup.text,
           context: popup.context,
+          sentenceText: popup.sentenceText,
         }),
       });
       toast(
         result.existed
-          ? '这句已经做过断句分析，可在笔记本「断句」中查看'
-          : '已完成断句分析，已加入笔记本「断句」',
+          ? '这句已经做过断句分析，可在对应句子笔记中查看'
+          : '已完成断句分析，已归属到句子笔记',
       );
       clearSelection();
       router.refresh();
@@ -1238,6 +1235,27 @@ export function ReaderClient({
     } finally {
       setPending(false);
     }
+  }
+
+  async function analyzeSegmentationForSentence(sentence: SentenceNoteDto) {
+    await clientFetch('/api/segmentations', {
+      method: 'POST',
+      body: JSON.stringify({
+        contentId: sentence.contentId ?? content.id,
+        text: sentence.text,
+        context: sentence.context ?? sentence.text,
+        sentenceId: sentence.id,
+        sentenceText: sentence.text,
+      }),
+    });
+    toast('已完成断句分析，已保存到句子笔记');
+    router.refresh();
+  }
+
+  async function deleteSegmentationForSentence(segmentation: NotebookSegmentationDto) {
+    await clientFetch(`/api/segmentations/${segmentation.id}`, { method: 'DELETE' });
+    toast('已删除断句');
+    router.refresh();
   }
 
   function openKnowledge(quoteText: string) {
@@ -1349,11 +1367,11 @@ export function ReaderClient({
             className="btn btn-ghost btn-sm"
             type="button"
             aria-pressed={annotationsVisible}
-            title={annotationsVisible ? '隐藏文章右侧所有批注' : '显示文章右侧所有批注'}
+            title={annotationsVisible ? '隐藏文章右侧所有备注' : '显示文章右侧所有备注'}
             onClick={() => applyAnnotationsVisible(!annotationsVisible)}
           >
             {annotationsVisible ? <EyeOff size={14} /> : <Eye size={14} />}
-            {annotationsVisible ? '隐藏批注' : '显示批注'}
+            {annotationsVisible ? '隐藏备注' : '显示备注'}
             {annotations.length ? <span className="badge badge-outline">{annotations.length}</span> : null}
           </button>
         </div>
@@ -1368,27 +1386,11 @@ export function ReaderClient({
           </span>
           <span className="reader-legend-item">
             <span className="legend-swatch legend-swatch-sentence" aria-hidden="true" />
-            句子
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-chunk" aria-hidden="true" />
-            语块
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-cohesion" aria-hidden="true" />
-            语篇衔接
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-segmentation" aria-hidden="true" />
-            断句（虚线下划线）
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-context" aria-hidden="true" />
-            原文语境（点击语块 / 语篇衔接时）
+            句子标注
           </span>
           <span className="reader-legend-item">
             <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
-            批注（悬停或选中时）
+            备注（悬停或选中时）
           </span>
         </div>
         </div>
@@ -1456,14 +1458,14 @@ export function ReaderClient({
             })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」；拖选句子右键点「加入句子」；选中任意文字还可右键「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加批注」。语块和语篇衔接都归属于句子笔记，是句子里的二级分类：添加时会自动关联所在句子，也可点击正文中的句子、语块或衔接词打开同一个句子笔记界面统一查看和修改。语篇衔接会高亮原文语境；断句结果收进「断句」分类，正文用虚线下划线标出，句末点「显示断句」即可用 / 查看切分位置。批注显示在文章右侧，均不参与复习。
+            提示：拖选单词或短语后右键点「加入词条」；选中文字还可右键「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加备注」。语块、语篇衔接和断句都归属于句子笔记，是句子里的二级分类：添加时会自动关联所在句子，正文中句子有蓝色背景，其中的语块和语篇衔接会进一步突出显示；点击语块或衔接词可查看解释并高亮原文语境，点击句子可打开同一个句子笔记界面统一查看和修改。断句后句末会显示「显示断句」按钮，点击即可用 / 查看切分位置。备注显示在文章右侧，均不参与复习。
           </div>
         </article>
         {showAnnotations ? (
           <aside
             ref={railRef}
             className="annotation-rail"
-            aria-label="文章批注"
+            aria-label="文章备注"
           >
             <svg className="annotation-links" aria-hidden="true">
               {annotations.map((annotation) => (
@@ -1507,8 +1509,8 @@ export function ReaderClient({
                           <button
                             type="button"
                             className="icon-btn"
-                            title="编辑批注"
-                            aria-label="编辑批注"
+                            title="编辑备注"
+                            aria-label="编辑备注"
                             onClick={(event) => {
                               event.stopPropagation();
                               openAnnotationEdit(annotation);
@@ -1519,8 +1521,8 @@ export function ReaderClient({
                           <button
                             type="button"
                             className="icon-btn danger"
-                            title="删除批注"
-                            aria-label="删除批注"
+                            title="删除备注"
+                            aria-label="删除备注"
                             disabled={deletingAnnotationId === annotation.id}
                             onClick={(event) => {
                               event.stopPropagation();
@@ -1656,7 +1658,7 @@ export function ReaderClient({
                   <div>
                     <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
                     <div className="xsmall muted" style={{ marginTop: 2 }}>
-                      语块 {s.chunks.length} · 语篇衔接 {s.cohesions.length}
+                      语块 {s.chunks.length} · 语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length}
                     </div>
                   </div>
                 </div>
@@ -1664,62 +1666,6 @@ export function ReaderClient({
             </div>
           ) : (
             <div className="small muted">还没有句子，拖选一句正文后右键试试。</div>
-          )}
-        </section>
-
-        <section className="card card-pad">
-          <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2 style={{ fontSize: 13.5 }}>本文语块</h2>
-            <span className="badge badge-outline">{data.counts.chunks}</span>
-          </div>
-          {chunks.length ? (
-            <div className="col gap-12">
-              {chunks.map((c) => (
-                <div key={c.id}>
-                  <div className="saved-chunk-text">{c.text}</div>
-                  <div className="small muted saved-chunk-desc">{c.description}</div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="small muted">还没有语块，选中句子或表达后右键点「添加语块」。</div>
-          )}
-        </section>
-
-        <section className="card card-pad">
-          <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2 style={{ fontSize: 13.5 }}>本文语篇衔接</h2>
-            <span className="badge badge-outline">{data.counts.cohesions}</span>
-          </div>
-          {cohesions.length ? (
-            <div className="col gap-12">
-              {cohesions.map((cohesion) => (
-                <div key={cohesion.id}>
-                  <div className="saved-cohesion-text">{cohesion.text}</div>
-                  <div className="small muted saved-cohesion-desc">{cohesion.description}</div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="small muted">还没有语篇衔接，选中衔接词或短语后右键点「添加语篇衔接」。</div>
-          )}
-        </section>
-
-        <section className="card card-pad">
-          <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2 style={{ fontSize: 13.5 }}>本文断句</h2>
-            <span className="badge badge-outline">{data.counts.segmentations}</span>
-          </div>
-          {segmentations.length ? (
-            <div className="col gap-12">
-              {segmentations.map((segmentation) => (
-                <div key={segmentation.id} className="saved-segmentation-text">
-                  {segmentation.parts.join(' / ') || segmentation.text}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="small muted">还没有断句，选中句子后右键点「断句分析」。</div>
           )}
         </section>
 
@@ -1836,8 +1782,18 @@ export function ReaderClient({
             </button>
           </div>
           <div className="word-popover-body">
-            <div className="word-popover-label">语块描述</div>
-            <div className="chunk-popover-desc">{activeChunk.description}</div>
+            <div className="note-popover-grid">
+              <div className="note-popover-col">
+                <div className="word-popover-label">语块描述</div>
+                <div className="chunk-popover-desc">{activeChunk.description}</div>
+              </div>
+              <div className="note-popover-col">
+                <div className="word-popover-label">例句</div>
+                <div className="note-popover-example">
+                  {activeChunk.example || activeChunk.context || '暂无例句'}
+                </div>
+              </div>
+            </div>
             <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
           </div>
         </div>
@@ -1878,8 +1834,18 @@ export function ReaderClient({
             </button>
           </div>
           <div className="word-popover-body">
-            <div className="word-popover-label">衔接解释</div>
-            <div className="cohesion-popover-desc">{activeCohesion.description}</div>
+            <div className="note-popover-grid">
+              <div className="note-popover-col">
+                <div className="word-popover-label">衔接解释</div>
+                <div className="cohesion-popover-desc">{activeCohesion.description}</div>
+              </div>
+              <div className="note-popover-col">
+                <div className="word-popover-label">例句</div>
+                <div className="note-popover-example">
+                  {activeCohesion.example || activeCohesion.context || '暂无例句'}
+                </div>
+              </div>
+            </div>
             <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
           </div>
         </div>
@@ -1895,28 +1861,35 @@ export function ReaderClient({
           </div>
           <div className="sp-quote">{popup.text}</div>
           <div className="sp-foot">
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>加入词条</button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addSentence}>加入句子</button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('chunk')}>
-              <Layers size={13} /> 添加语块
-            </button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('cohesion')}>
-              <Link2 size={13} /> 添加语篇衔接
-            </button>
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              disabled={pending}
-              onClick={() => void analyzeSegmentation()}
-            >
-              <Scissors size={13} /> 断句分析
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
-              <Sparkles size={13} /> 记小知识
-            </button>
-            <button type="button" className="btn btn-annotation btn-sm" disabled={pending} onClick={openAnnotationCreate}>
-              <MessageSquarePlus size={13} /> 添加批注
-            </button>
+            <div className="sp-group">
+              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>
+                加入词条
+              </button>
+            </div>
+            <div className="sp-group">
+              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('chunk')}>
+                <Layers size={13} /> 添加语块
+              </button>
+              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('cohesion')}>
+                <Link2 size={13} /> 添加语篇衔接
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                disabled={pending}
+                onClick={() => void analyzeSegmentation()}
+              >
+                <Scissors size={13} /> 断句分析
+              </button>
+            </div>
+            <div className="sp-group">
+              <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
+                <Sparkles size={13} /> 记小知识
+              </button>
+              <button type="button" className="btn btn-annotation btn-sm" disabled={pending} onClick={openAnnotationCreate}>
+                <MessageSquarePlus size={13} /> 添加备注
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -1948,6 +1921,10 @@ export function ReaderClient({
         onAddChild={openSentenceChildCreate}
         onEditChild={openSentenceChildEdit}
         onDeleteChild={deleteChildNote}
+        onAnalyzeSegmentation={
+          activeSentence ? () => analyzeSegmentationForSentence(activeSentence) : undefined
+        }
+        onDeleteSegmentation={deleteSegmentationForSentence}
       />
 
       <ChildNoteModal
@@ -1989,9 +1966,9 @@ export function ReaderClient({
             <div className="modal-head">
               <div>
                 <h3 id="annotation-modal-title">
-                  {annotationModal.mode === 'create' ? '添加批注' : '编辑批注'}
+                  {annotationModal.mode === 'create' ? '添加备注' : '编辑备注'}
                 </h3>
-                <p>批注只是给这段文字写一条备注，不会生成卡片，也不需要复习。</p>
+                <p>备注只用于给这段文字写下想法或备注，不会生成卡片，也不需要复习。</p>
               </div>
               <button
                 type="button"
@@ -2005,11 +1982,11 @@ export function ReaderClient({
             </div>
             <div className="modal-body">
               <div className="field">
-                <label>批注文字</label>
+                <label>备注文字</label>
                 <blockquote className="annotation-quote-box">{annotationModal.quote}</blockquote>
               </div>
               <div className="field mt-12">
-                <label htmlFor="annotation-comment">批注内容</label>
+                <label htmlFor="annotation-comment">备注内容</label>
                 <textarea
                   id="annotation-comment"
                   className="textarea"
@@ -2052,7 +2029,7 @@ export function ReaderClient({
                   {savingAnnotation
                     ? '保存中…'
                     : annotationModal.mode === 'create'
-                      ? '保存批注'
+                      ? '保存备注'
                       : '保存修改'}
                 </button>
               </div>

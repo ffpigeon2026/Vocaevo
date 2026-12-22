@@ -171,6 +171,7 @@ describe('notebook sentence segmentation (service + RLS)', () => {
       sourceTitle: 'Segmentation report',
       existed: false,
     });
+    expect(created.sentenceId).toBeTruthy();
     expect(created.parts.length).toBeGreaterThan(1);
     expect(isValidSegmentation(sentence, created.parts)).toBe(true);
 
@@ -178,16 +179,26 @@ describe('notebook sentence segmentation (service + RLS)', () => {
     expect(reader?.segmentations).toHaveLength(1);
     expect(reader?.segmentations[0]).toMatchObject({
       id: created.id,
+      sentenceId: created.sentenceId,
       text: sentence,
       parts: created.parts,
     });
+    expect(
+      reader?.sentences.find((item) => item.id === created.sentenceId)?.segmentations.map((item) => item.id),
+    ).toEqual([created.id]);
     expect(reader?.counts.segmentations).toBe(1);
 
     const notebook = await listNotebook(userA);
     expect(notebook.segmentations).toHaveLength(1);
+    expect(
+      notebook.sentences
+        .find((item) => item.id === created.sentenceId)
+        ?.segmentations.map((item) => item.id),
+    ).toEqual([created.id]);
     const listed = notebook.segmentations[0]!;
     expect(listed).toMatchObject({
       id: created.id,
+      sentenceId: created.sentenceId,
       text: sentence,
       parts: created.parts,
       context: paragraph.replace(/\s+/g, ' ').trim(),
@@ -262,6 +273,7 @@ describe('notebook sentence segmentation (service + RLS)', () => {
         tx.insert(segmentationItems).values({
           userId: userA,
           contentId: contentA,
+          sentenceId: created.sentenceId,
           text: 'forged',
           parts: ['forged'],
         }),

@@ -27,6 +27,7 @@ const paragraph = 'The company said its systems were breached in an incident tha
 const body = `${paragraph}\n\nA second paragraph stays readable even when AI is unavailable.`;
 
 const CHUNK_TEXT = 'in an incident that...';
+const CHUNK_EXAMPLE = 'The company said its systems were breached in an incident that raised serious concerns.';
 const CHUNK_DESCRIPTION = [
   '【这个模块 = in an incident（定性） + that...（评价/补充）',
   'in an incident（定性）：它把前面发生的事情打包定性为「一起事件」。',
@@ -70,18 +71,25 @@ describe('notebook chunks (service + RLS)', () => {
       contentId: contentA,
       text: `  ${CHUNK_TEXT} `,
       description: `  ${CHUNK_DESCRIPTION}  `,
+      example: `  ${CHUNK_EXAMPLE}  `,
       context: paragraph,
     });
     expect(created).toMatchObject({
       text: CHUNK_TEXT,
       description: CHUNK_DESCRIPTION,
+      example: CHUNK_EXAMPLE,
       context: paragraph,
     });
     expect(created.sentenceId).toBeTruthy();
 
     const reader = await getReaderData(userA, contentA);
     expect(reader?.chunks).toHaveLength(1);
-    expect(reader?.chunks[0]).toMatchObject({ id: created.id, text: CHUNK_TEXT, description: CHUNK_DESCRIPTION });
+    expect(reader?.chunks[0]).toMatchObject({
+      id: created.id,
+      text: CHUNK_TEXT,
+      description: CHUNK_DESCRIPTION,
+      example: CHUNK_EXAMPLE,
+    });
     expect(reader?.sentences).toHaveLength(1);
     expect(reader?.sentences[0]).toMatchObject({
       id: created.sentenceId,
@@ -99,6 +107,7 @@ describe('notebook chunks (service + RLS)', () => {
       id: created.id,
       text: CHUNK_TEXT,
       description: CHUNK_DESCRIPTION,
+      example: CHUNK_EXAMPLE,
       context: paragraph,
       sourceTitle: 'Incident report',
       tagSource: 'ai',
@@ -126,6 +135,11 @@ describe('notebook chunks (service + RLS)', () => {
 
     const updatedDesc = await updateChunk(userA, created.id, { description: '新的语块描述' });
     expect(updatedDesc).toMatchObject({ text: CHUNK_TEXT, description: '新的语块描述' });
+    const updatedExample = await updateChunk(userA, created.id, { example: '  New example.  ' });
+    expect(updatedExample).toMatchObject({ example: 'New example.' });
+    await expect(
+      updateChunk(userA, created.id, { example: 'x'.repeat(5001) }),
+    ).rejects.toThrow('例句太长');
 
     const updatedBoth = await updateChunk(userA, created.id, {
       text: '  in an incident that...  ',

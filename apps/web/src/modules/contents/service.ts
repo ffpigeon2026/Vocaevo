@@ -457,6 +457,7 @@ export async function getReaderData(userId: string, contentId: string) {
           sentenceId: chunkItems.sentenceId,
           text: chunkItems.text,
           description: chunkItems.description,
+          example: chunkItems.example,
           context: chunkItems.context,
         })
         .from(chunkItems)
@@ -470,6 +471,7 @@ export async function getReaderData(userId: string, contentId: string) {
           sentenceId: cohesionItems.sentenceId,
           text: cohesionItems.text,
           description: cohesionItems.description,
+          example: cohesionItems.example,
           context: cohesionItems.context,
         })
         .from(cohesionItems)
@@ -480,6 +482,7 @@ export async function getReaderData(userId: string, contentId: string) {
       tx
         .select({
           id: segmentationItems.id,
+          sentenceId: segmentationItems.sentenceId,
           text: segmentationItems.text,
           parts: segmentationItems.parts,
         })
