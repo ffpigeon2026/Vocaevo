@@ -8,7 +8,12 @@ import { clientFetch } from '@/components/client-fetch';
 import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
-import { CONTENT_CATEGORY_ROOT_KEY } from '@/modules/tags/default-tree';
+import {
+  CONTENT_CATEGORY_ROOT_KEY,
+  CONTENT_DIMENSION_KEYS,
+  isContentDimensionRootKey,
+} from '@/modules/tags/default-tree';
+import type { DimensionTagGroup } from '@/modules/tags/dimensions';
 import type { ReaderDataDto } from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
@@ -47,10 +52,16 @@ function ParagraphText({ text, sentences }: { text: string; sentences: Array<{ i
   );
 }
 
-export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; categoryTags: ClientTag[] }) {
+export function ReaderClient({
+  data,
+  dimensionTags,
+}: {
+  data: ReaderDataDto;
+  dimensionTags: DimensionTagGroup<ClientTag>[];
+}) {
   const router = useRouter();
   const { content, words, sentences, knowledge } = data;
-  const [categorySaving, setCategorySaving] = useState(false);
+  const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const [pending, setPending] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
@@ -197,20 +208,21 @@ export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; cate
     router.refresh();
   }
 
-  async function changeCategory(nextCategoryId: string) {
-    if ((content.categoryId ?? '') === nextCategoryId || categorySaving) return;
-    setCategorySaving(true);
+  async function changeDimension(rootKey: string, dimensionName: string, nextTagId: string) {
+    const current = content.dimensions.find((dimension) => dimension.rootKey === rootKey)?.tagId ?? '';
+    if (current === nextTagId || dimensionSaving) return;
+    setDimensionSaving(rootKey);
     try {
-      await clientFetch(`/api/contents/${content.id}/category`, {
+      await clientFetch(`/api/contents/${content.id}/dimensions`, {
         method: 'PATCH',
-        body: JSON.stringify({ categoryId: nextCategoryId || null }),
+        body: JSON.stringify({ rootKey, tagId: nextTagId || null }),
       });
-      toast(nextCategoryId ? '已更新内容分类' : '已移出分类');
+      toast(nextTagId ? `已更新${dimensionName}` : `已清除${dimensionName}`);
       router.refresh();
     } catch (err) {
-      toast(err instanceof Error ? err.message : '更新分类失败', 'warn');
+      toast(err instanceof Error ? err.message : `更新${dimensionName}失败`, 'warn');
     } finally {
-      setCategorySaving(false);
+      setDimensionSaving(null);
     }
   }
 
@@ -266,19 +278,29 @@ export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; cate
             </span>
           </div>
           <div className="field" style={{ marginBottom: 10 }}>
-            <label htmlFor="reader-category" className="small muted">内容分类（内容库多级分类）</label>
-            <CategorySelect
-              id="reader-category"
-              tags={categoryTags}
-              value={content.categoryId ?? ''}
-              onChange={(value) => void changeCategory(value)}
-              disabled={categorySaving}
-            />
+            {dimensionTags.map((dimension) => {
+              const current = content.dimensions.find((item) => item.rootKey === dimension.key);
+              return (
+                <div key={dimension.key} style={{ marginBottom: 8 }}>
+                  <label htmlFor={`reader-dimension-${dimension.key}`} className="small muted">
+                    {dimension.name}
+                  </label>
+                  <CategorySelect
+                    id={`reader-dimension-${dimension.key}`}
+                    tags={dimension.tags}
+                    value={current?.tagId ?? ''}
+                    onChange={(value) => void changeDimension(dimension.key, dimension.name, value)}
+                    disabled={dimensionSaving === dimension.key}
+                    emptyLabel={dimension.key === CONTENT_CATEGORY_ROOT_KEY ? '未分类' : '未设置'}
+                  />
+                </div>
+              );
+            })}
           </div>
           <div className="tag-chip-list" style={{ marginBottom: 10 }}>
             {content.tags.length ? (
               content.tags
-                .filter((tag) => tag.rootKey !== CONTENT_CATEGORY_ROOT_KEY)
+                .filter((tag) => !isContentDimensionRootKey(tag.rootKey))
                 .map((tag) => (
                 <span key={tag.id} className="tag-pill" title={tag.path}>
                   {tag.name}
@@ -292,7 +314,7 @@ export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; cate
             调整标签
           </button>
           <div className="xsmall muted mt-8" style={{ lineHeight: 1.6 }}>
-            内容分类决定内容库中的多级归属（单选）；「阅读题材」等其他标签来自统一标签树，用于多维分析。AI 推荐可随时手动调整。
+            支持多维度分类：内容分类（如新闻类型）、来源网站（如 Silicon Republic）等维度各自单选、互不影响；「阅读题材」等其他标签来自统一标签树，用于多维分析。AI 推荐可随时手动调整。
           </div>
         </section>
 
@@ -410,9 +432,9 @@ export function ReaderClient({ data, categoryTags }: { data: ReaderDataDto; cate
       <TagPicker
         open={tagPickerOpen}
         title="调整文章标签"
-        subtitle="来自统一标签树 · 可多选；内容分类请在「文章标签」卡片中单独调整"
-        excludeRootKeys={[CONTENT_CATEGORY_ROOT_KEY]}
-        selectedIds={content.tags.filter((t) => t.rootKey !== CONTENT_CATEGORY_ROOT_KEY).map((t) => t.id)}
+        subtitle="来自统一标签树 · 可多选；多维度分类请在「文章标签」卡片中单独调整"
+        excludeRootKeys={[...CONTENT_DIMENSION_KEYS]}
+        selectedIds={content.tags.filter((t) => !isContentDimensionRootKey(t.rootKey)).map((t) => t.id)}
         onClose={() => setTagPickerOpen(false)}
         onSave={saveArticleTags}
         onChanged={() => router.refresh()}

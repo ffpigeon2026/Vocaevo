@@ -4,6 +4,7 @@ import { requireUser } from '@/shared/auth';
 import { getOverview, getRecentContents } from '@/modules/stats/service';
 import { getDueQueue } from '@/modules/srs/service';
 import { getContentListItem } from '@/modules/contents/service';
+import { isContentDimensionRootKey } from '@/modules/tags/default-tree';
 
 export const dynamic = 'force-dynamic';
 
@@ -70,7 +71,7 @@ export default async function HomePage() {
               </div>
               <div className="row wrap gap-6 mt-12">
                 {latest.tags
-                  .filter((tag) => tag.rootKey !== 'content_category')
+                  .filter((tag) => !isContentDimensionRootKey(tag.rootKey))
                   .map((tag) => (
                   <span key={tag.id} className="tag-pill" title={tag.path}>
                     {tag.name}

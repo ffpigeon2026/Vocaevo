@@ -7,8 +7,21 @@ import { CategorySelect } from '@/components/CategorySelect';
 import { clientFetch } from '@/components/client-fetch';
 import type { ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
-import type { ContentListItem } from '@/modules/contents/service';
-import { CONTENT_CATEGORY_ROOT_KEY } from '@/modules/tags/default-tree';
+import type { ContentDimensionValue, ContentListItem } from '@/modules/contents/service';
+import {
+  CONTENT_CATEGORY_ROOT_KEY,
+  CONTENT_SOURCE_ROOT_KEY,
+  isContentDimensionRootKey,
+  type ContentDimensionRootKey,
+} from '@/modules/tags/default-tree';
+import type { DimensionTagGroup } from '@/modules/tags/dimensions';
+
+type DimensionGroup = DimensionTagGroup<ClientTag> & {
+  children: Map<string | null, ClientTag[]>;
+  top: ClientTag[];
+};
+
+type DimensionSelection = Partial<Record<ContentDimensionRootKey, string | null>>;
 
 function buildChildren(tags: ClientTag[]): Map<string | null, ClientTag[]> {
   const map = new Map<string | null, ClientTag[]>();
@@ -36,31 +49,63 @@ function collectSubtree(children: Map<string | null, ClientTag[]>, rootId: strin
   return ids;
 }
 
+function toDimensionGroups(dimensionTags: DimensionTagGroup<ClientTag>[]): DimensionGroup[] {
+  return dimensionTags.map((group) => {
+    const children = buildChildren(group.tags);
+    const roots = group.tags.filter((tag) => !tag.parentId);
+    const top = roots.flatMap((root) => children.get(root.id) ?? []);
+    return { ...group, children, top };
+  });
+}
+
+function selectedInGroup(group: DimensionGroup, selection: DimensionSelection): string | null {
+  const id = selection[group.key];
+  if (!id) return null;
+  return group.tags.some((tag) => tag.id === id) ? id : null;
+}
+
+function itemDimensionTagId(item: ContentListItem, rootKey: ContentDimensionRootKey): string | null {
+  return item.dimensions.find((dimension) => dimension.rootKey === rootKey)?.tagId ?? null;
+}
+
+function matchesDimensions(
+  item: ContentListItem,
+  groups: DimensionGroup[],
+  selection: DimensionSelection,
+  skipKey?: ContentDimensionRootKey,
+): boolean {
+  for (const group of groups) {
+    if (group.key === skipKey) continue;
+    const selectedId = selectedInGroup(group, selection);
+    if (!selectedId) continue;
+    const tagId = itemDimensionTagId(item, group.key);
+    if (!tagId) return false;
+    if (!collectSubtree(group.children, selectedId).has(tagId)) return false;
+  }
+  return true;
+}
+
+function dimensionBadgeLabel(dimension: ContentDimensionValue): string {
+  if (dimension.rootKey === CONTENT_CATEGORY_ROOT_KEY) return '分类';
+  if (dimension.rootKey === CONTENT_SOURCE_ROOT_KEY) return '来源';
+  return dimension.name;
+}
+
 export function LibraryClient({
   initialContents,
-  categoryTags: initialCategoryTags,
+  dimensionTags,
 }: {
   initialContents: ContentListItem[];
-  categoryTags: ClientTag[];
+  dimensionTags: DimensionTagGroup<ClientTag>[];
 }) {
   const router = useRouter();
   const contents = initialContents;
-  // listTags (server) never returns other roots in this prop; keep the guard for safety.
-  const categoryTags = useMemo(
-    () => initialCategoryTags.filter((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY),
-    [initialCategoryTags],
-  );
-  const categoryChildren = useMemo(() => buildChildren(categoryTags), [categoryTags]);
-  const categoryRoots = useMemo(() => categoryTags.filter((t) => !t.parentId), [categoryTags]);
-  const topCategories = useMemo(
-    () => categoryRoots.flatMap((root) => categoryChildren.get(root.id) ?? []),
-    [categoryRoots, categoryChildren],
-  );
+  const groups = useMemo(() => toDimensionGroups(dimensionTags), [dimensionTags]);
+  const categoryTagGroup = groups.find((group) => group.key === CONTENT_CATEGORY_ROOT_KEY);
+  const sourceTagGroup = groups.find((group) => group.key === CONTENT_SOURCE_ROOT_KEY);
 
   const [query, setQuery] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
-  const activeCategoryId =
-    selectedCategoryId && categoryTags.some((t) => t.id === selectedCategoryId) ? selectedCategoryId : null;
+  const [selectedDimensions, setSelectedDimensions] = useState<DimensionSelection>({});
 
   const [showImport, setShowImport] = useState(false);
   const [mode, setMode] = useState<'url' | 'manual'>('url');
@@ -69,32 +114,50 @@ export function LibraryClient({
   const [source, setSource] = useState('');
   const [body, setBody] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [sourceTagId, setSourceTagId] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
 
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const tag of categoryTags) counts.set(tag.id, 0);
-    const itemIds = contents.map((c) => c.categoryId).filter((id): id is string => Boolean(id));
-    for (const tag of categoryTags) {
-      const subtree = collectSubtree(categoryChildren, tag.id);
-      counts.set(tag.id, itemIds.filter((id) => subtree.has(id)).length);
+  const activeDimensionCount = useMemo(
+    () => groups.reduce((count, group) => count + (selectedInGroup(group, selectedDimensions) ? 1 : 0), 0),
+    [groups, selectedDimensions],
+  );
+
+  const dimensionCounts = useMemo(() => {
+    const result = new Map<ContentDimensionRootKey, Map<string, number>>();
+    for (const group of groups) {
+      const counts = new Map<string, number>();
+      // Count within the current selection of the other dimensions.
+      const candidates = contents.filter((item) => matchesDimensions(item, groups, selectedDimensions, group.key));
+      for (const tag of group.tags) {
+        const subtree = collectSubtree(group.children, tag.id);
+        counts.set(
+          tag.id,
+          candidates.filter((item) => {
+            const tagId = itemDimensionTagId(item, group.key);
+            return !!tagId && subtree.has(tagId);
+          }).length,
+        );
+      }
+      result.set(group.key, counts);
     }
-    return counts;
-  }, [contents, categoryTags, categoryChildren]);
+    return result;
+  }, [contents, groups, selectedDimensions]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const selectedSubtree = activeCategoryId ? collectSubtree(categoryChildren, activeCategoryId) : null;
-    return contents.filter((c) => {
-      if (selectedSubtree) {
-        if (!c.categoryId || !selectedSubtree.has(c.categoryId)) return false;
-      }
+    return contents.filter((item) => {
+      if (!matchesDimensions(item, groups, selectedDimensions)) return false;
       if (!q) return true;
-      const haystack = `${c.title} ${c.source} ${c.categoryPath.join(' ')} ${c.tags.map((t) => `${t.name} ${t.path}`).join(' ')}`.toLowerCase();
+      const dimensionText = item.dimensions
+        .map((dimension) => `${dimension.name} ${dimension.label ?? ''} ${dimension.path.join(' ')}`)
+        .join(' ');
+      const haystack = `${item.title} ${item.source} ${item.categoryPath.join(' ')} ${dimensionText} ${item.tags
+        .map((tag) => `${tag.name} ${tag.path}`)
+        .join(' ')}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [contents, query, activeCategoryId, categoryChildren]);
+  }, [contents, query, groups, selectedDimensions]);
 
   async function submitUrl(e: React.FormEvent) {
     e.preventDefault();
@@ -103,10 +166,15 @@ export function LibraryClient({
     try {
       const data = await clientFetch<{ id: string }>('/api/contents/import', {
         method: 'POST',
-        body: JSON.stringify({ url, categoryId: categoryId || null }),
+        body: JSON.stringify({
+          url,
+          categoryId: categoryId || null,
+          sourceTagId: sourceTagId || null,
+        }),
       });
       toast('已导入文章，正在进入阅读器…');
       setCategoryId('');
+      setSourceTagId('');
       router.push(`/reader/${data.id}`);
       router.refresh();
     } catch (err) {
@@ -123,13 +191,20 @@ export function LibraryClient({
     try {
       const data = await clientFetch<{ id: string }>('/api/contents', {
         method: 'POST',
-        body: JSON.stringify({ title, source: source || '手动粘贴', body, categoryId: categoryId || null }),
+        body: JSON.stringify({
+          title,
+          source: source || '手动粘贴',
+          body,
+          categoryId: categoryId || null,
+          sourceTagId: sourceTagId || null,
+        }),
       });
       toast('已加入内容库');
       setTitle('');
       setSource('');
       setBody('');
       setCategoryId('');
+      setSourceTagId('');
       setShowImport(false);
       router.push(`/reader/${data.id}`);
       router.refresh();
@@ -140,9 +215,17 @@ export function LibraryClient({
     }
   }
 
-  function CategoryNode({ node, depth }: { node: ClientTag; depth: number }) {
-    const children = categoryChildren.get(node.id) ?? [];
-    const active = activeCategoryId === node.id;
+  function toggleDimensionTag(rootKey: ContentDimensionRootKey, tagId: string) {
+    setSelectedDimensions((prev) => ({
+      ...prev,
+      [rootKey]: prev[rootKey] === tagId ? null : tagId,
+    }));
+  }
+
+  function DimensionNode({ group, node, depth }: { group: DimensionGroup; node: ClientTag; depth: number }) {
+    const children = group.children.get(node.id) ?? [];
+    const active = selectedInGroup(group, selectedDimensions) === node.id;
+    const count = dimensionCounts.get(group.key)?.get(node.id) ?? 0;
     return (
       <div>
         <button
@@ -150,15 +233,15 @@ export function LibraryClient({
           className={`lib-cat-item${active ? ' active' : ''}`}
           style={{ paddingLeft: 8 + depth * 14 }}
           aria-current={active ? 'true' : undefined}
-          onClick={() => setSelectedCategoryId(node.id)}
+          onClick={() => toggleDimensionTag(group.key, node.id)}
         >
           <span className="lib-cat-name">{node.name}</span>
-          <span className="lib-cat-count">{categoryCounts.get(node.id) ?? 0}</span>
+          <span className="lib-cat-count">{count}</span>
         </button>
         {children.length ? (
           <div>
             {children.map((child) => (
-              <CategoryNode key={child.id} node={child} depth={depth + 1} />
+              <DimensionNode key={child.id} group={group} node={child} depth={depth + 1} />
             ))}
           </div>
         ) : null}
@@ -171,9 +254,10 @@ export function LibraryClient({
       <div className="page-head">
         <div>
           <div className="eyebrow">内容库 · Library</div>
-          <h1>你的阅读材料，按多级分类归档。</h1>
+          <h1>你的阅读材料，按多维度分类归档。</h1>
           <p className="lede">
-            内容库按「新闻 / 招聘广告 / 学术论文」分门别类，每类下可继续细分（题材、行业、学科……）。URL 抓取失败时可降级手动粘贴；导入后的分类与其他多维标签都可以在阅读器里手动调整。
+            按「内容分类」（如新闻、招聘广告、学术论文及其新闻类型）与「来源网站」（如 Silicon Republic）等多个维度同时分类与筛选。URL
+            抓取失败时可降级手动粘贴；导入后的分类可在阅读器里手动调整。
           </p>
         </div>
         <button className="btn btn-primary" type="button" onClick={() => setShowImport((v) => !v)}>
@@ -210,12 +294,23 @@ export function LibraryClient({
                 <label htmlFor="import-url-category">内容分类（可选）</label>
                 <CategorySelect
                   id="import-url-category"
-                  tags={categoryTags}
+                  tags={categoryTagGroup?.tags ?? []}
                   value={categoryId}
                   onChange={setCategoryId}
                   emptyLabel="自动识别（AI 推荐）"
                 />
                 <div className="hint">不选择时由系统按标题与正文推荐，可在阅读器里随时调整。</div>
+              </div>
+              <div className="field">
+                <label htmlFor="import-url-source">来源网站（可选）</label>
+                <CategorySelect
+                  id="import-url-source"
+                  tags={sourceTagGroup?.tags ?? []}
+                  value={sourceTagId}
+                  onChange={setSourceTagId}
+                  emptyLabel="自动识别（按文章站点）"
+                />
+                <div className="hint">不选择时会按抓取到的文章站点自动归入「来源网站」维度，例如 Silicon Republic。</div>
               </div>
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row gap-8">
@@ -253,12 +348,23 @@ export function LibraryClient({
                 <label htmlFor="manual-category">内容分类（可选）</label>
                 <CategorySelect
                   id="manual-category"
-                  tags={categoryTags}
+                  tags={categoryTagGroup?.tags ?? []}
                   value={categoryId}
                   onChange={setCategoryId}
                   emptyLabel="自动识别（AI 推荐）"
                 />
                 <div className="hint">不选择时由系统按标题与正文推荐，可在阅读器里随时调整。</div>
+              </div>
+              <div className="field">
+                <label htmlFor="manual-source-tag">来源网站分类（可选）</label>
+                <CategorySelect
+                  id="manual-source-tag"
+                  tags={sourceTagGroup?.tags ?? []}
+                  value={sourceTagId}
+                  onChange={setSourceTagId}
+                  emptyLabel="自动识别（按来源名称）"
+                />
+                <div className="hint">不选择时，若上方填写了来源，会自动按来源名称归入「来源网站」维度。</div>
               </div>
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row gap-8">
@@ -272,25 +378,52 @@ export function LibraryClient({
       ) : null}
 
       <div className="lib-layout">
-        <aside className="card card-pad lib-side" aria-label="内容分类">
+        <aside className="card card-pad lib-side" aria-label="多维度分类">
           <div className="section-head" style={{ marginBottom: 8 }}>
-            <h2 style={{ fontSize: 13.5 }}>内容分类</h2>
+            <h2 style={{ fontSize: 13.5 }}>多维度分类</h2>
           </div>
           <button
             type="button"
-            className={`lib-cat-item${activeCategoryId === null ? ' active' : ''}`}
-            onClick={() => setSelectedCategoryId(null)}
+            className={`lib-cat-item${activeDimensionCount === 0 ? ' active' : ''}`}
+            onClick={() => setSelectedDimensions({})}
           >
             <span className="lib-cat-name">全部内容</span>
             <span className="lib-cat-count">{contents.length}</span>
           </button>
-          {topCategories.length ? (
-            topCategories.map((node) => <CategoryNode key={node.id} node={node} depth={0} />)
-          ) : (
-            <div className="xsmall muted mt-8">分类标签为空，可在「标签管理」中新增根分类。</div>
-          )}
+          {groups.map((group) => {
+            const selectedId = selectedInGroup(group, selectedDimensions);
+            return (
+              <div key={group.key} style={{ marginTop: 12 }}>
+                <div
+                  className="row"
+                  style={{ alignItems: 'center', justifyContent: 'space-between', padding: '2px 8px 4px' }}
+                >
+                  <span className="xsmall muted" style={{ fontWeight: 650 }}>
+                    {group.name}
+                  </span>
+                  {selectedId ? (
+                    <button
+                      type="button"
+                      className="xsmall muted"
+                      style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}
+                      onClick={() => setSelectedDimensions((prev) => ({ ...prev, [group.key]: null }))}
+                    >
+                      清除
+                    </button>
+                  ) : null}
+                </div>
+                {group.top.length ? (
+                  group.top.map((node) => <DimensionNode key={node.id} group={group} node={node} depth={0} />)
+                ) : (
+                  <div className="xsmall muted" style={{ padding: '2px 8px' }}>
+                    暂无分类标签
+                  </div>
+                )}
+              </div>
+            );
+          })}
           <div className="xsmall muted mt-12" style={{ lineHeight: 1.7 }}>
-            一篇内容归属一个分类；点击分类可按其下所有子级筛选。分类树可在「标签管理」中增删、改名或继续加层级。
+            支持多维度同时分类：例如「内容分类」选新闻类型，「来源网站」选 Silicon Republic。每个维度单选，不同维度可组合筛选；分类树可在「标签管理」中增删、改名或继续加层级。
           </div>
         </aside>
 
@@ -308,7 +441,7 @@ export function LibraryClient({
             </div>
             <span className="small muted">
               共 {contents.length} 篇 · 当前显示 {filtered.length} 篇
-              {activeCategoryId ? ` · 已按分类筛选` : ''}
+              {activeDimensionCount ? ` · 已按 ${activeDimensionCount} 个维度筛选` : ''}
             </span>
           </div>
 
@@ -317,8 +450,8 @@ export function LibraryClient({
               <div className="lib-empty">
                 {contents.length === 0
                   ? '内容库还是空的，点击右上角「导入文章」添加第一篇。'
-                  : activeCategoryId
-                    ? '这个分类下还没有内容，换个分类或清除筛选试试。'
+                  : activeDimensionCount
+                    ? '当前组合筛选下还没有内容，清除部分维度或换个关键词试试。'
                     : '没有匹配的文章，换个关键词试试。'}
               </div>
             ) : (
@@ -333,11 +466,22 @@ export function LibraryClient({
                       <span>{item.source}</span>
                       <span>{item.publishedDate}</span>
                       <span>{item.wordCount} 词</span>
-                      <span className={`badge ${item.category ? 'badge-green' : 'badge-outline'}`}>
-                        分类 · {item.category ?? '未分类'}
-                      </span>
+                      {item.dimensions.map((dimension) =>
+                        dimension.label ? (
+                          <span
+                            key={dimension.rootKey}
+                            className={`badge ${dimension.rootKey === CONTENT_CATEGORY_ROOT_KEY ? 'badge-green' : 'badge-outline'}`}
+                            title={`${dimension.name}：${dimension.label}`}
+                          >
+                            {dimensionBadgeLabel(dimension)} · {dimension.label}
+                          </span>
+                        ) : null,
+                      )}
+                      {item.dimensions.every((dimension) => !dimension.label) ? (
+                        <span className="badge badge-outline">未分类</span>
+                      ) : null}
                       {item.tags
-                        .filter((t) => t.rootKey !== CONTENT_CATEGORY_ROOT_KEY)
+                        .filter((t) => !isContentDimensionRootKey(t.rootKey))
                         .map((t) => (
                           <span className="tag-pill" key={t.id} title={t.path}>
                             {t.name}

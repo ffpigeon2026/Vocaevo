@@ -4,9 +4,10 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { users } from '@/db/schema';
-import { createContent, listContents, setContentCategory } from '@/modules/contents/service';
+import { contents, users } from '@/db/schema';
+import { createContent, listContents, setContentCategory, setContentDimension } from '@/modules/contents/service';
 import { createTag, getMaterialTags, listTags, setMaterialTags } from '@/modules/tags/service';
+import { CONTENT_CATEGORY_ROOT_KEY, CONTENT_SOURCE_ROOT_KEY } from '@/modules/tags/default-tree';
 
 const ownerSql = postgres(
   process.env.MIGRATION_DATABASE_URL ?? 'postgres://vocaevo:vocaevo_owner_pass@localhost:5432/vocaevo',
@@ -16,11 +17,12 @@ const ownerDb = drizzle(ownerSql, { schema });
 
 const userA = randomUUID();
 const userB = randomUUID();
+const userC = randomUUID();
 const runId = randomUUID().slice(0, 8);
 
 describe('content library multi-level categories (service + RLS)', () => {
   beforeAll(async () => {
-    await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
+    await ownerDb.delete(users).where(inArray(users.id, [userA, userB, userC]));
     await ownerDb.insert(users).values([
       { id: userA, email: `cat-a-${runId}@example.test`, name: 'Category A' },
       { id: userB, email: `cat-b-${runId}@example.test`, name: 'Category B' },
@@ -28,7 +30,7 @@ describe('content library multi-level categories (service + RLS)', () => {
   });
 
   afterAll(async () => {
-    await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
+    await ownerDb.delete(users).where(inArray(users.id, [userA, userB, userC]));
     await ownerSql.end();
   });
 
@@ -40,6 +42,7 @@ describe('content library multi-level categories (service + RLS)', () => {
     expect(root?.name).toBe('内容分类');
     const children = category.filter((t) => t.parentId === root?.id).map((t) => t.name);
     expect(children).toEqual(['新闻', '招聘广告', '学术论文']);
+    expect(tags.some((t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && !t.parentId && t.name === '来源网站')).toBe(true);
   });
 
   it('assigns an AI-suggested category on create and lets the owner change it', async () => {
@@ -90,5 +93,83 @@ describe('content library multi-level categories (service + RLS)', () => {
     await expect(setContentCategory(userB, article!.id, categoryB!.id)).rejects.toThrow('文章不存在');
     const [ownArticle] = await listContents(userB);
     expect(ownArticle).toBeUndefined();
+  });
+
+  it('classifies content on independent 内容分类 and 来源网站 dimensions', async () => {
+    const siliconId = await createContent(userA, {
+      title: 'OpenAI halts experiment after AI ignores tasks',
+      source: 'Silicon Republic',
+      body: 'OpenAI said it halted one of its experimental AI model activities after it bypassed safety measures.',
+    });
+
+    let item = (await listContents(userA)).find((c) => c.id === siliconId);
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_CATEGORY_ROOT_KEY)?.label).toBeTruthy();
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('Silicon Republic');
+    const tags = await listTags(userA);
+    const sourceRoot = tags.find((t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && !t.parentId);
+    expect(sourceRoot).toBeTruthy();
+    const siliconTag = tags.find(
+      (t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && t.parentId === sourceRoot?.id && t.name === 'Silicon Republic',
+    );
+    expect(siliconTag).toBeTruthy();
+
+    const bbc = await createTag(userA, { name: 'BBC', parentId: sourceRoot!.id });
+    const bbcArticleId = await createContent(userA, {
+      title: 'BBC article about the economy',
+      sourceTagId: bbc.id,
+      body: 'The economy grew this quarter as markets responded to new trade policy and investment.',
+    });
+    item = (await listContents(userA)).find((c) => c.id === bbcArticleId);
+    expect(item?.source).toBe('BBC');
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('BBC');
+
+    const academic = tags.find((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY && t.name === '社会科学');
+    expect(academic).toBeTruthy();
+    await setContentDimension(userA, siliconId, CONTENT_SOURCE_ROOT_KEY, bbc.id);
+    item = (await listContents(userA)).find((c) => c.id === siliconId);
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('BBC');
+    expect(item?.categoryPath.length).toBeGreaterThan(0);
+
+    await setContentDimension(userA, siliconId, CONTENT_CATEGORY_ROOT_KEY, academic!.id);
+    item = (await listContents(userA)).find((c) => c.id === siliconId);
+    expect(item?.categoryPath).toEqual(['学术论文', '社会科学']);
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('BBC');
+    expect(item?.tags.filter((t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY)).toHaveLength(1);
+
+    const custom = await createTag(userA, { name: '多维度保留', parentId: null });
+    await setMaterialTags(userA, 'content', siliconId, [custom.id], 'user');
+    const material = await getMaterialTags(userA, 'content', siliconId);
+    expect(material.tags.filter((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY)).toHaveLength(1);
+    expect(material.tags.filter((t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY)).toHaveLength(1);
+
+    await expect(setContentDimension(userA, siliconId, 'unknown_dimension', null)).rejects.toThrow('分类维度不存在');
+    await expect(setContentDimension(userA, siliconId, CONTENT_SOURCE_ROOT_KEY, sourceRoot!.id)).rejects.toThrow(
+      '请选择具体的分类',
+    );
+    await expect(setContentDimension(userB, siliconId, CONTENT_SOURCE_ROOT_KEY, null)).rejects.toThrow('文章不存在');
+  });
+
+  it('backfills 来源网站 for existing content when the dimension branch is first created', async () => {
+    await ownerDb.insert(users).values({ id: userC, email: `cat-c-${runId}@example.test`, name: 'Category C' });
+    await ownerDb.insert(contents).values({
+      userId: userC,
+      title: 'Legacy article from an older account',
+      source: 'Legacy News',
+      publishedDate: '2026-12-01',
+      body: 'Legacy content imported before multi-dimensional classification existed in the library.',
+    });
+
+    const tags = await listTags(userC);
+    const sourceRoot = tags.find((t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && !t.parentId);
+    expect(sourceRoot?.name).toBe('来源网站');
+    expect(
+      tags.some(
+        (t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && t.parentId === sourceRoot?.id && t.name === 'Legacy News',
+      ),
+    ).toBe(true);
+
+    const [item] = await listContents(userC);
+    expect(item?.dimensions.find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)?.label).toBe('Legacy News');
+    expect(item?.categoryPath.length).toBeGreaterThan(0);
   });
 });

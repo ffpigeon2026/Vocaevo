@@ -2,8 +2,8 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { contents, knowledgeItems, lexiconItems, materialTags, sentenceItems, tags } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
 import type { MaterialType, TagSource } from '@/shared/types';
-import { CONTENT_CATEGORY_ROOT_KEY } from './default-tree';
-import { ensureContentCategoryTree } from './init';
+import { CONTENT_DIMENSION_KEYS } from './default-tree';
+import { ensureContentClassificationTree } from './init';
 import { buildPathMap } from './suggest';
 
 export type TagDto = {
@@ -46,7 +46,7 @@ function buildDtos(rows: Array<typeof tags.$inferSelect>, usage: Map<string, num
 
 export async function listTags(userId: string): Promise<TagDto[]> {
   return withUserTx(userId, async (tx) => {
-    await ensureContentCategoryTree(tx, userId);
+    await ensureContentClassificationTree(tx, userId);
     const rows = await tx
       .select()
       .from(tags)
@@ -237,7 +237,7 @@ export async function setMaterialTags(
       const exists = new Set(found.map((t) => t.id));
       validIds = ids.filter((id) => exists.has(id));
     }
-    // 内容库的分类标签由 setContentCategory 单独维护：通用标签保存不能顺带删掉它们。
+    // 内容库的多维度分类标签由 setContentDimension 单独维护：通用标签保存不能顺带删掉它们。
     let preservedCategories: Array<{ tagId: string; source: string }> = [];
     if (materialType === 'content') {
       const currentCategories = await tx
@@ -249,7 +249,7 @@ export async function setMaterialTags(
             eq(materialTags.userId, userId),
             eq(materialTags.materialType, 'content'),
             eq(materialTags.materialId, materialId),
-            eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY),
+            inArray(tags.rootKey, CONTENT_DIMENSION_KEYS),
           ),
         );
       preservedCategories = currentCategories.filter((c) => !validIds.includes(c.tagId));

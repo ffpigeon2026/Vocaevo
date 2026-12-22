@@ -31,7 +31,7 @@ npm run dev
 | 项目 | 演示环境 `APP_ENV=demo` | 生产环境 `APP_ENV=production` |
 | --- | --- | --- |
 | 用途 | 体验、演示、开发联调 | 真实使用 |
-| 初始数据 | `npm run db:seed` 写入演示用户、4 篇示例文章、词条、句子、小知识、卡片、阶段标签与 91 个标签（含 42 个「内容分类」多级分类标签） | `npm run db:migrate` 后**空库**；首次打开 `/login` 进入「首次使用 · 创建管理员账号」，仅创建管理员账号，系统保持空白；**不创建**演示文章 / 词条 / 句子 / 小知识 / 卡片 / 阶段标签 / 标签。部署时若需要内置标签模板，可显式设置 `INITIALIZE_DEFAULT_TAGS=true`（系统配置，非演示数据）。内容库的「内容分类」分支（新闻 / 招聘广告 / 学术论文及其子分类）属于核心系统配置，会在首次访问内容库 / 标签 / 阅读器时按需自动创建，并给尚未分类的既有文章补上 AI 推荐分类 |
+| 初始数据 | `npm run db:seed` 写入演示用户、4 篇示例文章、词条、句子、小知识、卡片、阶段标签与默认标签（含「内容分类」多级分类与「来源网站」维度） | `npm run db:migrate` 后**空库**；首次打开 `/login` 进入「首次使用 · 创建管理员账号」，仅创建管理员账号，系统保持空白；**不创建**演示文章 / 词条 / 句子 / 小知识 / 卡片 / 阶段标签 / 标签。部署时若需要内置标签模板，可显式设置 `INITIALIZE_DEFAULT_TAGS=true`（系统配置，非演示数据）。内容库的「内容分类」分支（新闻 / 招聘广告 / 学术论文及其子分类）与「来源网站」维度属于核心系统配置，会在首次访问内容库 / 标签 / 阅读器时按需自动创建，并给尚未分类的既有文章补上 AI 推荐分类与来源站点分类 |
 | 登录页 | 预填演示账号 `demo@vocaevo.local` / `vocaevo-demo`，显示演示说明 | 不预填、不显示演示账号；未初始化时显示管理员创建表单，初始化后显示普通登录表单 |
 | 界面标识 | 侧栏 / 顶栏 / 登录页显示「演示环境」 | 侧栏 / 顶栏 / 登录页显示「生产环境」 |
 | 演示数据脚本 | `npm run db:seed` 允许执行 | `npm run db:seed` **默认拒绝执行**（除非显式设置 `ALLOW_DEMO_SEED=true`，不建议） |
@@ -54,7 +54,7 @@ npm run start              # 或 Docker / VPS 进程管理器
 
 - **认证**：本地 `users` / `sessions` 表 + scrypt 密码哈希 + httpOnly 会话 Cookie；空库首次访问 `/login` 时创建第一个管理员账号；邀请制注册、找回密码、后续账号管理、Supabase Auth 尚未接入。
 - **多租户隔离**：业务表全部带 `user_id` 并启用 Postgres RLS；运行时使用 `NOBYPASSRLS` 角色 `vocaevo_app`，每个事务通过 `withUserTx` 设置 `app.user_id`；`npm test` 包含跨用户隔离集成测试。
-- **内容库**：多级分类库——左侧分类树来自统一标签树的「内容分类」分支，顶层为新闻、招聘广告、学术论文，各带默认子分类（题材 / 行业 / 学科，可继续加深层级）；点击分类按子级汇总筛选，列表显示分类徽章；支持搜索、手动粘贴入库、URL 抓取（Readability + linkedom，带 SSRF 基础防护；失败可改手动粘贴），导入时可选内容分类（不选则按标题与正文做本地规则推荐）；阅读器可随时调整内容分类，通用标签保存不会覆盖分类。
+- **内容库**：多维度分类库——左侧按统一标签树中的分类维度筛选：内容分类（`content_category`，新闻 / 招聘广告 / 学术论文及各子类，如新闻类型）与来源网站（`content_source`，如 Silicon Republic），每个维度单选、不同维度可同时归属并组合筛选；点击分类按其子级汇总计数并筛选，列表显示各维度分类徽章；支持搜索、手动粘贴入库、URL 抓取（Readability + linkedom，并自动识别 WordPress 站点、通过其 REST API 提取正文，带 SSRF 基础防护；失败可改手动粘贴），导入时可选择各维度分类（内容分类不选则按标题与正文做本地规则推荐，来源网站不选则按文章站点 / 来源名称自动归类）；阅读器可随时调整各维度分类，通用标签保存不会覆盖维度分类。
 - **对象存储（本地 Silo / 线上 R2）**：`StorageAdapter` 支持 `s3`（AWS SDK v3，连接本地 Silo 或 Cloudflare R2）与 `local`（本地文件系统）两种驱动；URL 导入会保存清洗后的原页快照 `snapshot.html` 到对象存储并记录 `snapshot_key`；阅读器「阅读信息」显示「查看快照」，通过鉴权 + 严格 CSP + 全沙箱 iframe 预览。
 - **阅读器**：正文按段渲染、已保存句子高亮、拖选文字弹出操作条：
   - 加入词条（自动创建 FSRS 卡片 + AI 推荐标签）
@@ -128,7 +128,7 @@ npm run cloud:verify -- "<bundle 目录>"
 | `npm run start` | 运行生产构建 |
 | `npm run lint` | ESLint（Next 16 flat config） |
 | `npm run typecheck` | TypeScript 检查 |
-| `npm run test` | Vitest：标签推荐 / 快照清洗 / 环境区分 / 存储 key 单测 + 本地存储适配器 + RLS 跨用户集成测试 + 内容库多级分类集成测试（自动分类、分类保存隔离）+ Silo S3 适配器 POC（Silo 不可达时自动跳过；需要本地 Postgres 已迁移） |
+| `npm run test` | Vitest：标签推荐 / 快照清洗 / 环境区分 / 存储 key 单测 + 本地存储适配器 + RLS 跨用户集成测试 + 内容库多维度分类集成测试（自动分类、来源站点归类、维度独立保存与隔离）+ Silo S3 适配器 POC（Silo 不可达时自动跳过；需要本地 Postgres 已迁移） |
 | `npm run db:generate` | 用 Drizzle Kit 从 `src/db/schema.ts` 生成迁移（当前初始化为手写 SQL 迁移 `drizzle/0000_init.sql`） |
 | `npm run db:migrate` | 应用 `drizzle/*.sql` 迁移（owner 连接） |
 | `npm run db:seed` | 重置并写入演示用户 / 4 篇文章 / 91 个标签（含内容分类多级分支：42 个节点）/ 词条、句子、小知识、卡片、阶段标签 |

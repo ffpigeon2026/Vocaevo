@@ -1613,6 +1613,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .tag-row.root-kb .tag-dot { background: #b96d15; }
 .tag-row.root-other .tag-dot { background: #7a5ea8; }
 .tag-row.root-category .tag-dot { background: #1f6f54; }
+.tag-row.root-source .tag-dot { background: #b96d15; }
 
 /* 内容库：多级分类侧栏 + 列表 */
 .lib-layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 18px; align-items: start; }

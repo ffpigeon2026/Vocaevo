@@ -2,8 +2,15 @@ import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { contents, knowledgeItems, lexiconItems, materialTags, sentenceItems, tags } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import { addMaterialTag, materialSubject, suggestedMaterialTags } from '@/modules/tags/service';
-import { CONTENT_CATEGORY_ROOT_KEY, CONTENT_CATEGORY_ROOT_NAME } from '@/modules/tags/default-tree';
-import { ensureContentCategoryTree } from '@/modules/tags/init';
+import {
+  CONTENT_CATEGORY_ROOT_KEY,
+  CONTENT_CATEGORY_ROOT_NAME,
+  CONTENT_DIMENSIONS,
+  CONTENT_SOURCE_ROOT_KEY,
+  getContentDimension,
+  type ContentDimensionRootKey,
+} from '@/modules/tags/default-tree';
+import { ensureContentClassificationTree, ensureDimensionTag } from '@/modules/tags/init';
 import { suggestArticleTagPaths, suggestContentCategoryPath } from '@/modules/tags/suggest';
 import { countWords, extractArticleFromUrl } from '@/modules/ingest/extract';
 import { getStorage } from '@/modules/storage';
@@ -28,20 +35,50 @@ export type ContentListItem = typeof contents.$inferSelect & {
   category: string | null;
   /** 分类路径各层名称（不含根节点），用于树形筛选与逐级展示 */
   categoryPath: string[];
+  /** 多维度分类：每个维度当前选中的分类标签（内容分类、来源网站……） */
+  dimensions: ContentDimensionValue[];
 };
 
-function pickCategory(categoryTags: ContentTagDto[]): Pick<ContentListItem, 'categoryId' | 'category' | 'categoryPath'> {
-  if (!categoryTags.length) return { categoryId: null, category: null, categoryPath: [] };
-  const deepest = categoryTags.reduce((best, cur) => (cur.path.length > best.path.length ? cur : best));
-  const parts = deepest.path.split(' / ');
-  const relative = parts[0] === CONTENT_CATEGORY_ROOT_NAME ? parts.slice(1) : parts;
-  return { categoryId: deepest.id, category: relative.join(' / ') || null, categoryPath: relative };
+export type ContentDimensionValue = {
+  rootKey: ContentDimensionRootKey;
+  name: string;
+  tagId: string | null;
+  /** 去掉维度根节点后的展示路径，如 ['新闻', '科技/发明'] 或 ['Silicon Republic'] */
+  path: string[];
+  label: string | null;
+};
+
+function pickDimension(tags: ContentTagDto[], rootKey: ContentDimensionRootKey, name: string): ContentDimensionValue {
+  const candidates = tags.filter((t) => t.rootKey === rootKey);
+  const deepest = candidates.reduce<ContentTagDto | null>((best, cur) => {
+    const curDepth = cur.path.split(' / ').length;
+    const bestDepth = best ? best.path.split(' / ').length : 0;
+    return curDepth > bestDepth ? cur : best;
+  }, null);
+  const parts = deepest ? deepest.path.split(' / ') : [];
+  const relative = parts[0] === name ? parts.slice(1) : parts;
+  return {
+    rootKey,
+    name,
+    tagId: deepest?.id ?? null,
+    path: relative,
+    label: relative.join(' / ') || null,
+  };
+}
+
+function buildDimensions(tags: ContentTagDto[]): ContentDimensionValue[] {
+  return CONTENT_DIMENSIONS.map((dimension) => pickDimension(tags, dimension.key, dimension.name));
+}
+
+function pickCategory(tags: ContentTagDto[]): Pick<ContentListItem, 'categoryId' | 'category' | 'categoryPath'> {
+  const dimension = pickDimension(tags, CONTENT_CATEGORY_ROOT_KEY, CONTENT_CATEGORY_ROOT_NAME);
+  return { categoryId: dimension.tagId, category: dimension.label, categoryPath: dimension.path };
 }
 
 async function tagsForContents(userId: string, contentIds: string[]) {
   if (!contentIds.length) return new Map<string, { tags: ContentTagDto[]; source: TagSource }>();
   return withUserTx(userId, async (tx) => {
-    await ensureContentCategoryTree(tx, userId);
+    await ensureContentClassificationTree(tx, userId);
     const allTags = await tx.select().from(tags).where(eq(tags.userId, userId));
     const byId = new Map(allTags.map((t) => [t.id, t]));
     const rows = await tx
@@ -104,7 +141,14 @@ export async function listContents(userId: string): Promise<ContentListItem[]> {
     const info = tagMap.get(row.id) ?? { tags: [], source: 'ai' as TagSource };
     const topic = info.tags.find((t) => t.rootKey === 'reading_topic')?.name ?? null;
     const category = pickCategory(info.tags.filter((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY));
-    return { ...row, tags: info.tags, tagSource: info.source, topic, ...category };
+    return {
+      ...row,
+      tags: info.tags,
+      tagSource: info.source,
+      topic,
+      ...category,
+      dimensions: buildDimensions(info.tags),
+    };
   });
 }
 
@@ -123,6 +167,7 @@ export async function createContent(
     publishedDate?: string;
     cefr?: string | null;
     categoryId?: string | null;
+    sourceTagId?: string | null;
   },
 ): Promise<string> {
   const title = input.title.trim();
@@ -131,9 +176,32 @@ export async function createContent(
   if (body.length < 20) throw new Error('正文太短，至少需要 20 个字符');
   if (body.length > 200_000) throw new Error('正文太长，最多 20 万字符');
   const publishedDate = input.publishedDate || new Date().toISOString().slice(0, 10);
-  const source = input.source?.trim() || '手动粘贴';
   return withUserTx(userId, async (tx) => {
-    await ensureContentCategoryTree(tx, userId);
+    await ensureContentClassificationTree(tx, userId);
+    const rawSource = input.source?.trim() ?? '';
+    let sourceTagId: string | null = null;
+    let sourceFromUser = false;
+    let selectedSourceName: string | null = null;
+    if (input.sourceTagId) {
+      const [sourceTag] = await tx
+        .select()
+        .from(tags)
+        .where(
+          and(
+            eq(tags.id, input.sourceTagId),
+            eq(tags.userId, userId),
+            eq(tags.rootKey, CONTENT_SOURCE_ROOT_KEY),
+          ),
+        )
+        .limit(1);
+      if (!sourceTag) throw new Error('来源网站不存在');
+      if (!sourceTag.parentId) throw new Error('请选择具体的来源网站');
+      sourceTagId = sourceTag.id;
+      selectedSourceName = sourceTag.name;
+      sourceFromUser = true;
+    }
+    const source =
+      rawSource && rawSource !== '手动粘贴' ? rawSource : selectedSourceName ?? (rawSource || '手动粘贴');
     const [row] = await tx
       .insert(contents)
       .values({
@@ -178,6 +246,12 @@ export async function createContent(
     if (categoryTagId) {
       await addMaterialTag(tx, userId, 'content', row.id, categoryTagId, categorySource);
     }
+    if (!sourceTagId && source !== '手动粘贴') {
+      sourceTagId = await ensureDimensionTag(tx, userId, CONTENT_SOURCE_ROOT_KEY, source);
+    }
+    if (sourceTagId) {
+      await addMaterialTag(tx, userId, 'content', row.id, sourceTagId, sourceFromUser ? 'user' : 'ai');
+    }
     return row.id;
   });
 }
@@ -186,6 +260,7 @@ export async function importContentFromUrl(
   userId: string,
   url: string,
   categoryId?: string | null,
+  sourceTagId?: string | null,
 ): Promise<string> {
   const article = await extractArticleFromUrl(url);
   const id = await createContent(userId, {
@@ -194,6 +269,7 @@ export async function importContentFromUrl(
     sourceUrl: article.sourceUrl,
     body: article.body,
     categoryId,
+    sourceTagId,
   });
   if (article.snapshotHtml) {
     const key = `users/${userId}/contents/${id}/snapshot.html`;
@@ -217,24 +293,28 @@ export async function importContentFromUrl(
 }
 
 /**
- * 调整一篇文章在内容库多级分类中的位置。内容分类分支下的标签最多保留一个，
- * 与「阅读题材」等其他多维标签互不影响。
+ * 调整一篇文章在某个内容分类维度下的归属（如内容分类、来源网站）。
+ * 同一维度下最多保留一个标签，不同维度之间互不影响，也与「阅读题材」等
+ * 通用标签互不影响。
  */
-export async function setContentCategory(
+export async function setContentDimension(
   userId: string,
   contentId: string,
-  categoryId: string | null,
+  rootKey: string,
+  tagId: string | null,
 ): Promise<void> {
+  const dimension = getContentDimension(rootKey);
+  if (!dimension) throw new Error('分类维度不存在');
   await withUserTx(userId, async (tx) => {
-    await ensureContentCategoryTree(tx, userId);
+    await ensureContentClassificationTree(tx, userId);
     const subject = await materialSubject(tx, userId, 'content', contentId);
     if (!subject) throw new Error('文章不存在');
-    const categoryTags = await tx
+    const dimensionTags = await tx
       .select({ id: tags.id })
       .from(tags)
-      .where(and(eq(tags.userId, userId), eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY)));
-    const categoryIds = categoryTags.map((t) => t.id);
-    if (categoryIds.length) {
+      .where(and(eq(tags.userId, userId), eq(tags.rootKey, rootKey)));
+    const dimensionIds = dimensionTags.map((t) => t.id);
+    if (dimensionIds.length) {
       await tx
         .delete(materialTags)
         .where(
@@ -242,26 +322,34 @@ export async function setContentCategory(
             eq(materialTags.userId, userId),
             eq(materialTags.materialType, 'content'),
             eq(materialTags.materialId, contentId),
-            inArray(materialTags.tagId, categoryIds),
+            inArray(materialTags.tagId, dimensionIds),
           ),
         );
     }
-    if (!categoryId) return;
+    if (!tagId) return;
     const [target] = await tx
       .select()
       .from(tags)
-      .where(and(eq(tags.id, categoryId), eq(tags.userId, userId), eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY)))
+      .where(and(eq(tags.id, tagId), eq(tags.userId, userId), eq(tags.rootKey, rootKey)))
       .limit(1);
-    if (!target) throw new Error('内容分类不存在');
+    if (!target) throw new Error(`${dimension.name}不存在`);
     if (!target.parentId) throw new Error('请选择具体的分类');
     await tx.insert(materialTags).values({
       userId,
       materialType: 'content',
       materialId: contentId,
-      tagId: categoryId,
+      tagId,
       source: 'user',
     });
   });
+}
+
+export async function setContentCategory(
+  userId: string,
+  contentId: string,
+  categoryId: string | null,
+): Promise<void> {
+  return setContentDimension(userId, contentId, CONTENT_CATEGORY_ROOT_KEY, categoryId);
 }
 
 export async function updateContentProgress(userId: string, id: string, progress: number): Promise<void> {

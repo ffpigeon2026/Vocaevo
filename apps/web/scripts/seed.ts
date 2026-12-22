@@ -136,11 +136,17 @@ const WORDS: SeedWord[] = [
 ];
 
 const ARTICLE_TAGS: Record<string, string[]> = {
-  c1: ['cat_news_edu', 'topic_edu_lang', 'lang_expr_writing'],
-  c2: ['cat_news_env', 'topic_env'],
+  c1: ['cat_news_edu', 'source_daily_lens', 'topic_edu_lang', 'lang_expr_writing'],
+  c2: ['cat_news_env', 'source_northern_review', 'topic_env'],
   c4: ['cat_news_history', 'topic_history'],
-  c6: ['cat_news_society', 'topic_society'],
+  c6: ['cat_news_society', 'source_civic_journal', 'topic_society'],
 };
+
+const DEMO_SOURCES: Array<{ key: string; name: string }> = [
+  { key: 'source_daily_lens', name: 'The Daily Lens' },
+  { key: 'source_northern_review', name: 'Northern Review' },
+  { key: 'source_civic_journal', name: 'Civic Journal' },
+];
 
 async function main() {
   const ownerSql = postgres(connectionString, { max: 1, prepare: false });
@@ -171,6 +177,19 @@ async function main() {
           rootKey: node.rootKey,
           name: node.name,
           sortOrder: i,
+        });
+      }
+      for (let i = 0; i < DEMO_SOURCES.length; i++) {
+        const source = DEMO_SOURCES[i]!;
+        const id = uuidFor(`tag:${source.key}`);
+        tagIdByKey.set(source.key, id);
+        await tx.insert(tags).values({
+          id,
+          userId: DEMO_USER_ID,
+          parentId: tagIdByKey.get('source') ?? null,
+          rootKey: 'content_source',
+          name: source.name,
+          sortOrder: DEFAULT_TAG_TREE.length + i,
         });
       }
 

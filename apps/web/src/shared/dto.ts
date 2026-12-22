@@ -28,6 +28,15 @@ export type ContentDto = {
   categoryId: string | null;
   category: string | null;
   categoryPath: string[];
+  dimensions: ContentDimensionDto[];
+};
+
+export type ContentDimensionDto = {
+  rootKey: string;
+  name: string;
+  tagId: string | null;
+  path: string[];
+  label: string | null;
 };
 
 export type ReaderWordDto = {

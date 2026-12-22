@@ -1,5 +1,7 @@
 export type ContentCategoryRootKey = 'content_category';
-export type TagRootKey = 'language' | 'reading_topic' | 'knowledge' | ContentCategoryRootKey;
+export type ContentSourceRootKey = 'content_source';
+export type ContentDimensionRootKey = ContentCategoryRootKey | ContentSourceRootKey;
+export type TagRootKey = 'language' | 'reading_topic' | 'knowledge' | ContentDimensionRootKey;
 
 export type DefaultTagNode = {
   key: string;
@@ -10,11 +12,37 @@ export type DefaultTagNode = {
 
 export const CONTENT_CATEGORY_ROOT_KEY: ContentCategoryRootKey = 'content_category';
 export const CONTENT_CATEGORY_ROOT_NAME = '内容分类';
+export const CONTENT_SOURCE_ROOT_KEY: ContentSourceRootKey = 'content_source';
+export const CONTENT_SOURCE_ROOT_NAME = '来源网站';
+
+/**
+ * Reading materials can be classified along several independent dimensions.
+ * Each dimension is a root branch in the unified tag tree; a content item may
+ * hold at most one tag per dimension (enforced by setContentDimension).
+ */
+export const CONTENT_DIMENSIONS: ReadonlyArray<{
+  key: ContentDimensionRootKey;
+  name: string;
+}> = [
+  { key: CONTENT_CATEGORY_ROOT_KEY, name: CONTENT_CATEGORY_ROOT_NAME },
+  { key: CONTENT_SOURCE_ROOT_KEY, name: CONTENT_SOURCE_ROOT_NAME },
+];
+export const CONTENT_DIMENSION_KEYS: ContentDimensionRootKey[] = CONTENT_DIMENSIONS.map((d) => d.key);
+
+export function isContentDimensionRootKey(value: string | null | undefined): value is ContentDimensionRootKey {
+  return value != null && (CONTENT_DIMENSION_KEYS as string[]).includes(value);
+}
+
+export function getContentDimension(rootKey: string | null | undefined) {
+  return CONTENT_DIMENSIONS.find((d) => d.key === rootKey) ?? null;
+}
 
 export const DEFAULT_TAG_TREE: DefaultTagNode[] = [
   // 内容库的多级分类：顶层是内容类型（新闻 / 招聘广告 / 学术论文），下面是按题材、行业、学科细分的子分类。
   // 分类节点同样存于统一标签树，用户可在「标签管理」中继续增删、改名或多加层级。
   { key: 'category', name: CONTENT_CATEGORY_ROOT_NAME, parentKey: null, rootKey: 'content_category' },
+  // 多维度分类：来源网站维度（例如 Silicon Republic），导入时按文章站点自动归类。
+  { key: 'source', name: CONTENT_SOURCE_ROOT_NAME, parentKey: null, rootKey: 'content_source' },
   { key: 'cat_news', name: '新闻', parentKey: 'category', rootKey: 'content_category' },
   { key: 'cat_news_world', name: '时政/国际', parentKey: 'cat_news', rootKey: 'content_category' },
   { key: 'cat_news_business', name: '经济/商业', parentKey: 'cat_news', rootKey: 'content_category' },
