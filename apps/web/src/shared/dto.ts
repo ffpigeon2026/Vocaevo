@@ -65,12 +65,22 @@ export type ReaderKnowledgeDto = {
   content: string;
 };
 
+export type ReaderAnnotationDto = {
+  id: string;
+  paragraphIndex: number;
+  startOffset: number;
+  endOffset: number;
+  quote: string;
+  comment: string;
+};
+
 export type ReaderDataDto = {
   content: ContentDto;
   words: ReaderWordDto[];
   sentences: ReaderSentenceDto[];
   knowledge: ReaderKnowledgeDto[];
-  counts: { words: number; sentences: number; knowledge: number };
+  annotations: ReaderAnnotationDto[];
+  counts: { words: number; sentences: number; knowledge: number; annotations: number };
 };
 
 export type NotebookWordDto = {

@@ -1,7 +1,8 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
+  contentAnnotations,
   contents,
   knowledgeItems,
   lexiconItems,
@@ -10,6 +11,7 @@ import {
   tags,
 } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
+import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
   generateKnowledge,
   lookupWordDetailed,
@@ -23,6 +25,7 @@ import {
   suggestSentenceTagPaths,
   suggestWordTagPaths,
 } from '@/modules/tags/suggest';
+import type { ReaderAnnotationDto } from '@/shared/dto';
 import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
 
 export const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'] as const;
@@ -402,4 +405,127 @@ export async function readerKnowledgeForReview(userId: string) {
   return withUserTx(userId, async (tx) =>
     tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)).limit(5),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Word-style reader annotations（批注）: plain margin notes anchored to a
+// selection in one paragraph. They are not vocabulary/sentences/knowledge and
+// never create FSRS cards or enter the review queue.
+// ---------------------------------------------------------------------------
+
+const annotationSelect = {
+  id: contentAnnotations.id,
+  paragraphIndex: contentAnnotations.paragraphIndex,
+  startOffset: contentAnnotations.startOffset,
+  endOffset: contentAnnotations.endOffset,
+  quote: contentAnnotations.quote,
+  comment: contentAnnotations.comment,
+};
+
+function normalizeAnnotationComment(raw: string): string {
+  const comment = raw.replace(/\r\n/g, '\n').trim();
+  if (!comment) throw new Error('请填写批注内容');
+  if (comment.length > 2000) throw new Error('批注内容太长，最多 2000 个字符');
+  return comment;
+}
+
+export async function listContentAnnotations(
+  userId: string,
+  contentId: string,
+): Promise<ReaderAnnotationDto[]> {
+  return withUserTx(userId, async (tx) =>
+    tx
+      .select(annotationSelect)
+      .from(contentAnnotations)
+      .where(and(eq(contentAnnotations.userId, userId), eq(contentAnnotations.contentId, contentId)))
+      .orderBy(
+        asc(contentAnnotations.paragraphIndex),
+        asc(contentAnnotations.startOffset),
+        asc(contentAnnotations.createdAt),
+      ),
+  );
+}
+
+export async function createContentAnnotation(
+  userId: string,
+  input: {
+    contentId: string;
+    paragraphIndex: number;
+    startOffset: number;
+    endOffset: number;
+    comment: string;
+  },
+): Promise<ReaderAnnotationDto> {
+  const comment = normalizeAnnotationComment(input.comment);
+  return withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) throw new Error('文章不存在');
+    const paragraphs = splitParagraphs(content.body);
+    const paragraph = paragraphs[input.paragraphIndex];
+    if (paragraph === undefined) throw new Error('批注所在段落不存在，请刷新页面后重试');
+    const { startOffset, endOffset } = input;
+    if (
+      !Number.isInteger(startOffset) ||
+      !Number.isInteger(endOffset) ||
+      startOffset < 0 ||
+      endOffset > paragraph.length ||
+      startOffset >= endOffset
+    ) {
+      throw new Error('批注选区无效，请重新选择文字');
+    }
+    const quote = paragraph.slice(startOffset, endOffset);
+    if (!quote.trim()) throw new Error('请选择要批注的文字');
+    if (quote.length > 500) throw new Error('批注选区太长，最多 500 个字符');
+    const [row] = await tx
+      .insert(contentAnnotations)
+      .values({
+        userId,
+        contentId: input.contentId,
+        paragraphIndex: input.paragraphIndex,
+        startOffset,
+        endOffset,
+        quote,
+        comment,
+      })
+      .returning(annotationSelect);
+    if (!row) throw new Error('保存批注失败');
+    return row;
+  });
+}
+
+export async function updateContentAnnotation(
+  userId: string,
+  id: string,
+  input: { comment: string },
+): Promise<ReaderAnnotationDto> {
+  const comment = normalizeAnnotationComment(input.comment);
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: contentAnnotations.id })
+      .from(contentAnnotations)
+      .where(and(eq(contentAnnotations.id, id), eq(contentAnnotations.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('批注不存在');
+    const [row] = await tx
+      .update(contentAnnotations)
+      .set({ comment, updatedAt: new Date() })
+      .where(and(eq(contentAnnotations.id, id), eq(contentAnnotations.userId, userId)))
+      .returning(annotationSelect);
+    if (!row) throw new Error('批注不存在');
+    return row;
+  });
+}
+
+export async function deleteContentAnnotation(
+  userId: string,
+  id: string,
+): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(contentAnnotations)
+      .where(and(eq(contentAnnotations.id, id), eq(contentAnnotations.userId, userId)))
+      .returning({ id: contentAnnotations.id });
+    if (!deleted) throw new Error('批注不存在');
+    return { id: deleted.id };
+  });
 }

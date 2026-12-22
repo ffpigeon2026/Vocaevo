@@ -155,6 +155,30 @@ export const knowledgeItems = pgTable(
   (t) => [index('knowledge_user_idx').on(t.userId, t.createdAt)],
 );
 
+export const contentAnnotations = pgTable(
+  'content_annotations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').notNull().references(() => contents.id, { onDelete: 'cascade' }),
+    paragraphIndex: integer('paragraph_index').notNull(),
+    startOffset: integer('start_offset').notNull(),
+    endOffset: integer('end_offset').notNull(),
+    quote: text('quote').notNull(),
+    comment: text('comment').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('content_annotations_user_content_idx').on(
+      t.userId,
+      t.contentId,
+      t.paragraphIndex,
+      t.startOffset,
+    ),
+  ],
+);
+
 export const cards = pgTable(
   'cards',
   {

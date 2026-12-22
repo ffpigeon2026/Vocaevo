@@ -1,14 +1,35 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, ExternalLink, Plus, Sparkles, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
-import { buildWordMatcher, escapeRegex, splitByWordMatches, type WordMatcher } from '@/modules/reader/highlight';
+import { resolveAnnotationRange, type AnnotationRange } from '@/modules/reader/annotations';
+import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
@@ -16,61 +37,128 @@ import {
   isContentDimensionRootKey,
 } from '@/modules/tags/default-tree';
 import type { DimensionTagGroup } from '@/modules/tags/dimensions';
-import type { ReaderDataDto } from '@/shared/dto';
+import type { ReaderAnnotationDto, ReaderDataDto } from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
 
-type PopupState = { x: number; y: number; text: string; context: string };
+type SelectionAnchor = { paragraphIndex: number; startOffset: number; endOffset: number };
+type PopupState = {
+  x: number;
+  y: number;
+  text: string;
+  context: string;
+  anchor: SelectionAnchor | null;
+};
 type KnowledgeBlock = { type: string; text: string };
-
-function renderHighlightedWords(text: string, matcher: WordMatcher | null) {
-  return splitByWordMatches(text, matcher).map((part, index) =>
-    part.lemma ? (
-      <mark
-        className="word saved"
-        key={`${index}-${part.text.slice(0, 8)}`}
-        title={`已加入词条：${part.lemma}`}
-      >
-        {part.text}
-      </mark>
-    ) : (
-      <Fragment key={`${index}-${part.text.slice(0, 8)}`}>{part.text}</Fragment>
-    ),
-  );
-}
+type ResolvedAnnotation = { id: string; start: number; end: number };
+type AnnotationModalState =
+  | {
+      mode: 'create';
+      quote: string;
+      paragraphIndex: number;
+      startOffset: number;
+      endOffset: number;
+    }
+  | { mode: 'edit'; id: string; quote: string };
 
 function ParagraphText({
   text,
   sentences,
   words,
+  annotations = [],
+  activeAnnotationId = null,
+  onAnnotationClick,
 }: {
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
+  annotations?: ResolvedAnnotation[];
+  activeAnnotationId?: string | null;
+  onAnnotationClick?: (id: string) => void;
 }) {
-  const sentenceMarks = useMemo(
-    () =>
-      sentences
-        .map((s) => s.text)
-        .filter((s) => s && text.includes(s))
-        .sort((a, b) => b.length - a.length),
-    [text, sentences],
-  );
+  const sentenceSpans = useMemo(() => {
+    const sentenceMarks = sentences
+      .map((s) => s.text)
+      .filter((s) => s && text.includes(s))
+      .sort((a, b) => b.length - a.length);
+    if (!sentenceMarks.length) return [] as AnnotationRange[];
+    const regex = new RegExp(sentenceMarks.map(escapeRegex).join('|'), 'g');
+    const spans: AnnotationRange[] = [];
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (!match[0]) {
+        regex.lastIndex += 1;
+        continue;
+      }
+      spans.push({ start: match.index, end: match.index + match[0].length });
+    }
+    return spans;
+  }, [text, sentences]);
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
-  if (!sentenceMarks.length) return <>{renderHighlightedWords(text, wordMatcher)}</>;
-  const regex = new RegExp(`(${sentenceMarks.map(escapeRegex).join('|')})`, 'g');
-  const parts = text.split(regex);
+  const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
+
+  if (!sentenceSpans.length && !wordSpans.length && !annotations.length) {
+    return <>{text}</>;
+  }
+
+  const boundaries = new Set<number>([0, text.length]);
+  for (const span of sentenceSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
+  }
+  for (const span of wordSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
+  }
+  for (const annotation of annotations) {
+    boundaries.add(annotation.start);
+    boundaries.add(annotation.end);
+  }
+  const points = Array.from(boundaries)
+    .filter((point) => point >= 0 && point <= text.length)
+    .sort((a, b) => a - b);
+
   return (
     <>
-      {parts.map((part, index) =>
-        sentenceMarks.includes(part) ? (
-          <mark className="sentence-mark" key={`${index}-${part.slice(0, 8)}`}>
-            {renderHighlightedWords(part, wordMatcher)}
+      {points.slice(0, -1).map((start, index) => {
+        const end = points[index + 1]!;
+        if (end <= start) return null;
+        const segment = text.slice(start, end);
+        const word = wordSpans.find((span) => span.start <= start && span.end >= end);
+        const inSentence = sentenceSpans.some((span) => span.start <= start && span.end >= end);
+        const coveringAnnotations = annotations.filter(
+          (annotation) => annotation.start <= start && annotation.end >= end,
+        );
+
+        let node: ReactNode = word ? (
+          <mark className="word saved" title={`已加入词条：${word.lemma}`}>
+            {segment}
           </mark>
         ) : (
-          <Fragment key={`${index}-${part.slice(0, 8)}`}>{renderHighlightedWords(part, wordMatcher)}</Fragment>
-        ),
-      )}
+          segment
+        );
+        if (inSentence) {
+          node = <mark className="sentence-mark">{node}</mark>;
+        }
+        for (const annotation of coveringAnnotations) {
+          const active = annotation.id === activeAnnotationId;
+          node = (
+            <mark
+              key={`${annotation.id}-${start}`}
+              className={`annotation-mark${active ? ' active' : ''}`}
+              data-annotation-mark={annotation.id}
+              title="批注：点击查看右侧批注"
+              onClick={(event) => {
+                event.stopPropagation();
+                onAnnotationClick?.(annotation.id);
+              }}
+            >
+              {node}
+            </mark>
+          );
+        }
+        return <Fragment key={`${start}-${end}`}>{node}</Fragment>;
+      })}
     </>
   );
 }
@@ -103,9 +191,105 @@ export function ReaderClient({
   const [savingKnowledge, setSavingKnowledge] = useState(false);
   const [modalError, setModalError] = useState('');
 
-  const paragraphs = splitParagraphs(content.body);
+  const [annotationsVisible, setAnnotationsVisible] = useState(true);
+  const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
+  const [annotationModal, setAnnotationModal] = useState<AnnotationModalState | null>(null);
+  const [annotationText, setAnnotationText] = useState('');
+  const [annotationError, setAnnotationError] = useState('');
+  const [savingAnnotation, setSavingAnnotation] = useState(false);
+  const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const cardRefs = useRef(new Map<string, HTMLDivElement>());
+  const [layoutTick, setLayoutTick] = useState(0);
+
+  const annotations = useMemo(() => data.annotations ?? [], [data.annotations]);
+  const paragraphs = useMemo(() => splitParagraphs(content.body), [content.body]);
+  const showAnnotations = annotationsVisible && annotations.length > 0;
+  const annotationsByParagraph = useMemo(() => {
+    const map = new Map<number, ResolvedAnnotation[]>();
+    for (const annotation of annotations) {
+      const paragraph = paragraphs[annotation.paragraphIndex];
+      if (paragraph === undefined) continue;
+      const range = resolveAnnotationRange(paragraph, annotation);
+      if (!range) continue;
+      const list = map.get(annotation.paragraphIndex) ?? [];
+      list.push({ id: annotation.id, start: range.start, end: range.end });
+      map.set(annotation.paragraphIndex, list);
+    }
+    return map;
+  }, [annotations, paragraphs]);
   const hasTranslationTools =
     Boolean(content.sourceUrl) || content.paragraphTranslations.some((translation) => Boolean(translation?.trim()));
+
+  useEffect(() => {
+    if (!showAnnotations) return;
+    const bump = () => setLayoutTick((tick) => tick + 1);
+    window.addEventListener('resize', bump);
+    let observer: ResizeObserver | null = null;
+    const workspace = railRef.current?.parentElement;
+    if (typeof ResizeObserver !== 'undefined' && workspace) {
+      observer = new ResizeObserver(bump);
+      observer.observe(workspace);
+    }
+    return () => {
+      window.removeEventListener('resize', bump);
+      observer?.disconnect();
+    };
+  }, [showAnnotations]);
+
+  useLayoutEffect(() => {
+    if (!showAnnotations) return;
+    const rail = railRef.current;
+    const workspace = rail?.parentElement;
+    if (!rail || !workspace) return;
+    const railRect = rail.getBoundingClientRect();
+    const ordered = [...annotations].sort(
+      (a, b) =>
+        a.paragraphIndex - b.paragraphIndex ||
+        a.startOffset - b.startOffset ||
+        a.id.localeCompare(b.id),
+    );
+    let cursor = 14;
+    let maxBottom = 0;
+    for (const annotation of ordered) {
+      const mark = workspace.querySelector<HTMLElement>(
+        `[data-annotation-mark="${annotation.id}"]`,
+      );
+      const card = cardRefs.current.get(annotation.id);
+      let desired = cursor;
+      let anchorY: number | null = null;
+      if (mark) {
+        const rect = mark.getBoundingClientRect();
+        anchorY = rect.top - railRect.top + Math.min(rect.height / 2, 12);
+        desired = Math.max(14, anchorY - 28);
+      }
+      const height = card?.getBoundingClientRect().height ?? 84;
+      const top = Math.max(desired, cursor);
+      if (card) card.style.top = `${top}px`;
+      cursor = top + height + 12;
+      maxBottom = Math.max(maxBottom, top + height);
+
+      const link = workspace.querySelector<SVGGElement>(
+        `[data-annotation-link="${annotation.id}"]`,
+      );
+      if (link) {
+        const path = link.querySelector('path');
+        const circle = link.querySelector('circle');
+        if (anchorY === null || !path || !circle) {
+          link.style.display = 'none';
+        } else {
+          link.style.display = '';
+          const cardY = top + 18;
+          path.setAttribute(
+            'd',
+            `M 0 ${anchorY} C 8 ${anchorY}, 10 ${cardY}, 24 ${cardY}`,
+          );
+          circle.setAttribute('cy', String(anchorY));
+        }
+      }
+    }
+    rail.style.minHeight = `${maxBottom + 16}px`;
+  }, [showAnnotations, annotations, layoutTick, paperSize, openTranslations, paragraphs]);
 
   useEffect(() => {
     if (!popup) return;
@@ -121,6 +305,42 @@ export function ReaderClient({
   function clearSelection() {
     setPopup(null);
     window.getSelection()?.removeAllRanges();
+  }
+
+  const handleAnnotationMarkClick = useCallback((id: string) => {
+    setActiveAnnotationId(id);
+    cardRefs.current.get(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, []);
+
+  function captureSelectionAnchor(paragraphEl: HTMLElement | null): SelectionAnchor | null {
+    if (!paragraphEl) return null;
+    const index = Number(paragraphEl.dataset.paragraphIndex);
+    if (!Number.isInteger(index) || index < 0 || index >= paragraphs.length) return null;
+    const raw = paragraphs[index]!;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const startNode = range.startContainer;
+    const endNode = range.endContainer;
+    const startElement =
+      startNode.nodeType === 3 ? startNode.parentElement : (startNode as Element);
+    const endElement = endNode.nodeType === 3 ? endNode.parentElement : (endNode as Element);
+    if (!startElement || !endElement) return null;
+    if (
+      startElement.closest('p[data-paragraph-index]') !== paragraphEl ||
+      endElement.closest('p[data-paragraph-index]') !== paragraphEl
+    ) {
+      return null;
+    }
+    const prefix = document.createRange();
+    prefix.selectNodeContents(paragraphEl);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const startOffset = prefix.toString().length;
+    const selected = range.toString();
+    const endOffset = startOffset + selected.length;
+    if (startOffset < 0 || endOffset > raw.length || startOffset >= endOffset) return null;
+    if (raw.slice(startOffset, endOffset) !== selected) return null;
+    return { paragraphIndex: index, startOffset, endOffset };
   }
 
   function handleContextMenu(e: React.MouseEvent<HTMLDivElement>) {
@@ -143,9 +363,105 @@ export function ReaderClient({
       clone.querySelectorAll('.para-translate-btn').forEach((node) => node.remove());
       context = clone.textContent?.replace(/\s+/g, ' ').trim() || text;
     }
+    const anchor = captureSelectionAnchor(
+      paragraph && paragraph.matches('p[data-paragraph-index]') ? paragraph : null,
+    );
     const x = Math.max(12, Math.min(window.innerWidth - 322, e.clientX));
     const y = Math.max(12, Math.min(window.innerHeight - 250, e.clientY + 8));
-    setPopup({ x, y, text, context });
+    setPopup({ x, y, text, context, anchor });
+  }
+
+  function applyAnnotationsVisible(next: boolean) {
+    setAnnotationsVisible(next);
+  }
+
+  function openAnnotationCreate() {
+    if (!popup) return;
+    if (!popup.anchor) {
+      toast('批注暂只支持同一段落内的选区', 'warn');
+      return;
+    }
+    setAnnotationModal({
+      mode: 'create',
+      quote: popup.text,
+      paragraphIndex: popup.anchor.paragraphIndex,
+      startOffset: popup.anchor.startOffset,
+      endOffset: popup.anchor.endOffset,
+    });
+    setAnnotationText('');
+    setAnnotationError('');
+    clearSelection();
+  }
+
+  function openAnnotationEdit(annotation: ReaderAnnotationDto) {
+    setAnnotationModal({ mode: 'edit', id: annotation.id, quote: annotation.quote });
+    setAnnotationText(annotation.comment);
+    setAnnotationError('');
+    setActiveAnnotationId(annotation.id);
+  }
+
+  async function saveAnnotation() {
+    if (!annotationModal) return;
+    const comment = annotationText.replace(/\r\n/g, '\n').trim();
+    if (!comment) {
+      setAnnotationError('请填写批注内容');
+      return;
+    }
+    setSavingAnnotation(true);
+    setAnnotationError('');
+    try {
+      if (annotationModal.mode === 'create') {
+        const created = await clientFetch<ReaderAnnotationDto>('/api/annotations', {
+          method: 'POST',
+          body: JSON.stringify({
+            contentId: content.id,
+            paragraphIndex: annotationModal.paragraphIndex,
+            startOffset: annotationModal.startOffset,
+            endOffset: annotationModal.endOffset,
+            comment,
+          }),
+        });
+        setActiveAnnotationId(created.id);
+        applyAnnotationsVisible(true);
+        toast('已添加批注（仅作备注，不参与复习）');
+        router.refresh();
+      } else {
+        const updated = await clientFetch<ReaderAnnotationDto>(
+          `/api/annotations/${annotationModal.id}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ comment }),
+          },
+        );
+        toast('已保存批注修改');
+        setActiveAnnotationId(updated.id);
+        router.refresh();
+      }
+      setAnnotationModal(null);
+      setAnnotationText('');
+    } catch (err) {
+      setAnnotationError(err instanceof Error ? err.message : '保存批注失败');
+    } finally {
+      setSavingAnnotation(false);
+    }
+  }
+
+  async function deleteAnnotation(id: string) {
+    if (deletingAnnotationId) return;
+    setDeletingAnnotationId(id);
+    try {
+      await clientFetch(`/api/annotations/${id}`, { method: 'DELETE' });
+      setActiveAnnotationId((current) => (current === id ? null : current));
+      setAnnotationModal((current) =>
+        current?.mode === 'edit' && current.id === id ? null : current,
+      );
+      toast('已删除批注');
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除批注失败', 'warn');
+    } finally {
+      setDeletingAnnotationId(null);
+    }
   }
 
   async function addWord() {
@@ -288,10 +604,22 @@ export function ReaderClient({
           <button className="btn btn-ghost btn-sm" type="button" onClick={() => setPaperSize((p) => (p === 'normal' ? 'small' : p === 'small' ? 'large' : 'normal'))}>
             {paperSize === 'normal' ? 'A-' : paperSize === 'small' ? 'A+' : 'A 默认'}
           </button>
+          <button
+            className="btn btn-ghost btn-sm"
+            type="button"
+            aria-pressed={annotationsVisible}
+            title={annotationsVisible ? '隐藏文章右侧所有批注' : '显示文章右侧所有批注'}
+            onClick={() => applyAnnotationsVisible(!annotationsVisible)}
+          >
+            {annotationsVisible ? <EyeOff size={14} /> : <Eye size={14} />}
+            {annotationsVisible ? '隐藏批注' : '显示批注'}
+            {annotations.length ? <span className="badge badge-outline">{annotations.length}</span> : null}
+          </button>
         </div>
         <div className="reader-progress">
           <span style={{ width: `${content.progress}%` }} />
         </div>
+        <div className={`reader-workspace${showAnnotations ? ' has-annotations' : ''}`}>
         <article className={paperClass}>
           <div className="kicker">{content.source} · 精读</div>
           <h1>{content.title}</h1>
@@ -308,8 +636,15 @@ export function ReaderClient({
               const translationOpen = Boolean(openTranslations[i]);
               return (
                 <div className="reader-paragraph" key={i}>
-                  <p>
-                    <ParagraphText text={p} sentences={sentences} words={words} />
+                  <p data-paragraph-index={i}>
+                    <ParagraphText
+                      text={p}
+                      sentences={sentences}
+                      words={words}
+                      annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
+                      activeAnnotationId={activeAnnotationId}
+                      onAnnotationClick={handleAnnotationMarkClick}
+                    />
                     {hasTranslationTools ? (
                       <button
                         type="button"
@@ -336,9 +671,77 @@ export function ReaderClient({
             })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「记小知识」。
+            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「记小知识」或「添加批注」。批注显示在文章右侧，仅作备注，不参与复习。
           </div>
         </article>
+        {showAnnotations ? (
+          <aside
+            ref={railRef}
+            className="annotation-rail"
+            aria-label="文章批注"
+          >
+            <svg className="annotation-links" aria-hidden="true">
+              {annotations.map((annotation) => (
+                <g
+                  key={annotation.id}
+                  data-annotation-link={annotation.id}
+                  className={activeAnnotationId === annotation.id ? 'active' : undefined}
+                >
+                  <path d="" />
+                  <circle cx="0" r="2.4" />
+                </g>
+              ))}
+            </svg>
+            {annotations.map((annotation) => {
+              const active = activeAnnotationId === annotation.id;
+              return (
+                <div
+                  key={annotation.id}
+                  ref={(el) => {
+                    if (el) cardRefs.current.set(annotation.id, el);
+                    else cardRefs.current.delete(annotation.id);
+                  }}
+                  className={`annotation-card${active ? ' active' : ''}`}
+                  data-annotation-card={annotation.id}
+                  onClick={() => setActiveAnnotationId(annotation.id)}
+                >
+                  <div className="annotation-card-head">
+                    <span className="annotation-card-quote">“{annotation.quote}”</span>
+                    <div className="annotation-card-actions">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        title="编辑批注"
+                        aria-label="编辑批注"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openAnnotationEdit(annotation);
+                        }}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        title="删除批注"
+                        aria-label="删除批注"
+                        disabled={deletingAnnotationId === annotation.id}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void deleteAnnotation(annotation.id);
+                        }}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="annotation-card-comment">{annotation.comment}</div>
+                </div>
+              );
+            })}
+          </aside>
+        ) : null}
+        </div>
       </section>
 
       <aside className="reader-side">
@@ -497,6 +900,9 @@ export function ReaderClient({
             <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
               <Sparkles size={13} /> 记小知识
             </button>
+            <button type="button" className="btn btn-amber btn-sm" disabled={pending} onClick={openAnnotationCreate}>
+              <MessageSquarePlus size={13} /> 添加批注
+            </button>
           </div>
         </div>
       ) : null}
@@ -511,6 +917,92 @@ export function ReaderClient({
         onSave={saveArticleTags}
         onChanged={() => router.refresh()}
       />
+
+      {annotationModal ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="annotation-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingAnnotation) setAnnotationModal(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 520 }}>
+            <div className="modal-head">
+              <div>
+                <h3 id="annotation-modal-title">
+                  {annotationModal.mode === 'create' ? '添加批注' : '编辑批注'}
+                </h3>
+                <p>批注只是给这段文字写一条备注，不会生成卡片，也不需要复习。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={savingAnnotation}
+                onClick={() => setAnnotationModal(null)}
+                aria-label="关闭"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label>批注文字</label>
+                <blockquote className="annotation-quote-box">{annotationModal.quote}</blockquote>
+              </div>
+              <div className="field mt-12">
+                <label htmlFor="annotation-comment">批注内容</label>
+                <textarea
+                  id="annotation-comment"
+                  className="textarea"
+                  rows={4}
+                  autoFocus
+                  value={annotationText}
+                  onChange={(e) => setAnnotationText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void saveAnnotation();
+                    }
+                  }}
+                  placeholder="写下你的想法、疑问或联想…（Ctrl/⌘ + Enter 保存）"
+                />
+              </div>
+              {annotationError ? (
+                <div className="field-error" role="alert">
+                  {annotationError}
+                </div>
+              ) : null}
+              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
+                  保存后显示在文章右侧，可随时编辑或删除
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={savingAnnotation}
+                  onClick={() => setAnnotationModal(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingAnnotation}
+                  onClick={() => void saveAnnotation()}
+                >
+                  {savingAnnotation
+                    ? '保存中…'
+                    : annotationModal.mode === 'create'
+                      ? '保存批注'
+                      : '保存修改'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {knowledgeOpen ? (
         <div

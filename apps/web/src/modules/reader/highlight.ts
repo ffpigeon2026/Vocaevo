@@ -11,6 +11,12 @@ export type WordMatchPart = {
   lemma: string | null;
 };
 
+export type WordMatchRange = {
+  start: number;
+  end: number;
+  lemma: string;
+};
+
 export function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -54,4 +60,26 @@ export function splitByWordMatches(text: string, matcher: WordMatcher | null): W
       text: part,
       lemma: matcher.lemmas.get(normalizeHighlightText(part).toLowerCase()) ?? null,
     }));
+}
+
+/**
+ * Returns all saved-word match ranges in `text`. Used by the reader to compose
+ * word, sentence and annotation highlights on the same paragraph text.
+ */
+export function findWordMatchRanges(text: string, matcher: WordMatcher | null): WordMatchRange[] {
+  if (!text || !matcher) return [];
+  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
+  const ranges: WordMatchRange[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    if (!match[0]) {
+      regex.lastIndex += 1;
+      continue;
+    }
+    const lemma = matcher.lemmas.get(normalizeHighlightText(match[0]).toLowerCase());
+    if (lemma) {
+      ranges.push({ start: match.index, end: match.index + match[0].length, lemma });
+    }
+  }
+  return ranges;
 }

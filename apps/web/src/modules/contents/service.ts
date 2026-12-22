@@ -1,5 +1,13 @@
-import { and, count, desc, eq, inArray } from 'drizzle-orm';
-import { contents, knowledgeItems, lexiconItems, materialTags, sentenceItems, tags } from '@/db/schema';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
+import {
+  contentAnnotations,
+  contents,
+  knowledgeItems,
+  lexiconItems,
+  materialTags,
+  sentenceItems,
+  tags,
+} from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import { addMaterialTag, materialSubject, suggestedMaterialTags } from '@/modules/tags/service';
 import {
@@ -430,7 +438,7 @@ export async function updateContentProgress(userId: string, id: string, progress
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;
-  const [words, sentences, knowledge, counts] = await Promise.all([
+  const [words, sentences, knowledge, annotations, counts] = await Promise.all([
     withUserTx(userId, async (tx) =>
       tx
         .select()
@@ -452,6 +460,29 @@ export async function getReaderData(userId: string, contentId: string) {
         .where(and(eq(knowledgeItems.userId, userId), eq(knowledgeItems.contentId, contentId)))
         .orderBy(desc(knowledgeItems.createdAt)),
     ),
+    withUserTx(userId, async (tx) =>
+      tx
+        .select({
+          id: contentAnnotations.id,
+          paragraphIndex: contentAnnotations.paragraphIndex,
+          startOffset: contentAnnotations.startOffset,
+          endOffset: contentAnnotations.endOffset,
+          quote: contentAnnotations.quote,
+          comment: contentAnnotations.comment,
+        })
+        .from(contentAnnotations)
+        .where(
+          and(
+            eq(contentAnnotations.userId, userId),
+            eq(contentAnnotations.contentId, contentId),
+          ),
+        )
+        .orderBy(
+          asc(contentAnnotations.paragraphIndex),
+          asc(contentAnnotations.startOffset),
+          asc(contentAnnotations.createdAt),
+        ),
+    ),
     withUserTx(userId, async (tx) => {
       const [w] = await tx
         .select({ value: count() })
@@ -465,8 +496,22 @@ export async function getReaderData(userId: string, contentId: string) {
         .select({ value: count() })
         .from(knowledgeItems)
         .where(and(eq(knowledgeItems.userId, userId), eq(knowledgeItems.contentId, contentId)));
-      return { words: Number(w?.value ?? 0), sentences: Number(s?.value ?? 0), knowledge: Number(k?.value ?? 0) };
+      const [a] = await tx
+        .select({ value: count() })
+        .from(contentAnnotations)
+        .where(
+          and(
+            eq(contentAnnotations.userId, userId),
+            eq(contentAnnotations.contentId, contentId),
+          ),
+        );
+      return {
+        words: Number(w?.value ?? 0),
+        sentences: Number(s?.value ?? 0),
+        knowledge: Number(k?.value ?? 0),
+        annotations: Number(a?.value ?? 0),
+      };
     }),
   ]);
-  return { content: item, words, sentences, knowledge, counts };
+  return { content: item, words, sentences, knowledge, annotations, counts };
 }

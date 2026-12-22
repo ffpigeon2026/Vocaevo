@@ -31,6 +31,7 @@ const EXPECTED_MIGRATIONS = [
   '0000_init.sql',
   '0001_content_paragraph_translations.sql',
   '0002_runtime_logs.sql',
+  '0003_content_annotations.sql',
 ];
 
 describe('cloud-migrate helpers', () => {
