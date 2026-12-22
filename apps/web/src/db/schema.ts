@@ -137,6 +137,22 @@ export const sentenceItems = pgTable(
   (t) => [index('sentences_user_idx').on(t.userId, t.createdAt)],
 );
 
+export const chunkItems = pgTable(
+  'chunk_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    description: text('description').notNull().default(''),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('chunks_user_idx').on(t.userId, t.createdAt)],
+);
+
 export const knowledgeItems = pgTable(
   'knowledge_items',
   {

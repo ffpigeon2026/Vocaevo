@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
@@ -17,6 +18,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Layers,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -29,6 +31,7 @@ import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange, type AnnotationRange } from '@/modules/reader/annotations';
+import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
@@ -37,11 +40,29 @@ import {
   isContentDimensionRootKey,
 } from '@/modules/tags/default-tree';
 import type { DimensionTagGroup } from '@/modules/tags/dimensions';
-import type { ReaderAnnotationDto, ReaderDataDto } from '@/shared/dto';
+import type { ReaderAnnotationDto, ReaderDataDto, ReaderWordDto } from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
+const WORD_STATUS_META: Record<string, { label: string; cls: string }> = {
+  new: { label: '新词', cls: 'badge-outline' },
+  learning: { label: '学习中', cls: 'badge-amber' },
+  mastered: { label: '已掌握', cls: 'badge-green' },
+  ignored: { label: '已忽略', cls: 'badge-outline' },
+};
 
 type SelectionAnchor = { paragraphIndex: number; startOffset: number; endOffset: number };
+type WordPopoverState = {
+  word: ReaderWordDto;
+  left: number;
+  top?: number;
+  bottom?: number;
+};
+type ChunkPopoverState = {
+  chunkId: string;
+  left: number;
+  top?: number;
+  bottom?: number;
+};
 type PopupState = {
   x: number;
   y: number;
@@ -61,20 +82,41 @@ type AnnotationModalState =
     }
   | { mode: 'edit'; id: string; quote: string };
 
+function annotationAuthorInitial(name: string): string {
+  const clean = name.trim();
+  if (!clean) return '我';
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) {
+    return `${words[0]!.slice(0, 1)}${words[1]!.slice(0, 1)}`.toUpperCase();
+  }
+  if (/^[\u3400-\u9fff]/.test(clean)) return clean.slice(0, 2);
+  return clean.slice(0, 1).toUpperCase();
+}
+
 function ParagraphText({
   text,
   sentences,
   words,
+  chunks = [],
   annotations = [],
+  activeChunkId = null,
   activeAnnotationId = null,
+  hoveredAnnotationId = null,
+  onChunkClick,
   onAnnotationClick,
+  onWordClick,
 }: {
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
+  chunks?: Array<{ id: string; text: string; context?: string | null }>;
   annotations?: ResolvedAnnotation[];
+  activeChunkId?: string | null;
   activeAnnotationId?: string | null;
+  hoveredAnnotationId?: string | null;
+  onChunkClick?: (chunkId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onAnnotationClick?: (id: string) => void;
+  onWordClick?: (lemma: string, event: ReactMouseEvent<HTMLElement>) => void;
 }) {
   const sentenceSpans = useMemo(() => {
     const sentenceMarks = sentences
@@ -96,8 +138,27 @@ function ParagraphText({
   }, [text, sentences]);
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
   const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
+  const chunkSpans = useMemo(() => findChunkMatchRanges(text, chunks), [text, chunks]);
+  const activeChunkContext = useMemo(
+    () =>
+      activeChunkId
+        ? (chunks.find((chunk) => chunk.id === activeChunkId)?.context ?? null)
+        : null,
+    [activeChunkId, chunks],
+  );
+  const activeContextRange = useMemo(() => {
+    if (!activeChunkId || !activeChunkContext) return null;
+    if (!chunkSpans.some((span) => span.id === activeChunkId)) return null;
+    return resolveChunkContextRange(text, activeChunkContext);
+  }, [activeChunkId, activeChunkContext, chunkSpans, text]);
 
-  if (!sentenceSpans.length && !wordSpans.length && !annotations.length) {
+  if (
+    !sentenceSpans.length &&
+    !wordSpans.length &&
+    !chunkSpans.length &&
+    !activeContextRange &&
+    !annotations.length
+  ) {
     return <>{text}</>;
   }
 
@@ -109,6 +170,14 @@ function ParagraphText({
   for (const span of wordSpans) {
     boundaries.add(span.start);
     boundaries.add(span.end);
+  }
+  for (const span of chunkSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
+  }
+  if (activeContextRange) {
+    boundaries.add(activeContextRange.start);
+    boundaries.add(activeContextRange.end);
   }
   for (const annotation of annotations) {
     boundaries.add(annotation.start);
@@ -125,33 +194,76 @@ function ParagraphText({
         if (end <= start) return null;
         const segment = text.slice(start, end);
         const word = wordSpans.find((span) => span.start <= start && span.end >= end);
+        const coveringChunks = chunkSpans.filter(
+          (chunk) => chunk.start <= start && chunk.end >= end,
+        );
+        const inActiveContext =
+          activeContextRange !== null &&
+          activeContextRange.start <= start &&
+          activeContextRange.end >= end;
         const inSentence = sentenceSpans.some((span) => span.start <= start && span.end >= end);
         const coveringAnnotations = annotations.filter(
           (annotation) => annotation.start <= start && annotation.end >= end,
         );
 
         let node: ReactNode = word ? (
-          <mark className="word saved" title={`已加入词条：${word.lemma}`}>
+          <mark
+            className="word saved"
+            title={`点击查看词条：${word.lemma}`}
+            onClick={(event) => {
+              if (window.getSelection()?.toString().trim()) return;
+              event.stopPropagation();
+              onWordClick?.(word.lemma, event);
+            }}
+          >
             {segment}
           </mark>
         ) : (
           segment
         );
+        for (const chunk of coveringChunks) {
+          node = (
+            <mark
+              key={`${chunk.id}-${start}`}
+              className={`chunk-mark${chunk.id === activeChunkId ? ' active' : ''}`}
+              data-chunk-mark={chunk.id}
+              title="语块：点击查看描述并高亮原文语境"
+              onClick={(event) => {
+                if (window.getSelection()?.toString().trim()) return;
+                event.stopPropagation();
+                onChunkClick?.(chunk.id, event);
+              }}
+            >
+              {node}
+            </mark>
+          );
+        }
         if (inSentence) {
           node = <mark className="sentence-mark">{node}</mark>;
         }
         for (const annotation of coveringAnnotations) {
-          const active = annotation.id === activeAnnotationId;
+          const highlighted =
+            annotation.id === activeAnnotationId || annotation.id === hoveredAnnotationId;
           node = (
             <mark
               key={`${annotation.id}-${start}`}
-              className={`annotation-mark${active ? ' active' : ''}`}
+              className={`annotation-mark${highlighted ? ' highlight' : ''}`}
               data-annotation-mark={annotation.id}
               title="批注：点击查看右侧批注"
               onClick={(event) => {
                 event.stopPropagation();
                 onAnnotationClick?.(annotation.id);
               }}
+            >
+              {node}
+            </mark>
+          );
+        }
+        if (inActiveContext) {
+          node = (
+            <mark
+              className="chunk-context-mark"
+              data-chunk-context={activeChunkId ?? undefined}
             >
               {node}
             </mark>
@@ -166,15 +278,24 @@ function ParagraphText({
 export function ReaderClient({
   data,
   dimensionTags,
+  userName,
 }: {
   data: ReaderDataDto;
   dimensionTags: DimensionTagGroup<ClientTag>[];
+  userName: string;
 }) {
   const router = useRouter();
-  const { content, words, sentences, knowledge } = data;
+  const { content, words, sentences, chunks, knowledge } = data;
   const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const [wordPopover, setWordPopover] = useState<WordPopoverState | null>(null);
+  const wordPopoverRef = useRef<HTMLDivElement>(null);
+  const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
+  const chunkPopoverRef = useRef<HTMLDivElement>(null);
+  const activeChunk = chunkPopover
+    ? (chunks.find((chunk) => chunk.id === chunkPopover.chunkId) ?? null)
+    : null;
   const [pending, setPending] = useState(false);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -193,11 +314,17 @@ export function ReaderClient({
 
   const [annotationsVisible, setAnnotationsVisible] = useState(true);
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
+  const [hoveredAnnotationId, setHoveredAnnotationId] = useState<string | null>(null);
   const [annotationModal, setAnnotationModal] = useState<AnnotationModalState | null>(null);
   const [annotationText, setAnnotationText] = useState('');
   const [annotationError, setAnnotationError] = useState('');
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
+  const [chunkModal, setChunkModal] = useState<{ text: string; context: string } | null>(null);
+  const [chunkText, setChunkText] = useState('');
+  const [chunkDescription, setChunkDescription] = useState('');
+  const [chunkError, setChunkError] = useState('');
+  const [savingChunk, setSavingChunk] = useState(false);
   const railRef = useRef<HTMLElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const [layoutTick, setLayoutTick] = useState(0);
@@ -302,6 +429,100 @@ export function ReaderClient({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [popup]);
 
+  useEffect(() => {
+    if (!wordPopover) return;
+    function handleMouseDown(event: MouseEvent) {
+      if (wordPopoverRef.current && !wordPopoverRef.current.contains(event.target as Node)) {
+        setWordPopover(null);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setWordPopover(null);
+    }
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [wordPopover]);
+
+  useEffect(() => {
+    if (!chunkPopover) return;
+    function handleMouseDown(event: MouseEvent) {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (chunkPopoverRef.current?.contains(target)) return;
+      if (target.closest('.chunk-mark')) return;
+      setChunkPopover(null);
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setChunkPopover(null);
+    }
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [chunkPopover]);
+
+  const handleWordClick = useCallback(
+    (lemma: string, event: ReactMouseEvent<HTMLElement>) => {
+      const word = words.find((item) => item.lemma.toLowerCase() === lemma.toLowerCase());
+      if (!word) return;
+      setPopup(null);
+      setChunkPopover(null);
+      const rect = event.currentTarget.getBoundingClientRect();
+      const width = 320;
+      const margin = 12;
+      const left = Math.max(
+        margin,
+        Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
+      );
+      if (rect.bottom + margin + 240 <= window.innerHeight) {
+        setWordPopover({ word, left, top: rect.bottom + 10 });
+      } else {
+        setWordPopover({ word, left, bottom: window.innerHeight - rect.top + 10 });
+      }
+    },
+    [words],
+  );
+
+  const handleChunkClick = useCallback(
+    (chunkId: string, event: ReactMouseEvent<HTMLElement>) => {
+      const chunk = chunks.find((item) => item.id === chunkId);
+      if (!chunk) return;
+      setWordPopover(null);
+      setPopup(null);
+      const rect = event.currentTarget.getBoundingClientRect();
+      const width = 360;
+      const margin = 12;
+      const left = Math.max(
+        margin,
+        Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
+      );
+      if (rect.bottom + margin + 240 <= window.innerHeight) {
+        setChunkPopover({ chunkId, left, top: rect.bottom + 10 });
+      } else {
+        setChunkPopover({ chunkId, left, bottom: window.innerHeight - rect.top + 10 });
+      }
+    },
+    [chunks],
+  );
+
+  useEffect(() => {
+    if (!activeAnnotationId) return;
+    function handleMouseDown(event: MouseEvent) {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (target.closest('.annotation-card') || target.closest('.annotation-mark')) return;
+      setActiveAnnotationId(null);
+    }
+    document.addEventListener('mousedown', handleMouseDown);
+    return () => document.removeEventListener('mousedown', handleMouseDown);
+  }, [activeAnnotationId]);
+
   function clearSelection() {
     setPopup(null);
     window.getSelection()?.removeAllRanges();
@@ -355,6 +576,7 @@ export function ReaderClient({
       return;
     }
     e.preventDefault();
+    setChunkPopover(null);
     const target = e.target as HTMLElement;
     const paragraph = target.closest('p');
     let context = text;
@@ -372,6 +594,7 @@ export function ReaderClient({
   }
 
   function applyAnnotationsVisible(next: boolean) {
+    if (!next) setHoveredAnnotationId(null);
     setAnnotationsVisible(next);
   }
 
@@ -391,6 +614,51 @@ export function ReaderClient({
     setAnnotationText('');
     setAnnotationError('');
     clearSelection();
+  }
+
+  function openChunkCreate() {
+    if (!popup) return;
+    setChunkModal({ text: popup.text, context: popup.context });
+    setChunkText(popup.text);
+    setChunkDescription('');
+    setChunkError('');
+    clearSelection();
+  }
+
+  async function saveChunk() {
+    if (!chunkModal) return;
+    const text = chunkText.replace(/\s+/g, ' ').trim();
+    const description = chunkDescription.replace(/\r\n/g, '\n').trim();
+    if (!text) {
+      setChunkError('请填写语块');
+      return;
+    }
+    if (!description) {
+      setChunkError('请填写语块描述');
+      return;
+    }
+    setSavingChunk(true);
+    setChunkError('');
+    try {
+      await clientFetch('/api/chunks', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text,
+          description,
+          context: chunkModal.context,
+        }),
+      });
+      toast('已添加语块，可在笔记本「语块」中查看');
+      setChunkModal(null);
+      setChunkText('');
+      setChunkDescription('');
+      router.refresh();
+    } catch (err) {
+      setChunkError(err instanceof Error ? err.message : '保存语块失败');
+    } finally {
+      setSavingChunk(false);
+    }
   }
 
   function openAnnotationEdit(annotation: ReaderAnnotationDto) {
@@ -452,6 +720,7 @@ export function ReaderClient({
     try {
       await clientFetch(`/api/annotations/${id}`, { method: 'DELETE' });
       setActiveAnnotationId((current) => (current === id ? null : current));
+      setHoveredAnnotationId((current) => (current === id ? null : current));
       setAnnotationModal((current) =>
         current?.mode === 'edit' && current.id === id ? null : current,
       );
@@ -619,6 +888,29 @@ export function ReaderClient({
         <div className="reader-progress">
           <span style={{ width: `${content.progress}%` }} />
         </div>
+        <div className="reader-legend" role="note" aria-label="正文高亮图例">
+          <span className="reader-legend-title">高亮图例</span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-word" aria-hidden="true" />
+            词条
+          </span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-sentence" aria-hidden="true" />
+            句子
+          </span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-chunk" aria-hidden="true" />
+            语块
+          </span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-context" aria-hidden="true" />
+            语块原文语境（点击语块时）
+          </span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
+            批注（悬停或选中时）
+          </span>
+        </div>
         <div className={`reader-workspace${showAnnotations ? ' has-annotations' : ''}`}>
         <article className={paperClass}>
           <div className="kicker">{content.source} · 精读</div>
@@ -641,9 +933,14 @@ export function ReaderClient({
                       text={p}
                       sentences={sentences}
                       words={words}
+                      chunks={chunks}
                       annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
+                      activeChunkId={activeChunk?.id ?? null}
                       activeAnnotationId={activeAnnotationId}
+                      hoveredAnnotationId={hoveredAnnotationId}
+                      onChunkClick={handleChunkClick}
                       onAnnotationClick={handleAnnotationMarkClick}
+                      onWordClick={handleWordClick}
                     />
                     {hasTranslationTools ? (
                       <button
@@ -671,7 +968,7 @@ export function ReaderClient({
             })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「记小知识」或「添加批注」。批注显示在文章右侧，仅作备注，不参与复习。
+            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「添加语块」「记小知识」或「添加批注」。语块收进笔记本的「语块」分类，点击正文中的语块可查看描述并高亮其原文语境；批注显示在文章右侧，均不参与复习。
           </div>
         </article>
         {showAnnotations ? (
@@ -704,35 +1001,49 @@ export function ReaderClient({
                   className={`annotation-card${active ? ' active' : ''}`}
                   data-annotation-card={annotation.id}
                   onClick={() => setActiveAnnotationId(annotation.id)}
+                  onMouseEnter={() => setHoveredAnnotationId(annotation.id)}
+                  onMouseLeave={() =>
+                    setHoveredAnnotationId((current) =>
+                      current === annotation.id ? null : current,
+                    )
+                  }
                 >
                   <div className="annotation-card-head">
-                    <span className="annotation-card-quote">“{annotation.quote}”</span>
-                    <div className="annotation-card-actions">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        title="编辑批注"
-                        aria-label="编辑批注"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openAnnotationEdit(annotation);
-                        }}
-                      >
-                        <Pencil size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        title="删除批注"
-                        aria-label="删除批注"
-                        disabled={deletingAnnotationId === annotation.id}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void deleteAnnotation(annotation.id);
-                        }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
+                    <span className="annotation-card-avatar" aria-hidden="true">
+                      {annotationAuthorInitial(userName)}
+                    </span>
+                    <div className="annotation-card-head-main">
+                      <div className="annotation-card-meta">
+                        <span className="annotation-card-author">{userName}</span>
+                        <div className="annotation-card-actions">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            title="编辑批注"
+                            aria-label="编辑批注"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openAnnotationEdit(annotation);
+                            }}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn danger"
+                            title="删除批注"
+                            aria-label="删除批注"
+                            disabled={deletingAnnotationId === annotation.id}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void deleteAnnotation(annotation.id);
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="annotation-card-quote">“{annotation.quote}”</div>
                     </div>
                   </div>
                   <div className="annotation-card-comment">{annotation.comment}</div>
@@ -865,6 +1176,25 @@ export function ReaderClient({
 
         <section className="card card-pad">
           <div className="section-head" style={{ marginBottom: 8 }}>
+            <h2 style={{ fontSize: 13.5 }}>本文语块</h2>
+            <span className="badge badge-outline">{data.counts.chunks}</span>
+          </div>
+          {chunks.length ? (
+            <div className="col gap-12">
+              {chunks.map((c) => (
+                <div key={c.id}>
+                  <div className="saved-chunk-text">{c.text}</div>
+                  <div className="small muted saved-chunk-desc">{c.description}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="small muted">还没有语块，选中句子或表达后右键点「添加语块」。</div>
+          )}
+        </section>
+
+        <section className="card card-pad">
+          <div className="section-head" style={{ marginBottom: 8 }}>
             <h2 style={{ fontSize: 13.5 }}>本文小知识</h2>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => openKnowledge('')}>
               <Plus size={13} /> 记一条
@@ -885,6 +1215,97 @@ export function ReaderClient({
         </section>
       </aside>
 
+      {wordPopover ? (
+        (() => {
+          const w = wordPopover.word;
+          const statusMeta = WORD_STATUS_META[w.status] ?? WORD_STATUS_META.learning!;
+          return (
+            <div
+              ref={wordPopoverRef}
+              className="word-popover"
+              role="dialog"
+              aria-label={`词条：${w.lemma}`}
+              style={{
+                left: wordPopover.left,
+                ...(wordPopover.top !== undefined
+                  ? { top: wordPopover.top }
+                  : { bottom: wordPopover.bottom }),
+              }}
+            >
+              <div className="word-popover-head">
+                <div className="word-popover-heading">
+                  <span className="word-popover-word">{w.lemma}</span>
+                  <span className={`badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setWordPopover(null)}
+                  aria-label="关闭"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+              <div className="word-popover-phon">
+                {w.phonetic || '暂无音标'}
+                {w.pos ? ` · ${w.pos}` : ''}
+              </div>
+              <div className="word-popover-body">
+                <div className="word-popover-label">词义</div>
+                <div className="word-popover-def">
+                  {w.userDefinition || w.definition || '暂无释义（待 AI 释义）'}
+                </div>
+                {w.userDefinition && w.definition ? (
+                  <div className="word-popover-sub">AI 释义：{w.definition}</div>
+                ) : null}
+                {w.note ? (
+                  <>
+                    <div className="word-popover-label word-popover-label-gap">笔记</div>
+                    <div className="word-popover-note">{w.note}</div>
+                  </>
+                ) : null}
+                {w.level ? <div className="word-popover-meta">词汇等级：{w.level}</div> : null}
+              </div>
+            </div>
+          );
+        })()
+      ) : null}
+
+      {activeChunk && chunkPopover ? (
+        <div
+          ref={chunkPopoverRef}
+          className="word-popover chunk-popover"
+          role="dialog"
+          aria-label={`语块：${activeChunk.text}`}
+          style={{
+            left: chunkPopover.left,
+            ...(chunkPopover.top !== undefined
+              ? { top: chunkPopover.top }
+              : { bottom: chunkPopover.bottom }),
+          }}
+        >
+          <div className="word-popover-head">
+            <div className="word-popover-heading">
+              <span className="badge badge-outline">语块</span>
+              <span className="chunk-popover-text">{activeChunk.text}</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setChunkPopover(null)}
+              aria-label="关闭"
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="word-popover-body">
+            <div className="word-popover-label">语块描述</div>
+            <div className="chunk-popover-desc">{activeChunk.description}</div>
+            <div className="xsmall muted mt-8">原文语境已在正文中高亮</div>
+          </div>
+        </div>
+      ) : null}
+
       {popup ? (
         <div ref={popupRef} className="selection-pop" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label="选区操作">
           <div className="sp-head">
@@ -897,10 +1318,13 @@ export function ReaderClient({
           <div className="sp-foot">
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>加入词条</button>
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addSentence}>加入句子</button>
+            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={openChunkCreate}>
+              <Layers size={13} /> 添加语块
+            </button>
             <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
               <Sparkles size={13} /> 记小知识
             </button>
-            <button type="button" className="btn btn-amber btn-sm" disabled={pending} onClick={openAnnotationCreate}>
+            <button type="button" className="btn btn-annotation btn-sm" disabled={pending} onClick={openAnnotationCreate}>
               <MessageSquarePlus size={13} /> 添加批注
             </button>
           </div>
@@ -917,6 +1341,93 @@ export function ReaderClient({
         onSave={saveArticleTags}
         onChanged={() => router.refresh()}
       />
+
+      {chunkModal ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="chunk-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingChunk) setChunkModal(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 620 }}>
+            <div className="modal-head">
+              <div>
+                <h3 id="chunk-modal-title">添加语块</h3>
+                <p>把选中的表达整理成语块，写下它的结构和作用。只收进笔记本「语块」，不生成复习卡片。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={savingChunk}
+                onClick={() => setChunkModal(null)}
+                aria-label="关闭"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label htmlFor="chunk-text">语块</label>
+                <textarea
+                  id="chunk-text"
+                  className="textarea"
+                  rows={2}
+                  value={chunkText}
+                  onChange={(e) => setChunkText(e.target.value)}
+                  placeholder="例如：in an incident that..."
+                />
+              </div>
+              <div className="field mt-12">
+                <label htmlFor="chunk-description">语块描述</label>
+                <textarea
+                  id="chunk-description"
+                  className="textarea"
+                  rows={9}
+                  autoFocus
+                  value={chunkDescription}
+                  onChange={(e) => setChunkDescription(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void saveChunk();
+                    }
+                  }}
+                  placeholder={'写下语块的结构、作用和用法，例如：\n【这个模块 = in an incident（定性）+ that...（评价/补充）\nin an incident（定性）：……\nthat ...（评价）：……】'}
+                />
+              </div>
+              {chunkError ? (
+                <div className="field-error" role="alert">
+                  {chunkError}
+                </div>
+              ) : null}
+              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
+                  选中原文：{chunkModal.text.length > 36 ? `${chunkModal.text.slice(0, 36)}…` : chunkModal.text}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={savingChunk}
+                  onClick={() => setChunkModal(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingChunk}
+                  onClick={() => void saveChunk()}
+                >
+                  {savingChunk ? '保存中…' : '保存语块'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {annotationModal ? (
         <div

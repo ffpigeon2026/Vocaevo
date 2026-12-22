@@ -1,4 +1,4 @@
-export type MaterialType = 'content' | 'word' | 'sentence' | 'knowledge';
+export type MaterialType = 'content' | 'word' | 'sentence' | 'knowledge' | 'chunk';
 
 export type TagSource = 'ai' | 'user';
 

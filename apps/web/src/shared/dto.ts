@@ -47,12 +47,23 @@ export type ReaderWordDto = {
   phonetic: string | null;
   pos: string | null;
   status: string;
+  level: string | null;
+  userDefinition: string | null;
+  note: string | null;
+  encounterCount: number;
 };
 
 export type ReaderSentenceDto = {
   id: string;
   text: string;
   translation: string | null;
+};
+
+export type ReaderChunkDto = {
+  id: string;
+  text: string;
+  description: string;
+  context: string | null;
 };
 
 export type ReaderKnowledgeDto = {
@@ -78,9 +89,10 @@ export type ReaderDataDto = {
   content: ContentDto;
   words: ReaderWordDto[];
   sentences: ReaderSentenceDto[];
+  chunks: ReaderChunkDto[];
   knowledge: ReaderKnowledgeDto[];
   annotations: ReaderAnnotationDto[];
-  counts: { words: number; sentences: number; knowledge: number; annotations: number };
+  counts: { words: number; sentences: number; chunks: number; knowledge: number; annotations: number };
 };
 
 export type NotebookWordDto = {
@@ -110,6 +122,17 @@ export type NotebookSentenceDto = {
   tagSource: TagSource;
 };
 
+export type NotebookChunkDto = {
+  id: string;
+  contentId: string | null;
+  text: string;
+  description: string;
+  context: string | null;
+  sourceTitle: string | null;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+};
+
 export type NotebookKnowledgeDto = {
   id: string;
   quote: string | null;
@@ -125,5 +148,6 @@ export type NotebookKnowledgeDto = {
 export type NotebookDataDto = {
   words: NotebookWordDto[];
   sentences: NotebookSentenceDto[];
+  chunks: NotebookChunkDto[];
   knowledge: NotebookKnowledgeDto[];
 };

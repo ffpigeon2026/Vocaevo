@@ -12,5 +12,5 @@ export default async function ReaderPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const [data, tags] = await Promise.all([getReaderData(user.id, id), listTags(user.id)]);
   if (!data) notFound();
-  return <ReaderClient data={data} dimensionTags={groupContentDimensionTags(tags)} />;
+  return <ReaderClient data={data} dimensionTags={groupContentDimensionTags(tags)} userName={user.name} />;
 }

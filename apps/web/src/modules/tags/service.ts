@@ -1,5 +1,13 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import { contents, knowledgeItems, lexiconItems, materialTags, sentenceItems, tags } from '@/db/schema';
+import {
+  chunkItems,
+  contents,
+  knowledgeItems,
+  lexiconItems,
+  materialTags,
+  sentenceItems,
+  tags,
+} from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
 import type { MaterialType, TagSource } from '@/shared/types';
 import { CONTENT_DIMENSION_KEYS } from './default-tree';
@@ -338,6 +346,14 @@ export async function materialSubject(
       .select({ id: knowledgeItems.id })
       .from(knowledgeItems)
       .where(and(eq(knowledgeItems.id, materialId), eq(knowledgeItems.userId, userId)))
+      .limit(1);
+    return row ?? null;
+  }
+  if (materialType === 'chunk') {
+    const [row] = await tx
+      .select({ id: chunkItems.id })
+      .from(chunkItems)
+      .where(and(eq(chunkItems.id, materialId), eq(chunkItems.userId, userId)))
       .limit(1);
     return row ?? null;
   }

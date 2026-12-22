@@ -81,6 +81,14 @@ export function suggestSentenceTagPaths(text: string): string[][] {
   return paths;
 }
 
+export function suggestChunkTagPaths(text: string): string[][] {
+  const paths: string[][] = [['语言学习', '表达']];
+  if (/\b(that|which|who|whom|whose|where|when)\b/i.test(text)) {
+    paths.push(['语言学习', '语法', '从句']);
+  }
+  return paths;
+}
+
 export function suggestKnowledgeTagPaths(options: string[], context: string): string[][] {
   const paths: string[][] = [];
   const optionMap: Record<string, string[]> = {
@@ -219,4 +227,3 @@ export function suggestContentCategoryPath(title: string, body: string): string[
   const sub = NEWS_SUBCATEGORY_RULES.find((r) => r.re.test(text));
   return ['内容分类', '新闻', sub?.name ?? '社会/文化'];
 }
-

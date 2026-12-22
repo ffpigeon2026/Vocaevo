@@ -2,6 +2,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
+  chunkItems,
   contentAnnotations,
   contents,
   knowledgeItems,
@@ -21,6 +22,7 @@ import {
 import { writeRuntimeLog } from '@/modules/logs/service';
 import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
 import {
+  suggestChunkTagPaths,
   suggestKnowledgeTagPaths,
   suggestSentenceTagPaths,
   suggestWordTagPaths,
@@ -246,6 +248,101 @@ export async function addSentence(
   });
 }
 
+function normalizeChunkText(raw: string): string {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('请填写语块');
+  if (text.length > 500) throw new Error('语块太长，最多 500 个字符');
+  return text;
+}
+
+function normalizeChunkDescription(raw: string): string {
+  const description = raw.replace(/\r\n/g, '\n').trim();
+  if (!description) throw new Error('请填写语块描述');
+  if (description.length > 5000) throw new Error('语块描述太长，最多 5000 个字符');
+  return description;
+}
+
+const chunkSelect = {
+  id: chunkItems.id,
+  text: chunkItems.text,
+  description: chunkItems.description,
+  context: chunkItems.context,
+};
+
+export async function addChunk(
+  userId: string,
+  input: { contentId: string; text: string; description: string; context?: string },
+): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  const text = normalizeChunkText(input.text);
+  const description = normalizeChunkDescription(input.description);
+  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
+  return withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) throw new Error('文章不存在');
+    const [item] = await tx
+      .insert(chunkItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        text,
+        description,
+        context,
+        sourceTitle: content.title,
+      })
+      .returning(chunkSelect);
+    if (!item) throw new Error('保存语块失败');
+    const paths = suggestChunkTagPaths(text);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'chunk', item.id, tagId, 'ai');
+    }
+    return item;
+  });
+}
+
+export async function updateChunk(
+  userId: string,
+  id: string,
+  input: { text?: string; description?: string },
+): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  if (input.text === undefined && input.description === undefined) {
+    throw new Error('没有可保存的修改');
+  }
+  const text = input.text === undefined ? undefined : normalizeChunkText(input.text);
+  const description =
+    input.description === undefined ? undefined : normalizeChunkDescription(input.description);
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: chunkItems.id })
+      .from(chunkItems)
+      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('语块不存在');
+    const [row] = await tx
+      .update(chunkItems)
+      .set({
+        ...(text !== undefined ? { text } : {}),
+        ...(description !== undefined ? { description } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
+      .returning(chunkSelect);
+    if (!row) throw new Error('语块不存在');
+    return row;
+  });
+}
+
+export async function deleteChunk(userId: string, id: string): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(chunkItems)
+      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
+      .returning({ id: chunkItems.id });
+    if (!deleted) throw new Error('语块不存在');
+    return { id: deleted.id };
+  });
+}
+
 export async function generateKnowledgeDraft(
   userId: string,
   options: string[],
@@ -371,14 +468,16 @@ export async function updateKnowledge(
 
 export async function listNotebook(userId: string) {
   return withUserTx(userId, async (tx) => {
-    const [words, sentences, knowledge] = await Promise.all([
+    const [words, sentences, chunks, knowledge] = await Promise.all([
       tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
       tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
+      tx.select().from(chunkItems).where(eq(chunkItems.userId, userId)).orderBy(desc(chunkItems.createdAt)),
       tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
     ]);
-    const [wordTags, sentenceTags, knowledgeTags] = await Promise.all([
+    const [wordTags, sentenceTags, chunkTags, knowledgeTags] = await Promise.all([
       materialTagsMap(tx, userId, 'word'),
       materialTagsMap(tx, userId, 'sentence'),
+      materialTagsMap(tx, userId, 'chunk'),
       materialTagsMap(tx, userId, 'knowledge'),
     ]);
     return {
@@ -391,6 +490,11 @@ export async function listNotebook(userId: string) {
         ...s,
         tags: sentenceTags.get(s.id)?.tags ?? [],
         tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
+      })),
+      chunks: chunks.map((c) => ({
+        ...c,
+        tags: chunkTags.get(c.id)?.tags ?? [],
+        tagSource: chunkTags.get(c.id)?.source ?? ('ai' as TagSource),
       })),
       knowledge: knowledge.map((k) => ({
         ...k,

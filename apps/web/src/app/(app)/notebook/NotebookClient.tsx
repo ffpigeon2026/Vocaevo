@@ -16,7 +16,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 };
 
 type PickerTarget =
-  | { kind: 'word' | 'sentence' | 'knowledge'; id: string; title: string; selectedIds: string[] }
+  | { kind: 'word' | 'sentence' | 'knowledge' | 'chunk'; id: string; title: string; selectedIds: string[] }
   | null;
 
 function TagRow({ tags, source, onEdit }: { tags: TagItemDto[]; source: 'ai' | 'user'; onEdit: () => void }) {
@@ -42,19 +42,28 @@ function TagRow({ tags, source, onEdit }: { tags: TagItemDto[]; source: 'ai' | '
 
 export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const router = useRouter();
-  const [tab, setTab] = useState<'words' | 'sentences' | 'knowledge'>('words');
+  const [tab, setTab] = useState<'words' | 'sentences' | 'chunks' | 'knowledge'>('words');
   const [wordQuery, setWordQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [chunkQuery, setChunkQuery] = useState('');
+  const [chunkTagFilter, setChunkTagFilter] = useState('all');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
   const [sentenceId, setSentenceId] = useState<string | null>(null);
+  const [chunkId, setChunkId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
+  const [chunkDraftText, setChunkDraftText] = useState('');
+  const [chunkDraftDescription, setChunkDraftDescription] = useState('');
+  const [chunkFormError, setChunkFormError] = useState('');
+  const [savingChunk, setSavingChunk] = useState(false);
+  const [deletingChunk, setDeletingChunk] = useState(false);
 
   const word = data.words.find((w) => w.id === wordId) ?? null;
   const sentence = data.sentences.find((s) => s.id === sentenceId) ?? null;
+  const chunk = data.chunks.find((c) => c.id === chunkId) ?? null;
   const knowledge = data.knowledge.find((k) => k.id === knowledgeId) ?? null;
 
   const filteredWords = useMemo(() => {
@@ -71,6 +80,23 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     for (const k of data.knowledge) for (const t of k.tags) map.set(t.id, t.name);
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
   }, [data.knowledge]);
+
+  const chunkTags = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of data.chunks) for (const t of c.tags) map.set(t.id, t.name);
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [data.chunks]);
+
+  const filteredChunks = useMemo(() => {
+    const q = chunkQuery.trim().toLowerCase();
+    return data.chunks.filter((c) => {
+      if (chunkTagFilter !== 'all' && !c.tags.some((t) => t.id === chunkTagFilter)) return false;
+      if (!q) return true;
+      return `${c.text} ${c.description} ${c.context ?? ''} ${c.sourceTitle ?? ''} ${c.tags.map((t) => t.name).join(' ')}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [data.chunks, chunkQuery, chunkTagFilter]);
 
   const filteredKnowledge = useMemo(() => {
     const q = knowledgeQuery.trim().toLowerCase();
@@ -105,13 +131,66 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     }
   }
 
+  function openChunk(target: NotebookDataDto['chunks'][number]) {
+    setChunkId(target.id);
+    setChunkDraftText(target.text);
+    setChunkDraftDescription(target.description);
+    setChunkFormError('');
+  }
+
+  async function saveChunkEdits() {
+    if (!chunk) return;
+    const text = chunkDraftText.replace(/\s+/g, ' ').trim();
+    const description = chunkDraftDescription.replace(/\r\n/g, '\n').trim();
+    if (!text) {
+      setChunkFormError('请填写语块');
+      return;
+    }
+    if (!description) {
+      setChunkFormError('请填写语块描述');
+      return;
+    }
+    setSavingChunk(true);
+    setChunkFormError('');
+    try {
+      const updated = await clientFetch<{ id: string; text: string; description: string }>(
+        `/api/chunks/${chunk.id}`,
+        { method: 'PATCH', body: JSON.stringify({ text, description }) },
+      );
+      setChunkDraftText(updated.text);
+      setChunkDraftDescription(updated.description);
+      toast('已保存语块');
+      router.refresh();
+    } catch (err) {
+      setChunkFormError(err instanceof Error ? err.message : '保存语块失败');
+    } finally {
+      setSavingChunk(false);
+    }
+  }
+
+  async function deleteChunk(id: string) {
+    if (deletingChunk) return;
+    if (!window.confirm('确定删除这个语块吗？')) return;
+    setDeletingChunk(true);
+    try {
+      await clientFetch(`/api/chunks/${id}`, { method: 'DELETE' });
+      setChunkId(null);
+      toast('已删除语块');
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '删除语块失败', 'warn');
+    } finally {
+      setDeletingChunk(false);
+    }
+  }
+
   return (
     <>
       <div className="page-head">
         <div>
           <div className="eyebrow">笔记本 · Notebook</div>
-          <h1>词条、句子和小知识，都收在一个本子里。</h1>
-          <p className="lede">三类内容都是原始材料，可以从统一标签树选择多维标签。词条 / 句子加入时 AI 已给出推荐标签，可随时手动调整。</p>
+          <h1>词条、句子、语块和小知识，都收在一个本子里。</h1>
+          <p className="lede">四类内容都是原始材料，可以从统一标签树选择多维标签。词条 / 句子 / 语块加入时 AI 已给出推荐标签，可随时手动调整。</p>
         </div>
       </div>
 
@@ -121,6 +200,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         </button>
         <button type="button" className={`tab${tab === 'sentences' ? ' active' : ''}`} onClick={() => setTab('sentences')}>
           句子 <span className="badge">{data.sentences.length}</span>
+        </button>
+        <button type="button" className={`tab${tab === 'chunks' ? ' active' : ''}`} onClick={() => setTab('chunks')}>
+          语块 <span className="badge">{data.chunks.length}</span>
         </button>
         <button type="button" className={`tab${tab === 'knowledge' ? ' active' : ''}`} onClick={() => setTab('knowledge')}>
           小知识 <span className="badge">{data.knowledge.length}</span>
@@ -206,6 +288,42 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     <span className="badge badge-ai">AI 译文</span>
                     <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
                     {s.tags.map((t) => (
+                      <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {tab === 'chunks' ? (
+        <section>
+          <div className="row wrap gap-8" style={{ marginBottom: 12, alignItems: 'center' }}>
+            <div className="row wrap gap-6">
+              <button type="button" className={`chip${chunkTagFilter === 'all' ? ' active' : ''}`} onClick={() => setChunkTagFilter('all')}>全部</button>
+              {chunkTags.map((t) => (
+                <button key={t.id} type="button" className={`chip${chunkTagFilter === t.id ? ' active' : ''}`} onClick={() => setChunkTagFilter(t.id)}>{t.name}</button>
+              ))}
+            </div>
+            <div className="search-box" style={{ marginLeft: 'auto', width: 260 }}>
+              <Search size={14} />
+              <input className="input" type="search" placeholder="搜索语块、描述或标签…" value={chunkQuery} onChange={(e) => setChunkQuery(e.target.value)} />
+            </div>
+          </div>
+          {filteredChunks.length === 0 ? (
+            <div className="card card-pad lib-empty">还没有语块。去阅读器里选中句子或表达，右键点「添加语块」试试。</div>
+          ) : (
+            <div className="col gap-12">
+              {filteredChunks.map((c) => (
+                <article key={c.id} className="card card-pad chunk-card" onClick={() => openChunk(c)}>
+                  <div className="chunk-card-text">{c.text}</div>
+                  <div className="chunk-card-desc">{c.description}</div>
+                  <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className="badge badge-outline">语块</span>
+                    <span className="small muted">{c.sourceTitle ?? '来源未知'}</span>
+                    {c.tags.map((t) => (
                       <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
                     ))}
                   </div>
@@ -361,6 +479,81 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                   source={sentence.tagSource}
                   onEdit={() => setPicker({ kind: 'sentence', id: sentence.id, title: '为句子选择标签', selectedIds: sentence.tags.map((t) => t.id) })}
                 />
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Chunk modal */}
+      {chunk ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingChunk && !deletingChunk) setChunkId(null);
+          }}
+        >
+          <div className="modal medium" style={{ maxWidth: 640 }}>
+            <div className="modal-head">
+              <div>
+                <h3>语块详情</h3>
+                <p>整理语块的结构和作用；保存后阅读器侧栏和这里同步显示，标签可手动调整。</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setChunkId(null)} aria-label="关闭"><X size={16} /></button>
+            </div>
+            <div className="modal-body">
+              {chunk.context ? (
+                <div className="modal-section" style={{ marginTop: 0 }}>
+                  <div className="modal-section-title">原文语境</div>
+                  <div className="kb-view-quote" style={{ marginTop: 0 }}>{chunk.context}</div>
+                </div>
+              ) : null}
+              <div className="field mt-12">
+                <label htmlFor="notebook-chunk-text">语块</label>
+                <textarea
+                  id="notebook-chunk-text"
+                  className="textarea"
+                  rows={2}
+                  value={chunkDraftText}
+                  onChange={(e) => setChunkDraftText(e.target.value)}
+                />
+              </div>
+              <div className="field mt-12">
+                <label htmlFor="notebook-chunk-description">语块描述</label>
+                <textarea
+                  id="notebook-chunk-description"
+                  className="textarea"
+                  rows={10}
+                  value={chunkDraftDescription}
+                  onChange={(e) => setChunkDraftDescription(e.target.value)}
+                />
+              </div>
+              <div className="modal-section">
+                <TagRow
+                  tags={chunk.tags}
+                  source={chunk.tagSource}
+                  onEdit={() => setPicker({ kind: 'chunk', id: chunk.id, title: '为语块选择标签', selectedIds: chunk.tags.map((t) => t.id) })}
+                />
+              </div>
+              {chunk.sourceTitle ? <div className="small muted mt-8">来源：{chunk.sourceTitle}</div> : null}
+              {chunkFormError ? <div className="field-error" role="alert">{chunkFormError}</div> : null}
+              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ color: 'var(--red)' }}
+                  disabled={savingChunk || deletingChunk}
+                  onClick={() => void deleteChunk(chunk.id)}
+                >
+                  {deletingChunk ? '删除中…' : '删除语块'}
+                </button>
+                <span style={{ marginRight: 'auto' }} />
+                <button type="button" className="btn btn-ghost" disabled={savingChunk} onClick={() => setChunkId(null)}>关闭</button>
+                <button type="button" className="btn btn-primary" disabled={savingChunk || deletingChunk} onClick={() => void saveChunkEdits()}>
+                  {savingChunk ? '保存中…' : '保存修改'}
+                </button>
               </div>
             </div>
           </div>

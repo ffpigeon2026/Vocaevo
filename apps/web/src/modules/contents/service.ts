@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import {
+  chunkItems,
   contentAnnotations,
   contents,
   knowledgeItems,
@@ -438,7 +439,7 @@ export async function updateContentProgress(userId: string, id: string, progress
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;
-  const [words, sentences, knowledge, annotations, counts] = await Promise.all([
+  const [words, sentences, chunks, knowledge, annotations, counts] = await Promise.all([
     withUserTx(userId, async (tx) =>
       tx
         .select()
@@ -452,6 +453,13 @@ export async function getReaderData(userId: string, contentId: string) {
         .from(sentenceItems)
         .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
         .orderBy(desc(sentenceItems.createdAt)),
+    ),
+    withUserTx(userId, async (tx) =>
+      tx
+        .select()
+        .from(chunkItems)
+        .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
+        .orderBy(desc(chunkItems.createdAt)),
     ),
     withUserTx(userId, async (tx) =>
       tx
@@ -492,6 +500,10 @@ export async function getReaderData(userId: string, contentId: string) {
         .select({ value: count() })
         .from(sentenceItems)
         .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)));
+      const [ch] = await tx
+        .select({ value: count() })
+        .from(chunkItems)
+        .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)));
       const [k] = await tx
         .select({ value: count() })
         .from(knowledgeItems)
@@ -508,10 +520,11 @@ export async function getReaderData(userId: string, contentId: string) {
       return {
         words: Number(w?.value ?? 0),
         sentences: Number(s?.value ?? 0),
+        chunks: Number(ch?.value ?? 0),
         knowledge: Number(k?.value ?? 0),
         annotations: Number(a?.value ?? 0),
       };
     }),
   ]);
-  return { content: item, words, sentences, knowledge, annotations, counts };
+  return { content: item, words, sentences, chunks, knowledge, annotations, counts };
 }
