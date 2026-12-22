@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from 'react';
 import { Pencil, Plus, Scissors, Trash2, X } from 'lucide-react';
+import { Markdown } from '@/components/Markdown';
 import type {
   NotebookChunkDto,
   NotebookCohesionDto,
@@ -198,7 +199,10 @@ function ChildNoteModalInner({
                 />
               </div>
               <div className="field">
-                <label htmlFor={`${modal.kind}-note-description`}>{meta.descriptionLabel}</label>
+                <label htmlFor={`${modal.kind}-note-description`}>
+                  {meta.descriptionLabel}
+                  <span className="markdown-hint">支持 Markdown</span>
+                </label>
                 <textarea
                   id={`${modal.kind}-note-description`}
                   className="textarea"
@@ -218,7 +222,10 @@ function ChildNoteModalInner({
             </div>
             <div className="note-editor-col">
               <div className="field">
-                <label htmlFor={`${modal.kind}-note-example`}>例句</label>
+                <label htmlFor={`${modal.kind}-note-example`}>
+                  例句
+                  <span className="markdown-hint">支持 Markdown</span>
+                </label>
                 <textarea
                   id={`${modal.kind}-note-example`}
                   className="textarea"
@@ -541,12 +548,12 @@ function SentenceNoteModalInner({
                         <div className="sentence-child-text">{child.text}</div>
                         <div className="sentence-child-desc">
                           <span className="k">{section.descriptionLabel}</span>
-                          {child.description}
+                          <Markdown className="sentence-child-md" text={child.description} />
                         </div>
                         {child.example ? (
                           <div className="sentence-child-desc sentence-child-example">
                             <span className="k">例句</span>
-                            {child.example}
+                            <Markdown className="sentence-child-md" text={child.example} />
                           </div>
                         ) : null}
                       </div>

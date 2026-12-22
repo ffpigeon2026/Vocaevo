@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import { CategorySelect } from '@/components/CategorySelect';
+import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
   ChildNoteModal,
@@ -1785,13 +1786,14 @@ export function ReaderClient({
             <div className="note-popover-grid">
               <div className="note-popover-col">
                 <div className="word-popover-label">语块描述</div>
-                <div className="chunk-popover-desc">{activeChunk.description}</div>
+                <Markdown className="chunk-popover-desc" text={activeChunk.description} />
               </div>
               <div className="note-popover-col">
                 <div className="word-popover-label">例句</div>
-                <div className="note-popover-example">
-                  {activeChunk.example || activeChunk.context || '暂无例句'}
-                </div>
+                <Markdown
+                  className="note-popover-example"
+                  text={activeChunk.example || activeChunk.context || '暂无例句'}
+                />
               </div>
             </div>
             <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
@@ -1837,13 +1839,14 @@ export function ReaderClient({
             <div className="note-popover-grid">
               <div className="note-popover-col">
                 <div className="word-popover-label">衔接解释</div>
-                <div className="cohesion-popover-desc">{activeCohesion.description}</div>
+                <Markdown className="cohesion-popover-desc" text={activeCohesion.description} />
               </div>
               <div className="note-popover-col">
                 <div className="word-popover-label">例句</div>
-                <div className="note-popover-example">
-                  {activeCohesion.example || activeCohesion.context || '暂无例句'}
-                </div>
+                <Markdown
+                  className="note-popover-example"
+                  text={activeCohesion.example || activeCohesion.context || '暂无例句'}
+                />
               </div>
             </div>
             <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>

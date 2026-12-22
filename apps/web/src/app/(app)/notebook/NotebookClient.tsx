@@ -12,6 +12,7 @@ import {
   type SentenceChildItem,
   type SentenceChildKind,
 } from '@/components/SentenceNotes';
+import { Markdown } from '@/components/Markdown';
 import { TagPicker } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import type {
@@ -453,7 +454,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     onClick={() => openChildEdit('chunk', chunk, parent)}
                   >
                     <div className="chunk-card-text">{chunk.text}</div>
-                    <div className="chunk-card-desc">{chunk.description}</div>
+                    <Markdown className="chunk-card-desc" text={chunk.description} />
                     <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
                     <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge-green">语块</span>
@@ -492,8 +493,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     className="card card-pad cohesion-card sentence-child-card"
                     onClick={() => openChildEdit('cohesion', cohesion, parent)}
                   >
-                    <div className="cohesion-card-text">{cohesion.text}</div>
-                    <div className="cohesion-card-desc">{cohesion.description}</div>
+                  <div className="cohesion-card-text">{cohesion.text}</div>
+                  <Markdown className="cohesion-card-desc" text={cohesion.description} />
                     <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
                     <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge-amber">语篇衔接</span>
