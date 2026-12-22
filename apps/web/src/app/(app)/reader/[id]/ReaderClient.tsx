@@ -20,9 +20,11 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Link2,
   MessageSquarePlus,
   Pencil,
   Plus,
+  Scissors,
   Sparkles,
   Trash2,
   X,
@@ -33,7 +35,9 @@ import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange, type AnnotationRange } from '@/modules/reader/annotations';
 import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
+import { findCohesionMatchRanges, resolveCohesionContextRange } from '@/modules/reader/cohesions';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
+import { findSegmentationMatchRanges } from '@/modules/reader/segmentation';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
@@ -60,6 +64,12 @@ type WordPopoverState = {
 };
 type ChunkPopoverState = {
   chunkId: string;
+  left: number;
+  top?: number;
+  bottom?: number;
+};
+type CohesionPopoverState = {
+  cohesionId: string;
   left: number;
   top?: number;
   bottom?: number;
@@ -99,25 +109,37 @@ function ParagraphText({
   sentences,
   words,
   chunks = [],
+  cohesions = [],
+  segmentations = [],
   annotations = [],
   activeChunkId = null,
+  activeCohesionId = null,
   activeAnnotationId = null,
   hoveredAnnotationId = null,
+  revealedSegmentationIds = {},
   onChunkClick,
+  onCohesionClick,
   onAnnotationClick,
   onWordClick,
+  onToggleSegmentation,
 }: {
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
   chunks?: Array<{ id: string; text: string; context?: string | null }>;
+  cohesions?: Array<{ id: string; text: string; context?: string | null }>;
+  segmentations?: Array<{ id: string; text: string; parts: string[] }>;
   annotations?: ResolvedAnnotation[];
   activeChunkId?: string | null;
+  activeCohesionId?: string | null;
   activeAnnotationId?: string | null;
   hoveredAnnotationId?: string | null;
+  revealedSegmentationIds?: Record<string, boolean>;
   onChunkClick?: (chunkId: string, event: ReactMouseEvent<HTMLElement>) => void;
+  onCohesionClick?: (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onAnnotationClick?: (id: string) => void;
   onWordClick?: (lemma: string, event: ReactMouseEvent<HTMLElement>) => void;
+  onToggleSegmentation?: (id: string) => void;
 }) {
   const sentenceSpans = useMemo(() => {
     const sentenceMarks = sentences
@@ -140,6 +162,14 @@ function ParagraphText({
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
   const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
   const chunkSpans = useMemo(() => findChunkMatchRanges(text, chunks), [text, chunks]);
+  const cohesionSpans = useMemo(
+    () => findCohesionMatchRanges(text, cohesions),
+    [text, cohesions],
+  );
+  const segmentationSpans = useMemo(
+    () => findSegmentationMatchRanges(text, segmentations),
+    [text, segmentations],
+  );
   const activeChunkContext = useMemo(
     () =>
       activeChunkId
@@ -152,12 +182,27 @@ function ParagraphText({
     if (!chunkSpans.some((span) => span.id === activeChunkId)) return null;
     return resolveChunkContextRange(text, activeChunkContext);
   }, [activeChunkId, activeChunkContext, chunkSpans, text]);
+  const activeCohesionContext = useMemo(
+    () =>
+      activeCohesionId
+        ? (cohesions.find((cohesion) => cohesion.id === activeCohesionId)?.context ?? null)
+        : null,
+    [activeCohesionId, cohesions],
+  );
+  const activeCohesionContextRange = useMemo(() => {
+    if (!activeCohesionId || !activeCohesionContext) return null;
+    if (!cohesionSpans.some((span) => span.id === activeCohesionId)) return null;
+    return resolveCohesionContextRange(text, activeCohesionContext);
+  }, [activeCohesionId, activeCohesionContext, cohesionSpans, text]);
 
   if (
     !sentenceSpans.length &&
     !wordSpans.length &&
     !chunkSpans.length &&
+    !cohesionSpans.length &&
+    !segmentationSpans.length &&
     !activeContextRange &&
+    !activeCohesionContextRange &&
     !annotations.length
   ) {
     return <>{text}</>;
@@ -176,9 +221,22 @@ function ParagraphText({
     boundaries.add(span.start);
     boundaries.add(span.end);
   }
+  for (const span of cohesionSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
+  }
+  for (const span of segmentationSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
+    for (const boundary of span.boundaries) boundaries.add(boundary);
+  }
   if (activeContextRange) {
     boundaries.add(activeContextRange.start);
     boundaries.add(activeContextRange.end);
+  }
+  if (activeCohesionContextRange) {
+    boundaries.add(activeCohesionContextRange.start);
+    boundaries.add(activeCohesionContextRange.end);
   }
   for (const annotation of annotations) {
     boundaries.add(annotation.start);
@@ -200,10 +258,20 @@ function ParagraphText({
         const coveringChunks = chunkSpans.filter(
           (chunk) => chunk.start <= start && chunk.end >= end,
         );
+        const coveringCohesions = cohesionSpans.filter(
+          (cohesion) => cohesion.start <= start && cohesion.end >= end,
+        );
+        const coveringSegmentations = segmentationSpans.filter(
+          (segmentation) => segmentation.start <= start && segmentation.end >= end,
+        );
         const inActiveContext =
           activeContextRange !== null &&
           activeContextRange.start <= start &&
           activeContextRange.end >= end;
+        const inActiveCohesionContext =
+          activeCohesionContextRange !== null &&
+          activeCohesionContextRange.start <= start &&
+          activeCohesionContextRange.end >= end;
         const inSentence = sentenceSpans.some((span) => span.start <= start && span.end >= end);
         const coveringAnnotations = annotations.filter(
           (annotation) => annotation.start <= start && annotation.end >= end,
@@ -244,8 +312,36 @@ function ParagraphText({
             </mark>
           );
         }
+        for (const cohesion of coveringCohesions) {
+          node = (
+            <mark
+              key={`${cohesion.id}-${start}`}
+              className={`cohesion-mark${cohesion.id === activeCohesionId ? ' active' : ''}`}
+              data-cohesion-mark={cohesion.id}
+              title="语篇衔接：点击查看衔接解释并高亮原文语境"
+              onClick={(event) => {
+                if (window.getSelection()?.toString().trim()) return;
+                event.stopPropagation();
+                onCohesionClick?.(cohesion.id, event);
+              }}
+            >
+              {node}
+            </mark>
+          );
+        }
         if (inSentence) {
           node = <mark className="sentence-mark">{node}</mark>;
+        }
+        for (const segmentation of coveringSegmentations) {
+          node = (
+            <mark
+              key={`segmentation-${segmentation.id}-${start}`}
+              className="segmentation-mark"
+              data-segmentation-mark={segmentation.id}
+            >
+              {node}
+            </mark>
+          );
         }
         for (const annotation of coveringAnnotations) {
           const highlighted =
@@ -275,7 +371,67 @@ function ParagraphText({
             </mark>
           );
         }
-        return <Fragment key={`${start}-${end}`}>{node}</Fragment>;
+        if (inActiveCohesionContext) {
+          node = (
+            <mark
+              className="cohesion-context-mark"
+              data-cohesion-context={activeCohesionId ?? undefined}
+            >
+              {node}
+            </mark>
+          );
+        }
+        const slashIds = Array.from(
+          new Set(
+            coveringSegmentations
+              .filter(
+                (segmentation) =>
+                  revealedSegmentationIds[segmentation.id] &&
+                  segmentation.boundaries.includes(start),
+              )
+              .map((segmentation) => segmentation.id),
+          ),
+        );
+        const slashText = /^\s/.test(segment) ? ' /' : ' / ';
+        const slashes = slashIds.map((id) => (
+          <span
+            key={`segmentation-slash-${id}-${start}`}
+            className="segmentation-slash"
+            aria-hidden="true"
+          >
+            {slashText}
+          </span>
+        ));
+        const endingSegmentations = coveringSegmentations.filter(
+          (segmentation) => segmentation.end === end,
+        );
+        const toggles = Array.from(
+          new Map(endingSegmentations.map((segmentation) => [segmentation.id, segmentation])).values(),
+        ).map((segmentation) => {
+          const revealed = Boolean(revealedSegmentationIds[segmentation.id]);
+          return (
+            <button
+              key={`segmentation-toggle-${segmentation.id}-${end}`}
+              type="button"
+              className="segmentation-toggle"
+              aria-expanded={revealed}
+              title={revealed ? '收起断句切分' : '用 / 显示断句切分位置'}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleSegmentation?.(segmentation.id);
+              }}
+            >
+              {revealed ? '收起断句' : '显示断句'}
+            </button>
+          );
+        });
+        return (
+          <Fragment key={`${start}-${end}`}>
+            {slashes}
+            {node}
+            {toggles}
+          </Fragment>
+        );
       })}
     </>
   );
@@ -291,7 +447,7 @@ export function ReaderClient({
   userName: string;
 }) {
   const router = useRouter();
-  const { content, words, sentences, chunks, knowledge } = data;
+  const { content, words, sentences, chunks, cohesions, segmentations, knowledge } = data;
   const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -303,7 +459,14 @@ export function ReaderClient({
   const activeChunk = chunkPopover
     ? (chunks.find((chunk) => chunk.id === chunkPopover.chunkId) ?? null)
     : null;
+  const [cohesionPopover, setCohesionPopover] = useState<CohesionPopoverState | null>(null);
+  const cohesionPopoverRef = useRef<HTMLDivElement>(null);
+  const cohesionDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
+  const activeCohesion = cohesionPopover
+    ? (cohesions.find((cohesion) => cohesion.id === cohesionPopover.cohesionId) ?? null)
+    : null;
   const [pending, setPending] = useState(false);
+  const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [paperSize, setPaperSize] = useState<'small' | 'normal' | 'large'>('normal');
@@ -332,6 +495,11 @@ export function ReaderClient({
   const [chunkDescription, setChunkDescription] = useState('');
   const [chunkError, setChunkError] = useState('');
   const [savingChunk, setSavingChunk] = useState(false);
+  const [cohesionModal, setCohesionModal] = useState<{ text: string; context: string } | null>(null);
+  const [cohesionText, setCohesionText] = useState('');
+  const [cohesionDescription, setCohesionDescription] = useState('');
+  const [cohesionError, setCohesionError] = useState('');
+  const [savingCohesion, setSavingCohesion] = useState(false);
   const railRef = useRef<HTMLElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const [layoutTick, setLayoutTick] = useState(0);
@@ -474,12 +642,33 @@ export function ReaderClient({
     };
   }, [chunkPopover]);
 
+  useEffect(() => {
+    if (!cohesionPopover) return;
+    function handleMouseDown(event: MouseEvent) {
+      const target = event.target as Element | null;
+      if (!target) return;
+      if (cohesionPopoverRef.current?.contains(target)) return;
+      if (target.closest('.cohesion-mark')) return;
+      setCohesionPopover(null);
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setCohesionPopover(null);
+    }
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [cohesionPopover]);
+
   const handleWordClick = useCallback(
     (lemma: string, event: ReactMouseEvent<HTMLElement>) => {
       const word = words.find((item) => item.lemma.toLowerCase() === lemma.toLowerCase());
       if (!word) return;
       setPopup(null);
       setChunkPopover(null);
+      setCohesionPopover(null);
       const rect = event.currentTarget.getBoundingClientRect();
       const width = 320;
       const margin = 12;
@@ -501,6 +690,7 @@ export function ReaderClient({
       const chunk = chunks.find((item) => item.id === chunkId);
       if (!chunk) return;
       setWordPopover(null);
+      setCohesionPopover(null);
       setPopup(null);
       const rect = event.currentTarget.getBoundingClientRect();
       const width = 360;
@@ -516,6 +706,29 @@ export function ReaderClient({
       }
     },
     [chunks],
+  );
+
+  const handleCohesionClick = useCallback(
+    (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => {
+      const cohesion = cohesions.find((item) => item.id === cohesionId);
+      if (!cohesion) return;
+      setWordPopover(null);
+      setChunkPopover(null);
+      setPopup(null);
+      const rect = event.currentTarget.getBoundingClientRect();
+      const width = 380;
+      const margin = 12;
+      const left = Math.max(
+        margin,
+        Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
+      );
+      if (rect.bottom + margin + 240 <= window.innerHeight) {
+        setCohesionPopover({ cohesionId, left, top: rect.bottom + 10 });
+      } else {
+        setCohesionPopover({ cohesionId, left, bottom: window.innerHeight - rect.top + 10 });
+      }
+    },
+    [cohesions],
   );
 
   function handleChunkPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
@@ -563,6 +776,51 @@ export function ReaderClient({
     }
   }
 
+  function handleCohesionPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const target = event.target as Element | null;
+    if (target?.closest('button')) return;
+    const popover = cohesionPopoverRef.current;
+    if (!popover) return;
+    event.preventDefault();
+    const rect = popover.getBoundingClientRect();
+    cohesionDragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      baseLeft: rect.left,
+      baseTop: rect.top,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handleCohesionPopoverDragMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = cohesionDragRef.current;
+    const popover = cohesionPopoverRef.current;
+    if (!drag || !popover) return;
+    const margin = 8;
+    const maxLeft = Math.max(margin, window.innerWidth - popover.offsetWidth - margin);
+    const maxTop = Math.max(margin, window.innerHeight - popover.offsetHeight - margin);
+    const left = Math.min(
+      Math.max(margin, drag.baseLeft + (event.clientX - drag.startX)),
+      maxLeft,
+    );
+    const top = Math.min(
+      Math.max(margin, drag.baseTop + (event.clientY - drag.startY)),
+      maxTop,
+    );
+    setCohesionPopover((current) =>
+      current ? { ...current, left, top, bottom: undefined } : current,
+    );
+  }
+
+  function handleCohesionPopoverDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!cohesionDragRef.current) return;
+    cohesionDragRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
   useEffect(() => {
     if (!activeAnnotationId) return;
     function handleMouseDown(event: MouseEvent) {
@@ -583,6 +841,10 @@ export function ReaderClient({
   const handleAnnotationMarkClick = useCallback((id: string) => {
     setActiveAnnotationId(id);
     cardRefs.current.get(id)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, []);
+
+  const toggleSegmentation = useCallback((id: string) => {
+    setRevealedSegmentations((current) => ({ ...current, [id]: !current[id] }));
   }, []);
 
   function captureSelectionAnchor(paragraphEl: HTMLElement | null): SelectionAnchor | null {
@@ -629,6 +891,7 @@ export function ReaderClient({
     }
     e.preventDefault();
     setChunkPopover(null);
+    setCohesionPopover(null);
     const target = e.target as HTMLElement;
     const paragraph = target.closest('p');
     let context = text;
@@ -710,6 +973,51 @@ export function ReaderClient({
       setChunkError(err instanceof Error ? err.message : '保存语块失败');
     } finally {
       setSavingChunk(false);
+    }
+  }
+
+  function openCohesionCreate() {
+    if (!popup) return;
+    setCohesionModal({ text: popup.text, context: popup.context });
+    setCohesionText(popup.text);
+    setCohesionDescription('');
+    setCohesionError('');
+    clearSelection();
+  }
+
+  async function saveCohesion() {
+    if (!cohesionModal) return;
+    const text = cohesionText.replace(/\s+/g, ' ').trim();
+    const description = cohesionDescription.replace(/\r\n/g, '\n').trim();
+    if (!text) {
+      setCohesionError('请填写语篇衔接');
+      return;
+    }
+    if (!description) {
+      setCohesionError('请填写衔接解释');
+      return;
+    }
+    setSavingCohesion(true);
+    setCohesionError('');
+    try {
+      await clientFetch('/api/cohesions', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text,
+          description,
+          context: cohesionModal.context,
+        }),
+      });
+      toast('已添加语篇衔接，可在笔记本「语篇衔接」中查看');
+      setCohesionModal(null);
+      setCohesionText('');
+      setCohesionDescription('');
+      router.refresh();
+    } catch (err) {
+      setCohesionError(err instanceof Error ? err.message : '保存语篇衔接失败');
+    } finally {
+      setSavingCohesion(false);
     }
   }
 
@@ -816,6 +1124,32 @@ export function ReaderClient({
       router.refresh();
     } catch (err) {
       toast(err instanceof Error ? err.message : '加入句子失败', 'warn');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function analyzeSegmentation() {
+    if (!popup) return;
+    setPending(true);
+    try {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/segmentations', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text: popup.text,
+          context: popup.context,
+        }),
+      });
+      toast(
+        result.existed
+          ? '这句已经做过断句分析，可在笔记本「断句」中查看'
+          : '已完成断句分析，已加入笔记本「断句」',
+      );
+      clearSelection();
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '断句分析失败', 'warn');
     } finally {
       setPending(false);
     }
@@ -956,8 +1290,16 @@ export function ReaderClient({
             语块
           </span>
           <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-cohesion" aria-hidden="true" />
+            语篇衔接
+          </span>
+          <span className="reader-legend-item">
+            <span className="legend-swatch legend-swatch-segmentation" aria-hidden="true" />
+            断句（虚线下划线）
+          </span>
+          <span className="reader-legend-item">
             <span className="legend-swatch legend-swatch-context" aria-hidden="true" />
-            语块原文语境（点击语块时）
+            原文语境（点击语块 / 语篇衔接时）
           </span>
           <span className="reader-legend-item">
             <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
@@ -988,13 +1330,19 @@ export function ReaderClient({
                       sentences={sentences}
                       words={words}
                       chunks={chunks}
+                      cohesions={cohesions}
+                      segmentations={segmentations}
                       annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
                       activeChunkId={activeChunk?.id ?? null}
+                      activeCohesionId={activeCohesion?.id ?? null}
                       activeAnnotationId={activeAnnotationId}
                       hoveredAnnotationId={hoveredAnnotationId}
+                      revealedSegmentationIds={revealedSegmentations}
                       onChunkClick={handleChunkClick}
+                      onCohesionClick={handleCohesionClick}
                       onAnnotationClick={handleAnnotationMarkClick}
                       onWordClick={handleWordClick}
+                      onToggleSegmentation={toggleSegmentation}
                     />
                     {hasTranslationTools ? (
                       <button
@@ -1022,7 +1370,7 @@ export function ReaderClient({
             })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「添加语块」「记小知识」或「添加批注」。语块收进笔记本的「语块」分类，点击正文中的语块可查看描述并高亮其原文语境；批注显示在文章右侧，均不参与复习。
+            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加批注」。语块收进笔记本的「语块」分类，语篇衔接收进「语篇衔接」分类：正文里点击衔接词可查看解释并高亮它所在的原文语境。断句结果收进「断句」分类，正文用虚线下划线标出，句末点「显示断句」即可用 / 查看切分位置。批注显示在文章右侧，均不参与复习。
           </div>
         </article>
         {showAnnotations ? (
@@ -1249,6 +1597,43 @@ export function ReaderClient({
 
         <section className="card card-pad">
           <div className="section-head" style={{ marginBottom: 8 }}>
+            <h2 style={{ fontSize: 13.5 }}>本文语篇衔接</h2>
+            <span className="badge badge-outline">{data.counts.cohesions}</span>
+          </div>
+          {cohesions.length ? (
+            <div className="col gap-12">
+              {cohesions.map((cohesion) => (
+                <div key={cohesion.id}>
+                  <div className="saved-cohesion-text">{cohesion.text}</div>
+                  <div className="small muted saved-cohesion-desc">{cohesion.description}</div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="small muted">还没有语篇衔接，选中衔接词或短语后右键点「添加语篇衔接」。</div>
+          )}
+        </section>
+
+        <section className="card card-pad">
+          <div className="section-head" style={{ marginBottom: 8 }}>
+            <h2 style={{ fontSize: 13.5 }}>本文断句</h2>
+            <span className="badge badge-outline">{data.counts.segmentations}</span>
+          </div>
+          {segmentations.length ? (
+            <div className="col gap-12">
+              {segmentations.map((segmentation) => (
+                <div key={segmentation.id} className="saved-segmentation-text">
+                  {segmentation.parts.join(' / ') || segmentation.text}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="small muted">还没有断句，选中句子后右键点「断句分析」。</div>
+          )}
+        </section>
+
+        <section className="card card-pad">
+          <div className="section-head" style={{ marginBottom: 8 }}>
             <h2 style={{ fontSize: 13.5 }}>本文小知识</h2>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => openKnowledge('')}>
               <Plus size={13} /> 记一条
@@ -1367,6 +1752,48 @@ export function ReaderClient({
         </div>
       ) : null}
 
+      {activeCohesion && cohesionPopover ? (
+        <div
+          ref={cohesionPopoverRef}
+          className="word-popover cohesion-popover"
+          role="dialog"
+          aria-label={`语篇衔接：${activeCohesion.text}`}
+          style={{
+            left: cohesionPopover.left,
+            ...(cohesionPopover.top !== undefined
+              ? { top: cohesionPopover.top }
+              : { bottom: cohesionPopover.bottom }),
+          }}
+        >
+          <div
+            className="word-popover-head cohesion-popover-head"
+            title="按住拖动悬浮窗"
+            onPointerDown={handleCohesionPopoverDragStart}
+            onPointerMove={handleCohesionPopoverDragMove}
+            onPointerUp={handleCohesionPopoverDragEnd}
+            onPointerCancel={handleCohesionPopoverDragEnd}
+          >
+            <div className="word-popover-heading">
+              <span className="badge badge-outline">语篇衔接</span>
+              <span className="cohesion-popover-text">{activeCohesion.text}</span>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setCohesionPopover(null)}
+              aria-label="关闭"
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="word-popover-body">
+            <div className="word-popover-label">衔接解释</div>
+            <div className="cohesion-popover-desc">{activeCohesion.description}</div>
+            <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
+          </div>
+        </div>
+      ) : null}
+
       {popup ? (
         <div ref={popupRef} className="selection-pop" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label="选区操作">
           <div className="sp-head">
@@ -1381,6 +1808,17 @@ export function ReaderClient({
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addSentence}>加入句子</button>
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={openChunkCreate}>
               <Layers size={13} /> 添加语块
+            </button>
+            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={openCohesionCreate}>
+              <Link2 size={13} /> 添加语篇衔接
+            </button>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              disabled={pending}
+              onClick={() => void analyzeSegmentation()}
+            >
+              <Scissors size={13} /> 断句分析
             </button>
             <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
               <Sparkles size={13} /> 记小知识
@@ -1483,6 +1921,93 @@ export function ReaderClient({
                   onClick={() => void saveChunk()}
                 >
                   {savingChunk ? '保存中…' : '保存语块'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {cohesionModal ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cohesion-modal-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !savingCohesion) setCohesionModal(null);
+          }}
+        >
+          <div className="modal" style={{ maxWidth: 620 }}>
+            <div className="modal-head">
+              <div>
+                <h3 id="cohesion-modal-title">添加语篇衔接</h3>
+                <p>把选中的衔接词或短语整理成语篇衔接，写下它在句中的逻辑关系和解释。只收进笔记本「语篇衔接」，不生成复习卡片。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={savingCohesion}
+                onClick={() => setCohesionModal(null)}
+                aria-label="关闭"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label htmlFor="cohesion-text">语篇衔接</label>
+                <textarea
+                  id="cohesion-text"
+                  className="textarea"
+                  rows={2}
+                  value={cohesionText}
+                  onChange={(e) => setCohesionText(e.target.value)}
+                  placeholder="例如：before"
+                />
+              </div>
+              <div className="field mt-12">
+                <label htmlFor="cohesion-description">衔接解释</label>
+                <textarea
+                  id="cohesion-description"
+                  className="textarea"
+                  rows={9}
+                  autoFocus
+                  value={cohesionDescription}
+                  onChange={(e) => setCohesionDescription(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                      e.preventDefault();
+                      void saveCohesion();
+                    }
+                  }}
+                  placeholder={'写下这个衔接的逻辑关系和用法，例如：\n【before 引出时间先后：先发生「the agents’ creative wishes took prominence and their exchanges became “personal”」，之后才「began prioritising self-selected goals」；可译为「在……之前 / 随后才……」】'}
+                />
+              </div>
+              {cohesionError ? (
+                <div className="field-error" role="alert">
+                  {cohesionError}
+                </div>
+              ) : null}
+              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
+                  选中原文：{cohesionModal.text.length > 36 ? `${cohesionModal.text.slice(0, 36)}…` : cohesionModal.text}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={savingCohesion}
+                  onClick={() => setCohesionModal(null)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={savingCohesion}
+                  onClick={() => void saveCohesion()}
+                >
+                  {savingCohesion ? '保存中…' : '保存语篇衔接'}
                 </button>
               </div>
             </div>

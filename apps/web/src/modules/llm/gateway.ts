@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  isValidSegmentation,
+  normalizeSegmentationParts,
+  normalizeSegmentationText,
+  splitSegmentationLocally,
+} from '@/modules/segmentation/text';
 
 export type WordLookup = {
   word: string;
@@ -52,6 +58,10 @@ const lookupSchema = z.object({
 });
 
 const translateSchema = z.object({ translation: z.string().min(1) });
+
+const segmentationSchema = z.object({
+  parts: z.array(flexibleText(' ', true)).min(1),
+});
 
 const translateParagraphsSchema = z.object({
   translations: z.array(z.string().min(1)).min(1),
@@ -416,6 +426,51 @@ export async function translateSentenceDetailed(text: string): Promise<Translate
 
 export async function translateSentence(text: string): Promise<string | null> {
   return (await translateSentenceDetailed(text)).translation;
+}
+
+export type SentenceSegmentationDetailedResult = {
+  parts: string[];
+  failure: LlmFailure | null;
+};
+
+/**
+ * Breaks an English sentence into natural sense groups for reading aloud or
+ * parsing. When AI is unavailable or returns parts that do not reconstruct the
+ * original sentence, a deterministic local splitter is used instead.
+ */
+export async function segmentSentenceDetailed(
+  raw: string,
+): Promise<SentenceSegmentationDetailedResult> {
+  const sentence = normalizeSegmentationText(raw);
+  if (!sentence) throw new Error('请选择要断句的句子');
+  const result = await callChatJson(
+    'You are an English reading coach. Split the given English sentence into natural sense groups (meaningful phrases/clauses) where a learner can pause while reading aloud. Do not change, add, remove or reorder any words or punctuation. Return strict JSON: {"parts":["...","..."]}. Each part must be a contiguous substring; concatenating the parts in order (ignoring spaces between parts) must reproduce the sentence exactly. Prefer 2-5 parts for a long sentence, and keep very short sentences as one part.',
+    sentence,
+    segmentationSchema,
+  );
+  if (result.ok) {
+    const parts = normalizeSegmentationParts(result.data.parts);
+    if (isValidSegmentation(sentence, parts)) {
+      const local = splitSegmentationLocally(sentence);
+      if (parts.length === 1 && local.length > 1) {
+        return {
+          parts: local,
+          failure: {
+            code: 'schema_mismatch',
+            message: 'AI 未给出有效断句切分，已使用本地断句',
+          },
+        };
+      }
+      return { parts, failure: null };
+    }
+    const failure: LlmFailure = {
+      code: 'schema_mismatch',
+      message: 'AI 断句结果与原句不一致，已使用本地断句',
+    };
+    console.warn('[llm]', failure.message);
+    return { parts: splitSegmentationLocally(sentence), failure };
+  }
+  return { parts: splitSegmentationLocally(sentence), failure: result.failure };
 }
 
 const TRANSLATION_BATCH_MAX_PARAGRAPHS = 6;

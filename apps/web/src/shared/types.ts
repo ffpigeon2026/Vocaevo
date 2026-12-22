@@ -1,4 +1,11 @@
-export type MaterialType = 'content' | 'word' | 'sentence' | 'knowledge' | 'chunk';
+export type MaterialType =
+  | 'content'
+  | 'word'
+  | 'sentence'
+  | 'knowledge'
+  | 'chunk'
+  | 'cohesion'
+  | 'segmentation';
 
 export type TagSource = 'ai' | 'user';
 

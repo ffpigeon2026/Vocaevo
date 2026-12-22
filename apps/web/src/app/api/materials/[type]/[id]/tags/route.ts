@@ -6,7 +6,15 @@ import type { MaterialType } from '@/shared/types';
 
 export const runtime = 'nodejs';
 
-const MATERIAL_TYPES: MaterialType[] = ['content', 'word', 'sentence', 'knowledge', 'chunk'];
+const MATERIAL_TYPES: MaterialType[] = [
+  'content',
+  'word',
+  'sentence',
+  'knowledge',
+  'chunk',
+  'cohesion',
+  'segmentation',
+];
 const schema = z.object({ tagIds: z.array(z.string().uuid()) });
 type RouteContext = { params: Promise<{ type: string; id: string }> };
 

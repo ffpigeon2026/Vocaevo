@@ -153,6 +153,44 @@ export const chunkItems = pgTable(
   (t) => [index('chunks_user_idx').on(t.userId, t.createdAt)],
 );
 
+export const cohesionItems = pgTable(
+  'cohesion_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    description: text('description').notNull().default(''),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('cohesions_user_idx').on(t.userId, t.createdAt),
+    index('cohesions_content_idx').on(t.userId, t.contentId, t.createdAt),
+  ],
+);
+
+export const segmentationItems = pgTable(
+  'segmentation_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    parts: jsonb('parts').$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('segmentations_user_idx').on(t.userId, t.createdAt),
+    index('segmentations_content_idx').on(t.userId, t.contentId, t.createdAt),
+  ],
+);
+
 export const knowledgeItems = pgTable(
   'knowledge_items',
   {

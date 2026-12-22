@@ -3,11 +3,13 @@ import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
   chunkItems,
+  cohesionItems,
   contentAnnotations,
   contents,
   knowledgeItems,
   lexiconItems,
   materialTags,
+  segmentationItems,
   sentenceItems,
   tags,
 } from '@/db/schema';
@@ -16,14 +18,21 @@ import { splitParagraphs } from '@/modules/contents/paragraphs';
 import {
   generateKnowledge,
   lookupWordDetailed,
+  segmentSentenceDetailed,
   translateSentenceDetailed,
   type GeneratedKnowledge,
 } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
+import {
+  isValidSegmentation,
+  normalizeSegmentationText,
+} from '@/modules/segmentation/text';
 import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
 import {
   suggestChunkTagPaths,
+  suggestCohesionTagPaths,
   suggestKnowledgeTagPaths,
+  suggestSegmentationTagPaths,
   suggestSentenceTagPaths,
   suggestWordTagPaths,
 } from '@/modules/tags/suggest';
@@ -343,6 +352,209 @@ export async function deleteChunk(userId: string, id: string): Promise<{ id: str
   });
 }
 
+function normalizeCohesionText(raw: string): string {
+  const text = raw.replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('请填写语篇衔接');
+  if (text.length > 500) throw new Error('语篇衔接太长，最多 500 个字符');
+  return text;
+}
+
+function normalizeCohesionDescription(raw: string): string {
+  const description = raw.replace(/\r\n/g, '\n').trim();
+  if (!description) throw new Error('请填写衔接解释');
+  if (description.length > 5000) throw new Error('衔接解释太长，最多 5000 个字符');
+  return description;
+}
+
+const cohesionSelect = {
+  id: cohesionItems.id,
+  text: cohesionItems.text,
+  description: cohesionItems.description,
+  context: cohesionItems.context,
+};
+
+export async function addCohesion(
+  userId: string,
+  input: { contentId: string; text: string; description: string; context?: string },
+): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  const text = normalizeCohesionText(input.text);
+  const description = normalizeCohesionDescription(input.description);
+  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
+  return withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) throw new Error('文章不存在');
+    const [item] = await tx
+      .insert(cohesionItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        text,
+        description,
+        context,
+        sourceTitle: content.title,
+      })
+      .returning(cohesionSelect);
+    if (!item) throw new Error('保存语篇衔接失败');
+    const paths = suggestCohesionTagPaths(text);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'cohesion', item.id, tagId, 'ai');
+    }
+    return item;
+  });
+}
+
+export async function updateCohesion(
+  userId: string,
+  id: string,
+  input: { text?: string; description?: string },
+): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  if (input.text === undefined && input.description === undefined) {
+    throw new Error('没有可保存的修改');
+  }
+  const text = input.text === undefined ? undefined : normalizeCohesionText(input.text);
+  const description =
+    input.description === undefined ? undefined : normalizeCohesionDescription(input.description);
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: cohesionItems.id })
+      .from(cohesionItems)
+      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('语篇衔接不存在');
+    const [row] = await tx
+      .update(cohesionItems)
+      .set({
+        ...(text !== undefined ? { text } : {}),
+        ...(description !== undefined ? { description } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
+      .returning(cohesionSelect);
+    if (!row) throw new Error('语篇衔接不存在');
+    return row;
+  });
+}
+
+export async function deleteCohesion(userId: string, id: string): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(cohesionItems)
+      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
+      .returning({ id: cohesionItems.id });
+    if (!deleted) throw new Error('语篇衔接不存在');
+    return { id: deleted.id };
+  });
+}
+
+const segmentationSelect = {
+  id: segmentationItems.id,
+  contentId: segmentationItems.contentId,
+  text: segmentationItems.text,
+  parts: segmentationItems.parts,
+  context: segmentationItems.context,
+  sourceTitle: segmentationItems.sourceTitle,
+};
+
+/**
+ * Runs 断句 analysis for a selected sentence, stores the resulting parts and
+ * adds the record to the notebook's 断句 category. Repeating the same selection
+ * on the same article returns the existing analysis instead of duplicating it.
+ */
+export async function analyzeSentenceSegmentation(
+  userId: string,
+  input: { contentId: string; text: string; context?: string },
+): Promise<{
+  id: string;
+  contentId: string | null;
+  text: string;
+  parts: string[];
+  context: string | null;
+  sourceTitle: string | null;
+  existed: boolean;
+}> {
+  const text = normalizeSegmentationText(input.text);
+  if (!text) throw new Error('请选择要断句的句子');
+  if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
+  const found = await withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) return null;
+    const [existing] = await tx
+      .select(segmentationSelect)
+      .from(segmentationItems)
+      .where(
+        and(
+          eq(segmentationItems.userId, userId),
+          eq(segmentationItems.contentId, input.contentId),
+          eq(segmentationItems.text, text),
+        ),
+      )
+      .limit(1);
+    return { content, existing: existing ?? null };
+  });
+  if (!found) throw new Error('文章不存在');
+  if (found.existing) {
+    return { ...found.existing, existed: true };
+  }
+
+  const { parts: analyzedParts, failure } = await segmentSentenceDetailed(text);
+  if (failure && failure.code !== 'missing_api_key') {
+    await writeRuntimeLog(userId, {
+      level: 'warn',
+      category: 'ai',
+      event: 'sentence_segmentation_failed',
+      message: `句子断句分析失败，已使用本地断句：${failure.message}`,
+      details: {
+        contentId: input.contentId,
+        text: text.slice(0, 180),
+        reasonCode: failure.code,
+        reasonMessage: failure.message,
+        httpStatus: failure.status ?? null,
+      },
+    });
+  }
+  const parts = analyzedParts.map((part) => normalizeSegmentationText(part)).filter(Boolean);
+  if (!isValidSegmentation(text, parts)) {
+    throw new Error('断句结果无效，请稍后重试');
+  }
+  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
+
+  return withUserTx(userId, async (tx) => {
+    const [item] = await tx
+      .insert(segmentationItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        text,
+        parts,
+        context,
+        sourceTitle: found.content.title,
+      })
+      .returning(segmentationSelect);
+    if (!item) throw new Error('保存断句失败');
+    const paths = suggestSegmentationTagPaths(text);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'segmentation', item.id, tagId, 'ai');
+    }
+    return { ...item, existed: false };
+  });
+}
+
+export async function deleteSegmentation(
+  userId: string,
+  id: string,
+): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(segmentationItems)
+      .where(and(eq(segmentationItems.id, id), eq(segmentationItems.userId, userId)))
+      .returning({ id: segmentationItems.id });
+    if (!deleted) throw new Error('断句记录不存在');
+    return { id: deleted.id };
+  });
+}
+
 export async function generateKnowledgeDraft(
   userId: string,
   options: string[],
@@ -468,16 +680,20 @@ export async function updateKnowledge(
 
 export async function listNotebook(userId: string) {
   return withUserTx(userId, async (tx) => {
-    const [words, sentences, chunks, knowledge] = await Promise.all([
+    const [words, sentences, chunks, cohesions, segmentations, knowledge] = await Promise.all([
       tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
       tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
       tx.select().from(chunkItems).where(eq(chunkItems.userId, userId)).orderBy(desc(chunkItems.createdAt)),
+      tx.select().from(cohesionItems).where(eq(cohesionItems.userId, userId)).orderBy(desc(cohesionItems.createdAt)),
+      tx.select().from(segmentationItems).where(eq(segmentationItems.userId, userId)).orderBy(desc(segmentationItems.createdAt)),
       tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
     ]);
-    const [wordTags, sentenceTags, chunkTags, knowledgeTags] = await Promise.all([
+    const [wordTags, sentenceTags, chunkTags, cohesionTags, segmentationTags, knowledgeTags] = await Promise.all([
       materialTagsMap(tx, userId, 'word'),
       materialTagsMap(tx, userId, 'sentence'),
       materialTagsMap(tx, userId, 'chunk'),
+      materialTagsMap(tx, userId, 'cohesion'),
+      materialTagsMap(tx, userId, 'segmentation'),
       materialTagsMap(tx, userId, 'knowledge'),
     ]);
     return {
@@ -495,6 +711,16 @@ export async function listNotebook(userId: string) {
         ...c,
         tags: chunkTags.get(c.id)?.tags ?? [],
         tagSource: chunkTags.get(c.id)?.source ?? ('ai' as TagSource),
+      })),
+      cohesions: cohesions.map((c) => ({
+        ...c,
+        tags: cohesionTags.get(c.id)?.tags ?? [],
+        tagSource: cohesionTags.get(c.id)?.source ?? ('ai' as TagSource),
+      })),
+      segmentations: segmentations.map((s) => ({
+        ...s,
+        tags: segmentationTags.get(s.id)?.tags ?? [],
+        tagSource: segmentationTags.get(s.id)?.source ?? ('ai' as TagSource),
       })),
       knowledge: knowledge.map((k) => ({
         ...k,

@@ -33,6 +33,8 @@ const EXPECTED_MIGRATIONS = [
   '0002_runtime_logs.sql',
   '0003_content_annotations.sql',
   '0004_chunk_items.sql',
+  '0005_segmentation_items.sql',
+  '0006_cohesion_items.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

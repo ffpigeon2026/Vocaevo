@@ -1,11 +1,13 @@
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import {
   chunkItems,
+  cohesionItems,
   contentAnnotations,
   contents,
   knowledgeItems,
   lexiconItems,
   materialTags,
+  segmentationItems,
   sentenceItems,
   tags,
 } from '@/db/schema';
@@ -439,7 +441,7 @@ export async function updateContentProgress(userId: string, id: string, progress
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;
-  const [words, sentences, chunks, knowledge, annotations, counts] = await Promise.all([
+  const [words, sentences, chunks, cohesions, segmentations, knowledge, annotations, counts] = await Promise.all([
     withUserTx(userId, async (tx) =>
       tx
         .select()
@@ -460,6 +462,29 @@ export async function getReaderData(userId: string, contentId: string) {
         .from(chunkItems)
         .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
         .orderBy(desc(chunkItems.createdAt)),
+    ),
+    withUserTx(userId, async (tx) =>
+      tx
+        .select({
+          id: cohesionItems.id,
+          text: cohesionItems.text,
+          description: cohesionItems.description,
+          context: cohesionItems.context,
+        })
+        .from(cohesionItems)
+        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
+        .orderBy(desc(cohesionItems.createdAt)),
+    ),
+    withUserTx(userId, async (tx) =>
+      tx
+        .select({
+          id: segmentationItems.id,
+          text: segmentationItems.text,
+          parts: segmentationItems.parts,
+        })
+        .from(segmentationItems)
+        .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)))
+        .orderBy(desc(segmentationItems.createdAt)),
     ),
     withUserTx(userId, async (tx) =>
       tx
@@ -504,6 +529,14 @@ export async function getReaderData(userId: string, contentId: string) {
         .select({ value: count() })
         .from(chunkItems)
         .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)));
+      const [co] = await tx
+        .select({ value: count() })
+        .from(cohesionItems)
+        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)));
+      const [sg] = await tx
+        .select({ value: count() })
+        .from(segmentationItems)
+        .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)));
       const [k] = await tx
         .select({ value: count() })
         .from(knowledgeItems)
@@ -521,10 +554,12 @@ export async function getReaderData(userId: string, contentId: string) {
         words: Number(w?.value ?? 0),
         sentences: Number(s?.value ?? 0),
         chunks: Number(ch?.value ?? 0),
+        cohesions: Number(co?.value ?? 0),
+        segmentations: Number(sg?.value ?? 0),
         knowledge: Number(k?.value ?? 0),
         annotations: Number(a?.value ?? 0),
       };
     }),
   ]);
-  return { content: item, words, sentences, chunks, knowledge, annotations, counts };
+  return { content: item, words, sentences, chunks, cohesions, segmentations, knowledge, annotations, counts };
 }
