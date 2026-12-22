@@ -135,6 +135,7 @@ describe('notebook discourse cohesion (service + RLS)', () => {
       description: COHESION_DESCRIPTION,
       context: SENTENCE,
     });
+    expect(created.sentenceId).toBeTruthy();
 
     const reader = await getReaderData(userA, contentA);
     expect(reader?.cohesions).toHaveLength(1);
@@ -144,10 +145,18 @@ describe('notebook discourse cohesion (service + RLS)', () => {
       description: COHESION_DESCRIPTION,
       context: SENTENCE,
     });
+    expect(reader?.sentences).toHaveLength(1);
+    expect(reader?.sentences[0]).toMatchObject({
+      id: created.sentenceId,
+      text: SENTENCE,
+      cohesions: [{ id: created.id, sentenceId: created.sentenceId }],
+    });
     expect(reader?.counts.cohesions).toBe(1);
 
     const notebook = await listNotebook(userA);
     expect(notebook.cohesions).toHaveLength(1);
+    expect(notebook.sentences).toHaveLength(1);
+    expect(notebook.sentences[0]?.cohesions.map((cohesion) => cohesion.id)).toEqual([created.id]);
     const listed = notebook.cohesions[0]!;
     expect(listed).toMatchObject({
       id: created.id,
@@ -256,6 +265,7 @@ describe('notebook discourse cohesion (service + RLS)', () => {
         tx.insert(cohesionItems).values({
           userId: userA,
           contentId: contentA,
+          sentenceId: created.sentenceId,
           text: 'forged',
           description: 'forged',
         }),

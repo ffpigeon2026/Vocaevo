@@ -143,6 +143,9 @@ export const chunkItems = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    sentenceId: uuid('sentence_id')
+      .notNull()
+      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     description: text('description').notNull().default(''),
     context: text('context'),
@@ -150,7 +153,10 @@ export const chunkItems = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('chunks_user_idx').on(t.userId, t.createdAt)],
+  (t) => [
+    index('chunks_user_idx').on(t.userId, t.createdAt),
+    index('chunks_sentence_idx').on(t.userId, t.sentenceId),
+  ],
 );
 
 export const cohesionItems = pgTable(
@@ -159,6 +165,9 @@ export const cohesionItems = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    sentenceId: uuid('sentence_id')
+      .notNull()
+      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
     text: text('text').notNull(),
     description: text('description').notNull().default(''),
     context: text('context'),
@@ -169,6 +178,7 @@ export const cohesionItems = pgTable(
   (t) => [
     index('cohesions_user_idx').on(t.userId, t.createdAt),
     index('cohesions_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('cohesions_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 

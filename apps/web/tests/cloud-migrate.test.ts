@@ -35,6 +35,7 @@ const EXPECTED_MIGRATIONS = [
   '0004_chunk_items.sql',
   '0005_segmentation_items.sql',
   '0006_cohesion_items.sql',
+  '0007_sentence_children.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

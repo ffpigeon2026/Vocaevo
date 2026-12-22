@@ -15,6 +15,7 @@ import {
 } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
+import { deriveSentenceFromContext } from '@/modules/contents/sentences';
 import {
   generateKnowledge,
   lookupWordDetailed,
@@ -257,6 +258,143 @@ export async function addSentence(
   });
 }
 
+function normalizeSentenceText(raw: string): string {
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Resolves the sentence note that owns a chunk/cohesion. Prefers an explicit
+ * sentenceId (notebook editing), otherwise reuses an identical sentence note
+ * for the article or creates one from the containing sentence text/context.
+ */
+async function ensureParentSentence(
+  tx: Tx,
+  userId: string,
+  content: typeof contents.$inferSelect,
+  input: {
+    sentenceId?: string;
+    sentenceText?: string;
+    context?: string | null;
+    childText: string;
+  },
+): Promise<{ id: string; text: string }> {
+  if (input.sentenceId) {
+    const [owned] = await tx
+      .select({ id: sentenceItems.id, text: sentenceItems.text })
+      .from(sentenceItems)
+      .where(
+        and(
+          eq(sentenceItems.id, input.sentenceId),
+          eq(sentenceItems.userId, userId),
+          eq(sentenceItems.contentId, content.id),
+        ),
+      )
+      .limit(1);
+    if (!owned) throw new Error('所属句子不存在');
+    return owned;
+  }
+
+  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) ?? '';
+  let sentenceText = normalizeSentenceText(input.sentenceText ?? '');
+  if (!sentenceText) {
+    sentenceText = normalizeSentenceText(deriveSentenceFromContext(context, input.childText));
+  }
+  if (!sentenceText) sentenceText = normalizeSentenceText(input.childText);
+  if (!sentenceText) throw new Error('无法确定所属句子');
+  sentenceText = sentenceText.slice(0, 2000).trim();
+
+  const [existing] = await tx
+    .select({ id: sentenceItems.id, text: sentenceItems.text })
+    .from(sentenceItems)
+    .where(
+      and(
+        eq(sentenceItems.userId, userId),
+        eq(sentenceItems.contentId, content.id),
+        eq(sentenceItems.text, sentenceText),
+      ),
+    )
+    .limit(1);
+  if (existing) return existing;
+
+  const [created] = await tx
+    .insert(sentenceItems)
+    .values({
+      userId,
+      contentId: content.id,
+      text: sentenceText,
+      translation: null,
+      context: context || sentenceText,
+      sourceTitle: content.title,
+    })
+    .returning({ id: sentenceItems.id, text: sentenceItems.text });
+  if (!created) throw new Error('保存所属句子失败');
+  const paths = suggestSentenceTagPaths(sentenceText);
+  const tagIds = await suggestedMaterialTags(tx, userId, paths);
+  for (const tagId of tagIds) {
+    await addMaterialTag(tx, userId, 'sentence', created.id, tagId, 'ai');
+  }
+  return created;
+}
+
+export async function updateSentence(
+  userId: string,
+  id: string,
+  input: { text?: string; translation?: string | null },
+): Promise<{ id: string; text: string; translation: string | null }> {
+  if (input.text === undefined && input.translation === undefined) {
+    throw new Error('没有可保存的修改');
+  }
+  const text = input.text === undefined ? undefined : input.text.replace(/\s+/g, ' ').trim();
+  if (text !== undefined) {
+    if (!text) throw new Error('请填写句子');
+    if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
+  }
+  let translation: string | null | undefined;
+  if (input.translation !== undefined) {
+    if (input.translation === null) {
+      translation = null;
+    } else {
+      const clean = input.translation.replace(/\r\n/g, '\n').trim();
+      if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
+      translation = clean || null;
+    }
+  }
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: sentenceItems.id })
+      .from(sentenceItems)
+      .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('句子不存在');
+    const [row] = await tx
+      .update(sentenceItems)
+      .set({
+        ...(text !== undefined ? { text } : {}),
+        ...(translation !== undefined ? { translation } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
+      .returning({
+        id: sentenceItems.id,
+        text: sentenceItems.text,
+        translation: sentenceItems.translation,
+      });
+    if (!row) throw new Error('句子不存在');
+    return row;
+  });
+}
+
+export async function deleteSentence(userId: string, id: string): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(sentenceItems)
+      .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
+      .returning({ id: sentenceItems.id });
+    if (!deleted) throw new Error('句子不存在');
+    return { id: deleted.id };
+  });
+}
+
 function normalizeChunkText(raw: string): string {
   const text = raw.replace(/\s+/g, ' ').trim();
   if (!text) throw new Error('请填写语块');
@@ -273,6 +411,7 @@ function normalizeChunkDescription(raw: string): string {
 
 const chunkSelect = {
   id: chunkItems.id,
+  sentenceId: chunkItems.sentenceId,
   text: chunkItems.text,
   description: chunkItems.description,
   context: chunkItems.context,
@@ -280,19 +419,39 @@ const chunkSelect = {
 
 export async function addChunk(
   userId: string,
-  input: { contentId: string; text: string; description: string; context?: string },
-): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  input: {
+    contentId: string;
+    text: string;
+    description: string;
+    context?: string;
+    sentenceId?: string;
+    sentenceText?: string;
+  },
+): Promise<{
+  id: string;
+  sentenceId: string;
+  text: string;
+  description: string;
+  context: string | null;
+}> {
   const text = normalizeChunkText(input.text);
   const description = normalizeChunkDescription(input.description);
   const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
   return withUserTx(userId, async (tx) => {
     const content = await findContent(tx, userId, input.contentId);
     if (!content) throw new Error('文章不存在');
+    const sentence = await ensureParentSentence(tx, userId, content, {
+      sentenceId: input.sentenceId,
+      sentenceText: input.sentenceText,
+      context: input.context,
+      childText: text,
+    });
     const [item] = await tx
       .insert(chunkItems)
       .values({
         userId,
         contentId: input.contentId,
+        sentenceId: sentence.id,
         text,
         description,
         context,
@@ -313,7 +472,13 @@ export async function updateChunk(
   userId: string,
   id: string,
   input: { text?: string; description?: string },
-): Promise<{ id: string; text: string; description: string; context: string | null }> {
+): Promise<{
+  id: string;
+  sentenceId: string;
+  text: string;
+  description: string;
+  context: string | null;
+}> {
   if (input.text === undefined && input.description === undefined) {
     throw new Error('没有可保存的修改');
   }
@@ -368,6 +533,7 @@ function normalizeCohesionDescription(raw: string): string {
 
 const cohesionSelect = {
   id: cohesionItems.id,
+  sentenceId: cohesionItems.sentenceId,
   text: cohesionItems.text,
   description: cohesionItems.description,
   context: cohesionItems.context,
@@ -375,19 +541,39 @@ const cohesionSelect = {
 
 export async function addCohesion(
   userId: string,
-  input: { contentId: string; text: string; description: string; context?: string },
-): Promise<{ id: string; text: string; description: string; context: string | null }> {
+  input: {
+    contentId: string;
+    text: string;
+    description: string;
+    context?: string;
+    sentenceId?: string;
+    sentenceText?: string;
+  },
+): Promise<{
+  id: string;
+  sentenceId: string;
+  text: string;
+  description: string;
+  context: string | null;
+}> {
   const text = normalizeCohesionText(input.text);
   const description = normalizeCohesionDescription(input.description);
   const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
   return withUserTx(userId, async (tx) => {
     const content = await findContent(tx, userId, input.contentId);
     if (!content) throw new Error('文章不存在');
+    const sentence = await ensureParentSentence(tx, userId, content, {
+      sentenceId: input.sentenceId,
+      sentenceText: input.sentenceText,
+      context: input.context,
+      childText: text,
+    });
     const [item] = await tx
       .insert(cohesionItems)
       .values({
         userId,
         contentId: input.contentId,
+        sentenceId: sentence.id,
         text,
         description,
         context,
@@ -408,7 +594,13 @@ export async function updateCohesion(
   userId: string,
   id: string,
   input: { text?: string; description?: string },
-): Promise<{ id: string; text: string; description: string; context: string | null }> {
+): Promise<{
+  id: string;
+  sentenceId: string;
+  text: string;
+  description: string;
+  context: string | null;
+}> {
   if (input.text === undefined && input.description === undefined) {
     throw new Error('没有可保存的修改');
   }
@@ -678,6 +870,77 @@ export async function updateKnowledge(
   });
 }
 
+async function buildSentenceNotes(
+  tx: Tx,
+  userId: string,
+  sentences: Array<typeof sentenceItems.$inferSelect>,
+  chunks: Array<typeof chunkItems.$inferSelect>,
+  cohesions: Array<typeof cohesionItems.$inferSelect>,
+) {
+  const [sentenceTags, chunkTags, cohesionTags] = await Promise.all([
+    materialTagsMap(tx, userId, 'sentence'),
+    materialTagsMap(tx, userId, 'chunk'),
+    materialTagsMap(tx, userId, 'cohesion'),
+  ]);
+  const chunkDtos = chunks.map((c) => ({
+    ...c,
+    tags: chunkTags.get(c.id)?.tags ?? [],
+    tagSource: chunkTags.get(c.id)?.source ?? ('ai' as TagSource),
+  }));
+  const cohesionDtos = cohesions.map((c) => ({
+    ...c,
+    tags: cohesionTags.get(c.id)?.tags ?? [],
+    tagSource: cohesionTags.get(c.id)?.source ?? ('ai' as TagSource),
+  }));
+  const chunksBySentence = new Map<string, typeof chunkDtos>();
+  for (const chunk of chunkDtos) {
+    const list = chunksBySentence.get(chunk.sentenceId) ?? [];
+    list.push(chunk);
+    chunksBySentence.set(chunk.sentenceId, list);
+  }
+  const cohesionsBySentence = new Map<string, typeof cohesionDtos>();
+  for (const cohesion of cohesionDtos) {
+    const list = cohesionsBySentence.get(cohesion.sentenceId) ?? [];
+    list.push(cohesion);
+    cohesionsBySentence.set(cohesion.sentenceId, list);
+  }
+  return {
+    sentences: sentences.map((s) => ({
+      ...s,
+      tags: sentenceTags.get(s.id)?.tags ?? [],
+      tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
+      chunks: chunksBySentence.get(s.id) ?? [],
+      cohesions: cohesionsBySentence.get(s.id) ?? [],
+    })),
+    chunks: chunkDtos,
+    cohesions: cohesionDtos,
+  };
+}
+
+export async function listSentenceNotesForContent(userId: string, contentId: string) {
+  return withUserTx(userId, async (tx) => {
+    const [sentences, chunks, cohesions] = await Promise.all([
+      tx
+        .select()
+        .from(sentenceItems)
+        .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
+        .orderBy(desc(sentenceItems.createdAt)),
+      tx
+        .select()
+        .from(chunkItems)
+        .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
+        .orderBy(desc(chunkItems.createdAt)),
+      tx
+        .select()
+        .from(cohesionItems)
+        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
+        .orderBy(desc(cohesionItems.createdAt)),
+    ]);
+    const tree = await buildSentenceNotes(tx, userId, sentences, chunks, cohesions);
+    return tree.sentences;
+  });
+}
+
 export async function listNotebook(userId: string) {
   return withUserTx(userId, async (tx) => {
     const [words, sentences, chunks, cohesions, segmentations, knowledge] = await Promise.all([
@@ -688,11 +951,9 @@ export async function listNotebook(userId: string) {
       tx.select().from(segmentationItems).where(eq(segmentationItems.userId, userId)).orderBy(desc(segmentationItems.createdAt)),
       tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
     ]);
-    const [wordTags, sentenceTags, chunkTags, cohesionTags, segmentationTags, knowledgeTags] = await Promise.all([
+    const tree = await buildSentenceNotes(tx, userId, sentences, chunks, cohesions);
+    const [wordTags, segmentationTags, knowledgeTags] = await Promise.all([
       materialTagsMap(tx, userId, 'word'),
-      materialTagsMap(tx, userId, 'sentence'),
-      materialTagsMap(tx, userId, 'chunk'),
-      materialTagsMap(tx, userId, 'cohesion'),
       materialTagsMap(tx, userId, 'segmentation'),
       materialTagsMap(tx, userId, 'knowledge'),
     ]);
@@ -702,21 +963,9 @@ export async function listNotebook(userId: string) {
         tags: wordTags.get(w.id)?.tags ?? [],
         tagSource: wordTags.get(w.id)?.source ?? ('ai' as TagSource),
       })),
-      sentences: sentences.map((s) => ({
-        ...s,
-        tags: sentenceTags.get(s.id)?.tags ?? [],
-        tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
-      })),
-      chunks: chunks.map((c) => ({
-        ...c,
-        tags: chunkTags.get(c.id)?.tags ?? [],
-        tagSource: chunkTags.get(c.id)?.source ?? ('ai' as TagSource),
-      })),
-      cohesions: cohesions.map((c) => ({
-        ...c,
-        tags: cohesionTags.get(c.id)?.tags ?? [],
-        tagSource: cohesionTags.get(c.id)?.source ?? ('ai' as TagSource),
-      })),
+      sentences: tree.sentences,
+      chunks: tree.chunks,
+      cohesions: tree.cohesions,
       segmentations: segmentations.map((s) => ({
         ...s,
         tags: segmentationTags.get(s.id)?.tags ?? [],

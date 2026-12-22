@@ -12,6 +12,7 @@ import {
   tags,
 } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
+import { listSentenceNotesForContent } from '@/modules/annotations/service';
 import { addMaterialTag, materialSubject, suggestedMaterialTags } from '@/modules/tags/service';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
@@ -441,7 +442,7 @@ export async function updateContentProgress(userId: string, id: string, progress
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;
-  const [words, sentences, chunks, cohesions, segmentations, knowledge, annotations, counts] = await Promise.all([
+  const [words, chunks, cohesions, segmentations, knowledge, annotations, counts] = await Promise.all([
     withUserTx(userId, async (tx) =>
       tx
         .select()
@@ -451,14 +452,13 @@ export async function getReaderData(userId: string, contentId: string) {
     ),
     withUserTx(userId, async (tx) =>
       tx
-        .select()
-        .from(sentenceItems)
-        .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
-        .orderBy(desc(sentenceItems.createdAt)),
-    ),
-    withUserTx(userId, async (tx) =>
-      tx
-        .select()
+        .select({
+          id: chunkItems.id,
+          sentenceId: chunkItems.sentenceId,
+          text: chunkItems.text,
+          description: chunkItems.description,
+          context: chunkItems.context,
+        })
         .from(chunkItems)
         .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
         .orderBy(desc(chunkItems.createdAt)),
@@ -467,6 +467,7 @@ export async function getReaderData(userId: string, contentId: string) {
       tx
         .select({
           id: cohesionItems.id,
+          sentenceId: cohesionItems.sentenceId,
           text: cohesionItems.text,
           description: cohesionItems.description,
           context: cohesionItems.context,
@@ -561,5 +562,6 @@ export async function getReaderData(userId: string, contentId: string) {
       };
     }),
   ]);
+  const sentences = await listSentenceNotesForContent(userId, contentId);
   return { content: item, words, sentences, chunks, cohesions, segmentations, knowledge, annotations, counts };
 }

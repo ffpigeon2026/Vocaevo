@@ -32,13 +32,22 @@ import {
 import { clientFetch } from '@/components/client-fetch';
 import { CategorySelect } from '@/components/CategorySelect';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
+import {
+  ChildNoteModal,
+  SentenceNoteModal,
+  type ChildNoteDraft,
+  type ChildNoteModalState,
+  type SentenceChildItem,
+  type SentenceChildKind,
+} from '@/components/SentenceNotes';
 import { toast } from '@/components/toast';
-import { resolveAnnotationRange, type AnnotationRange } from '@/modules/reader/annotations';
+import { resolveAnnotationRange } from '@/modules/reader/annotations';
 import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
 import { findCohesionMatchRanges, resolveCohesionContextRange } from '@/modules/reader/cohesions';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { findSegmentationMatchRanges } from '@/modules/reader/segmentation';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
+import { findContainingSentence } from '@/modules/contents/sentences';
 import {
   CONTENT_CATEGORY_ROOT_KEY,
   CONTENT_DIMENSION_KEYS,
@@ -79,8 +88,17 @@ type PopupState = {
   y: number;
   text: string;
   context: string;
+  sentenceText: string;
   anchor: SelectionAnchor | null;
 };
+type NoteTagTarget =
+  | {
+      kind: 'sentence' | 'chunk' | 'cohesion';
+      id: string;
+      title: string;
+      selectedIds: string[];
+    }
+  | null;
 type KnowledgeBlock = { type: string; text: string };
 type ResolvedAnnotation = { id: string; start: number; end: number };
 type AnnotationModalState =
@@ -119,6 +137,7 @@ function ParagraphText({
   revealedSegmentationIds = {},
   onChunkClick,
   onCohesionClick,
+  onSentenceClick,
   onAnnotationClick,
   onWordClick,
   onToggleSegmentation,
@@ -137,25 +156,30 @@ function ParagraphText({
   revealedSegmentationIds?: Record<string, boolean>;
   onChunkClick?: (chunkId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onCohesionClick?: (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => void;
+  onSentenceClick?: (sentenceId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onAnnotationClick?: (id: string) => void;
   onWordClick?: (lemma: string, event: ReactMouseEvent<HTMLElement>) => void;
   onToggleSegmentation?: (id: string) => void;
 }) {
   const sentenceSpans = useMemo(() => {
-    const sentenceMarks = sentences
-      .map((s) => s.text)
-      .filter((s) => s && text.includes(s))
-      .sort((a, b) => b.length - a.length);
-    if (!sentenceMarks.length) return [] as AnnotationRange[];
-    const regex = new RegExp(sentenceMarks.map(escapeRegex).join('|'), 'g');
-    const spans: AnnotationRange[] = [];
+    const inputs = sentences
+      .map((sentence) => ({ id: sentence.id, text: sentence.text }))
+      .filter((sentence) => sentence.text && text.includes(sentence.text))
+      .sort((a, b) => b.text.length - a.text.length);
+    if (!inputs.length) return [];
+    const regex = new RegExp(inputs.map((sentence) => escapeRegex(sentence.text)).join('|'), 'g');
+    const idByText = new Map(inputs.map((sentence) => [sentence.text, sentence.id]));
+    const spans: Array<{ id: string; start: number; end: number }> = [];
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
       if (!match[0]) {
         regex.lastIndex += 1;
         continue;
       }
-      spans.push({ start: match.index, end: match.index + match[0].length });
+      const id = idByText.get(match[0]);
+      if (id) {
+        spans.push({ id, start: match.index, end: match.index + match[0].length });
+      }
     }
     return spans;
   }, [text, sentences]);
@@ -272,7 +296,9 @@ function ParagraphText({
           activeCohesionContextRange !== null &&
           activeCohesionContextRange.start <= start &&
           activeCohesionContextRange.end >= end;
-        const inSentence = sentenceSpans.some((span) => span.start <= start && span.end >= end);
+        const coveringSentences = sentenceSpans.filter(
+          (sentence) => sentence.start <= start && sentence.end >= end,
+        );
         const coveringAnnotations = annotations.filter(
           (annotation) => annotation.start <= start && annotation.end >= end,
         );
@@ -329,8 +355,22 @@ function ParagraphText({
             </mark>
           );
         }
-        if (inSentence) {
-          node = <mark className="sentence-mark">{node}</mark>;
+        for (const sentence of coveringSentences) {
+          node = (
+            <mark
+              key={`sentence-${sentence.id}-${start}`}
+              className="sentence-mark"
+              data-sentence-mark={sentence.id}
+              title="句子笔记：点击查看或修改"
+              onClick={(event) => {
+                if (window.getSelection()?.toString().trim()) return;
+                event.stopPropagation();
+                onSentenceClick?.(sentence.id, event);
+              }}
+            >
+              {node}
+            </mark>
+          );
         }
         for (const segmentation of coveringSegmentations) {
           node = (
@@ -490,22 +530,19 @@ export function ReaderClient({
   const [annotationError, setAnnotationError] = useState('');
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
-  const [chunkModal, setChunkModal] = useState<{ text: string; context: string } | null>(null);
-  const [chunkText, setChunkText] = useState('');
-  const [chunkDescription, setChunkDescription] = useState('');
-  const [chunkError, setChunkError] = useState('');
-  const [savingChunk, setSavingChunk] = useState(false);
-  const [cohesionModal, setCohesionModal] = useState<{ text: string; context: string } | null>(null);
-  const [cohesionText, setCohesionText] = useState('');
-  const [cohesionDescription, setCohesionDescription] = useState('');
-  const [cohesionError, setCohesionError] = useState('');
-  const [savingCohesion, setSavingCohesion] = useState(false);
+  const [sentenceModalId, setSentenceModalId] = useState<string | null>(null);
+  const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
+  const [childModalContext, setChildModalContext] = useState<string | null>(null);
+  const [notePicker, setNotePicker] = useState<NoteTagTarget>(null);
   const railRef = useRef<HTMLElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const [layoutTick, setLayoutTick] = useState(0);
 
   const annotations = useMemo(() => data.annotations ?? [], [data.annotations]);
   const paragraphs = useMemo(() => splitParagraphs(content.body), [content.body]);
+  const activeSentence = sentenceModalId
+    ? (sentences.find((sentence) => sentence.id === sentenceModalId) ?? null)
+    : null;
   const showAnnotations = annotationsVisible && annotations.length > 0;
   const annotationsByParagraph = useMemo(() => {
     const map = new Map<number, ResolvedAnnotation[]>();
@@ -731,6 +768,18 @@ export function ReaderClient({
     [cohesions],
   );
 
+  const handleSentenceClick = useCallback(
+    (sentenceId: string) => {
+      if (!sentences.some((sentence) => sentence.id === sentenceId)) return;
+      setPopup(null);
+      setWordPopover(null);
+      setChunkPopover(null);
+      setCohesionPopover(null);
+      setSentenceModalId(sentenceId);
+    },
+    [sentences],
+  );
+
   function handleChunkPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
     const target = event.target as Element | null;
@@ -903,9 +952,22 @@ export function ReaderClient({
     const anchor = captureSelectionAnchor(
       paragraph && paragraph.matches('p[data-paragraph-index]') ? paragraph : null,
     );
+    let sentenceText = text;
+    if (anchor) {
+      const rawParagraph = paragraphs[anchor.paragraphIndex];
+      if (rawParagraph !== undefined) {
+        const found = findContainingSentence(
+          rawParagraph,
+          anchor.startOffset,
+          anchor.endOffset,
+        ).text;
+        if (found) sentenceText = found;
+      }
+    }
+    sentenceText = sentenceText.replace(/\s+/g, ' ').trim() || text;
     const x = Math.max(12, Math.min(window.innerWidth - 322, e.clientX));
     const y = Math.max(12, Math.min(window.innerHeight - 250, e.clientY + 8));
-    setPopup({ x, y, text, context, anchor });
+    setPopup({ x, y, text, context, sentenceText, anchor });
   }
 
   function applyAnnotationsVisible(next: boolean) {
@@ -931,94 +993,117 @@ export function ReaderClient({
     clearSelection();
   }
 
-  function openChunkCreate() {
+  function openChildCreate(kind: SentenceChildKind) {
     if (!popup) return;
-    setChunkModal({ text: popup.text, context: popup.context });
-    setChunkText(popup.text);
-    setChunkDescription('');
-    setChunkError('');
+    setChildModal({
+      kind,
+      mode: 'create',
+      contentId: content.id,
+      sentenceText: popup.sentenceText || popup.text,
+      initialText: popup.text,
+      initialDescription: '',
+    });
+    setChildModalContext(popup.context);
     clearSelection();
   }
 
-  async function saveChunk() {
-    if (!chunkModal) return;
-    const text = chunkText.replace(/\s+/g, ' ').trim();
-    const description = chunkDescription.replace(/\r\n/g, '\n').trim();
-    if (!text) {
-      setChunkError('请填写语块');
-      return;
-    }
-    if (!description) {
-      setChunkError('请填写语块描述');
-      return;
-    }
-    setSavingChunk(true);
-    setChunkError('');
-    try {
-      await clientFetch('/api/chunks', {
-        method: 'POST',
-        body: JSON.stringify({
-          contentId: content.id,
-          text,
-          description,
-          context: chunkModal.context,
-        }),
-      });
-      toast('已添加语块，可在笔记本「语块」中查看');
-      setChunkModal(null);
-      setChunkText('');
-      setChunkDescription('');
-      router.refresh();
-    } catch (err) {
-      setChunkError(err instanceof Error ? err.message : '保存语块失败');
-    } finally {
-      setSavingChunk(false);
-    }
+  function openSentenceChildCreate(kind: SentenceChildKind) {
+    if (!activeSentence) return;
+    setChildModal({
+      kind,
+      mode: 'create',
+      contentId: activeSentence.contentId ?? content.id,
+      sentenceId: activeSentence.id,
+      sentenceText: activeSentence.text,
+      initialText: '',
+      initialDescription: '',
+    });
+    setChildModalContext(activeSentence.context ?? null);
   }
 
-  function openCohesionCreate() {
-    if (!popup) return;
-    setCohesionModal({ text: popup.text, context: popup.context });
-    setCohesionText(popup.text);
-    setCohesionDescription('');
-    setCohesionError('');
-    clearSelection();
+  function openSentenceChildEdit(kind: SentenceChildKind, child: SentenceChildItem) {
+    if (!activeSentence) return;
+    setChildModal({
+      kind,
+      mode: 'edit',
+      id: child.id,
+      contentId: activeSentence.contentId ?? content.id,
+      sentenceId: child.sentenceId,
+      sentenceText: activeSentence.text,
+      initialText: child.text,
+      initialDescription: child.description,
+      tags: child.tags,
+      tagSource: child.tagSource,
+    });
+    setChildModalContext(activeSentence.context ?? null);
   }
 
-  async function saveCohesion() {
-    if (!cohesionModal) return;
-    const text = cohesionText.replace(/\s+/g, ' ').trim();
-    const description = cohesionDescription.replace(/\r\n/g, '\n').trim();
-    if (!text) {
-      setCohesionError('请填写语篇衔接');
-      return;
-    }
-    if (!description) {
-      setCohesionError('请填写衔接解释');
-      return;
-    }
-    setSavingCohesion(true);
-    setCohesionError('');
-    try {
-      await clientFetch('/api/cohesions', {
+  async function saveChildNote(draft: ChildNoteDraft) {
+    if (!childModal) return;
+    const endpoint = childModal.kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
+    if (childModal.mode === 'create') {
+      if (!childModal.contentId) throw new Error('缺少所属文章');
+      await clientFetch(endpoint, {
         method: 'POST',
         body: JSON.stringify({
-          contentId: content.id,
-          text,
-          description,
-          context: cohesionModal.context,
+          contentId: childModal.contentId,
+          text: draft.text,
+          description: draft.description,
+          context: childModalContext ?? undefined,
+          sentenceId: childModal.sentenceId,
+          sentenceText: childModal.sentenceText,
         }),
       });
-      toast('已添加语篇衔接，可在笔记本「语篇衔接」中查看');
-      setCohesionModal(null);
-      setCohesionText('');
-      setCohesionDescription('');
-      router.refresh();
-    } catch (err) {
-      setCohesionError(err instanceof Error ? err.message : '保存语篇衔接失败');
-    } finally {
-      setSavingCohesion(false);
+      toast(
+        childModal.kind === 'chunk'
+          ? '已添加语块，已归属到句子笔记'
+          : '已添加语篇衔接，已归属到句子笔记',
+      );
+    } else {
+      if (!childModal.id) throw new Error('缺少要修改的笔记');
+      await clientFetch(`${endpoint}/${childModal.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ text: draft.text, description: draft.description }),
+      });
+      toast(childModal.kind === 'chunk' ? '已保存语块' : '已保存语篇衔接');
     }
+    router.refresh();
+  }
+
+  async function deleteChildNote(kind: SentenceChildKind, child: SentenceChildItem) {
+    const endpoint = kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
+    await clientFetch(`${endpoint}/${child.id}`, { method: 'DELETE' });
+    toast(kind === 'chunk' ? '已删除语块' : '已删除语篇衔接');
+    router.refresh();
+  }
+
+  async function saveSentenceNote(
+    sentenceId: string,
+    input: { text: string; translation: string | null },
+  ) {
+    await clientFetch(`/api/sentences/${sentenceId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    toast('已保存句子');
+    router.refresh();
+  }
+
+  async function deleteSentenceNote(sentenceId: string) {
+    await clientFetch(`/api/sentences/${sentenceId}`, { method: 'DELETE' });
+    setSentenceModalId(null);
+    toast('已删除句子及它的语块、语篇衔接');
+    router.refresh();
+  }
+
+  async function saveNoteTags(ids: string[]) {
+    if (!notePicker) return;
+    await clientFetch(`/api/materials/${notePicker.kind}/${notePicker.id}/tags`, {
+      method: 'PATCH',
+      body: JSON.stringify({ tagIds: ids }),
+    });
+    toast('已保存标签');
+    router.refresh();
   }
 
   function openAnnotationEdit(annotation: ReaderAnnotationDto) {
@@ -1340,6 +1425,7 @@ export function ReaderClient({
                       revealedSegmentationIds={revealedSegmentations}
                       onChunkClick={handleChunkClick}
                       onCohesionClick={handleCohesionClick}
+                      onSentenceClick={handleSentenceClick}
                       onAnnotationClick={handleAnnotationMarkClick}
                       onWordClick={handleWordClick}
                       onToggleSegmentation={toggleSegmentation}
@@ -1370,7 +1456,7 @@ export function ReaderClient({
             })}
           </div>
           <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」，已加入的词会在正文中高亮；拖选句子后右键点「加入句子」，句子会在正文中高亮；选中任意文字右键还可「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加批注」。语块收进笔记本的「语块」分类，语篇衔接收进「语篇衔接」分类：正文里点击衔接词可查看解释并高亮它所在的原文语境。断句结果收进「断句」分类，正文用虚线下划线标出，句末点「显示断句」即可用 / 查看切分位置。批注显示在文章右侧，均不参与复习。
+            提示：拖选单词或短语后右键点「加入词条」；拖选句子右键点「加入句子」；选中任意文字还可右键「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加批注」。语块和语篇衔接都归属于句子笔记，是句子里的二级分类：添加时会自动关联所在句子，也可点击正文中的句子、语块或衔接词打开同一个句子笔记界面统一查看和修改。语篇衔接会高亮原文语境；断句结果收进「断句」分类，正文用虚线下划线标出，句末点「显示断句」即可用 / 查看切分位置。批注显示在文章右侧，均不参与复习。
           </div>
         </article>
         {showAnnotations ? (
@@ -1567,7 +1653,12 @@ export function ReaderClient({
             <div className="saved-sentence-list">
               {sentences.map((s) => (
                 <div className="saved-sentence" key={s.id}>
-                  <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
+                  <div>
+                    <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
+                    <div className="xsmall muted" style={{ marginTop: 2 }}>
+                      语块 {s.chunks.length} · 语篇衔接 {s.cohesions.length}
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1806,10 +1897,10 @@ export function ReaderClient({
           <div className="sp-foot">
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>加入词条</button>
             <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addSentence}>加入句子</button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={openChunkCreate}>
+            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('chunk')}>
               <Layers size={13} /> 添加语块
             </button>
-            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={openCohesionCreate}>
+            <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('cohesion')}>
               <Link2 size={13} /> 添加语篇衔接
             </button>
             <button
@@ -1841,179 +1932,48 @@ export function ReaderClient({
         onChanged={() => router.refresh()}
       />
 
-      {chunkModal ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="chunk-modal-title"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !savingChunk) setChunkModal(null);
-          }}
-        >
-          <div className="modal" style={{ maxWidth: 620 }}>
-            <div className="modal-head">
-              <div>
-                <h3 id="chunk-modal-title">添加语块</h3>
-                <p>把选中的表达整理成语块，写下它的结构和作用。只收进笔记本「语块」，不生成复习卡片。</p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={savingChunk}
-                onClick={() => setChunkModal(null)}
-                aria-label="关闭"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="field">
-                <label htmlFor="chunk-text">语块</label>
-                <textarea
-                  id="chunk-text"
-                  className="textarea"
-                  rows={2}
-                  value={chunkText}
-                  onChange={(e) => setChunkText(e.target.value)}
-                  placeholder="例如：in an incident that..."
-                />
-              </div>
-              <div className="field mt-12">
-                <label htmlFor="chunk-description">语块描述</label>
-                <textarea
-                  id="chunk-description"
-                  className="textarea"
-                  rows={9}
-                  autoFocus
-                  value={chunkDescription}
-                  onChange={(e) => setChunkDescription(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      void saveChunk();
-                    }
-                  }}
-                  placeholder={'写下语块的结构、作用和用法，例如：\n【这个模块 = in an incident（定性）+ that...（评价/补充）\nin an incident（定性）：……\nthat ...（评价）：……】'}
-                />
-              </div>
-              {chunkError ? (
-                <div className="field-error" role="alert">
-                  {chunkError}
-                </div>
-              ) : null}
-              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
-                  选中原文：{chunkModal.text.length > 36 ? `${chunkModal.text.slice(0, 36)}…` : chunkModal.text}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={savingChunk}
-                  onClick={() => setChunkModal(null)}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={savingChunk}
-                  onClick={() => void saveChunk()}
-                >
-                  {savingChunk ? '保存中…' : '保存语块'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <SentenceNoteModal
+        sentence={activeSentence}
+        onClose={() => setSentenceModalId(null)}
+        onSaveSentence={saveSentenceNote}
+        onDeleteSentence={deleteSentenceNote}
+        onEditTags={(sentence) =>
+          setNotePicker({
+            kind: 'sentence',
+            id: sentence.id,
+            title: '为句子选择标签',
+            selectedIds: sentence.tags.map((t) => t.id),
+          })
+        }
+        onAddChild={openSentenceChildCreate}
+        onEditChild={openSentenceChildEdit}
+        onDeleteChild={deleteChildNote}
+      />
 
-      {cohesionModal ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cohesion-modal-title"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !savingCohesion) setCohesionModal(null);
-          }}
-        >
-          <div className="modal" style={{ maxWidth: 620 }}>
-            <div className="modal-head">
-              <div>
-                <h3 id="cohesion-modal-title">添加语篇衔接</h3>
-                <p>把选中的衔接词或短语整理成语篇衔接，写下它在句中的逻辑关系和解释。只收进笔记本「语篇衔接」，不生成复习卡片。</p>
-              </div>
-              <button
-                type="button"
-                className="icon-btn"
-                disabled={savingCohesion}
-                onClick={() => setCohesionModal(null)}
-                aria-label="关闭"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="field">
-                <label htmlFor="cohesion-text">语篇衔接</label>
-                <textarea
-                  id="cohesion-text"
-                  className="textarea"
-                  rows={2}
-                  value={cohesionText}
-                  onChange={(e) => setCohesionText(e.target.value)}
-                  placeholder="例如：before"
-                />
-              </div>
-              <div className="field mt-12">
-                <label htmlFor="cohesion-description">衔接解释</label>
-                <textarea
-                  id="cohesion-description"
-                  className="textarea"
-                  rows={9}
-                  autoFocus
-                  value={cohesionDescription}
-                  onChange={(e) => setCohesionDescription(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      void saveCohesion();
-                    }
-                  }}
-                  placeholder={'写下这个衔接的逻辑关系和用法，例如：\n【before 引出时间先后：先发生「the agents’ creative wishes took prominence and their exchanges became “personal”」，之后才「began prioritising self-selected goals」；可译为「在……之前 / 随后才……」】'}
-                />
-              </div>
-              {cohesionError ? (
-                <div className="field-error" role="alert">
-                  {cohesionError}
-                </div>
-              ) : null}
-              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
-                  选中原文：{cohesionModal.text.length > 36 ? `${cohesionModal.text.slice(0, 36)}…` : cohesionModal.text}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={savingCohesion}
-                  onClick={() => setCohesionModal(null)}
-                >
-                  取消
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={savingCohesion}
-                  onClick={() => void saveCohesion()}
-                >
-                  {savingCohesion ? '保存中…' : '保存语篇衔接'}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <ChildNoteModal
+        modal={childModal}
+        context={childModalContext ?? undefined}
+        onClose={() => setChildModal(null)}
+        onSubmit={saveChildNote}
+        onEditTags={(target) =>
+          setNotePicker({
+            kind: target.kind,
+            id: target.id,
+            title: target.title,
+            selectedIds: target.tags.map((t) => t.id),
+          })
+        }
+      />
+
+      <TagPicker
+        open={!!notePicker}
+        title={notePicker?.title}
+        subtitle="来自统一标签树 · 可多选；AI 初始推荐，可手动调整"
+        selectedIds={notePicker?.selectedIds ?? []}
+        onClose={() => setNotePicker(null)}
+        onSave={saveNoteTags}
+        onChanged={() => router.refresh()}
+      />
 
       {annotationModal ? (
         <div

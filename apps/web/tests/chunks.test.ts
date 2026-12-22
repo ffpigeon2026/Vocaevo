@@ -77,14 +77,23 @@ describe('notebook chunks (service + RLS)', () => {
       description: CHUNK_DESCRIPTION,
       context: paragraph,
     });
+    expect(created.sentenceId).toBeTruthy();
 
     const reader = await getReaderData(userA, contentA);
     expect(reader?.chunks).toHaveLength(1);
     expect(reader?.chunks[0]).toMatchObject({ id: created.id, text: CHUNK_TEXT, description: CHUNK_DESCRIPTION });
+    expect(reader?.sentences).toHaveLength(1);
+    expect(reader?.sentences[0]).toMatchObject({
+      id: created.sentenceId,
+      text: paragraph,
+      chunks: [{ id: created.id, sentenceId: created.sentenceId }],
+    });
     expect(reader?.counts.chunks).toBe(1);
 
     const notebook = await listNotebook(userA);
     expect(notebook.chunks).toHaveLength(1);
+    expect(notebook.sentences).toHaveLength(1);
+    expect(notebook.sentences[0]?.chunks.map((chunk) => chunk.id)).toEqual([created.id]);
     const listed = notebook.chunks[0]!;
     expect(listed).toMatchObject({
       id: created.id,
@@ -177,6 +186,7 @@ describe('notebook chunks (service + RLS)', () => {
         tx.insert(chunkItems).values({
           userId: userA,
           contentId: contentA,
+          sentenceId: created.sentenceId,
           text: 'forged',
           description: 'forged',
         }),

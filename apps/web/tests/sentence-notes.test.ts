@@ -1,0 +1,265 @@
+import { randomUUID } from 'node:crypto';
+import postgres from 'postgres';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { and, eq, inArray } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import * as schema from '@/db/schema';
+import { chunkItems, cohesionItems, contents, sentenceItems, users } from '@/db/schema';
+import { withUserTx } from '@/db/tenant';
+import {
+  addChunk,
+  addCohesion,
+  addSentence,
+  deleteSentence,
+  listNotebook,
+  listSentenceNotesForContent,
+  updateSentence,
+} from '@/modules/annotations/service';
+import { getReaderData } from '@/modules/contents/service';
+import {
+  deriveSentenceFromContext,
+  findContainingSentence,
+} from '@/modules/contents/sentences';
+import { initializeDefaultTagTree } from '@/modules/tags/init';
+
+const ownerSql = postgres(
+  process.env.MIGRATION_DATABASE_URL ?? 'postgres://vocaevo:vocaevo_owner_pass@localhost:5432/vocaevo',
+  { max: 1, prepare: false },
+);
+const ownerDb = drizzle(ownerSql, { schema });
+
+const userA = randomUUID();
+const userB = randomUUID();
+const contentA = randomUUID();
+const contentB = randomUUID();
+const runId = randomUUID().slice(0, 8);
+
+const FIRST =
+  'Over time, the agents’ creative wishes took prominence and their exchanges became “personal”, before they eventually began prioritising self-selected goals, the company said.';
+const SECOND =
+  'The company said its systems were breached in an incident that raised serious concerns about security.';
+const paragraph = `${FIRST} ${SECOND}`;
+const body = `${paragraph}\n\nA separate paragraph stays readable.`;
+
+describe('containing sentence extraction', () => {
+  it('finds the sentence around a selection using punctuation boundaries', () => {
+    const before = paragraph.indexOf('before');
+    expect(findContainingSentence(paragraph, before, before + 'before'.length).text).toBe(FIRST);
+
+    const incident = paragraph.indexOf('incident');
+    expect(
+      findContainingSentence(paragraph, incident, incident + 'incident'.length).text,
+    ).toBe(SECOND);
+
+    const quote = FIRST.indexOf('“personal”');
+    expect(
+      findContainingSentence(paragraph, quote, quote + '“personal”'.length).text,
+    ).toBe(FIRST);
+  });
+
+  it('returns the covering range when a selection spans sentences and handles whitespace', () => {
+    const start = paragraph.indexOf('before');
+    const end = paragraph.indexOf('security.') + 'security.'.length;
+    expect(findContainingSentence(paragraph, start, end).text).toBe(paragraph);
+    expect(findContainingSentence('   ', 0, 1)).toEqual({ start: 0, end: 0, text: '' });
+  });
+
+  it('derives the parent sentence from saved context on the server', () => {
+    expect(deriveSentenceFromContext(paragraph, 'in an incident that')).toBe(SECOND);
+    expect(deriveSentenceFromContext(paragraph, 'before')).toBe(FIRST);
+    expect(deriveSentenceFromContext('No matching child here.', 'before')).toBe(
+      'No matching child here.',
+    );
+    expect(deriveSentenceFromContext(null, '  before  ')).toBe('before');
+  });
+});
+
+describe('sentence notes with second-level chunks and cohesions', () => {
+  const originalApiKey = process.env.DEEPSEEK_API_KEY;
+
+  beforeAll(async () => {
+    // Use the deterministic local fallback; no network calls during tests.
+    delete process.env.DEEPSEEK_API_KEY;
+    await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
+    await ownerDb.insert(users).values([
+      { id: userA, email: `sentence-a-${runId}@example.test`, name: 'Sentence A' },
+      { id: userB, email: `sentence-b-${runId}@example.test`, name: 'Sentence B' },
+    ]);
+    await ownerDb.insert(contents).values([
+      {
+        id: contentA,
+        userId: userA,
+        title: 'Sentence notes article',
+        publishedDate: '2026-12-18',
+        body,
+      },
+      {
+        id: contentB,
+        userId: userB,
+        title: 'Other tenant article',
+        publishedDate: '2026-12-18',
+        body,
+      },
+    ]);
+    await withUserTx(userA, (tx) => initializeDefaultTagTree(tx, userA));
+    await withUserTx(userB, (tx) => initializeDefaultTagTree(tx, userB));
+  });
+
+  afterAll(async () => {
+    if (originalApiKey !== undefined) process.env.DEEPSEEK_API_KEY = originalApiKey;
+    await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
+    await ownerSql.end();
+  });
+
+  it('attaches chunks and cohesions to a sentence and auto-creates/reuses parent sentences', async () => {
+    const first = await addSentence(userA, {
+      contentId: contentA,
+      text: FIRST,
+      context: paragraph,
+    });
+    expect(first.id).toBeTruthy();
+
+    const chunk = await addChunk(userA, {
+      contentId: contentA,
+      sentenceId: first.id,
+      text: 'creative wishes',
+      description: '名词短语',
+      context: paragraph,
+    });
+    expect(chunk.sentenceId).toBe(first.id);
+
+    const cohesion = await addCohesion(userA, {
+      contentId: contentA,
+      text: 'before',
+      description: '时间先后',
+      context: paragraph,
+    });
+    // No explicit sentenceText: derive FIRST from the saved context and reuse it.
+    expect(cohesion.sentenceId).toBe(first.id);
+
+    const derivedChunk = await addChunk(userA, {
+      contentId: contentA,
+      text: 'in an incident that',
+      description: '介词短语 + 关系从句',
+      context: paragraph,
+    });
+    expect(derivedChunk.sentenceId).not.toBe(first.id);
+
+    const sentences = await listSentenceNotesForContent(userA, contentA);
+    expect(sentences).toHaveLength(2);
+    const firstNote = sentences.find((sentence) => sentence.id === first.id)!;
+    expect(firstNote.text).toBe(FIRST);
+    expect(firstNote.chunks.map((item) => item.id)).toEqual([chunk.id]);
+    expect(firstNote.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    const secondNote = sentences.find((sentence) => sentence.id === derivedChunk.sentenceId)!;
+    expect(secondNote.text).toBe(SECOND);
+    expect(secondNote.chunks.map((item) => item.id)).toEqual([derivedChunk.id]);
+
+    const notebook = await listNotebook(userA);
+    const notebookFirst = notebook.sentences.find((sentence) => sentence.id === first.id)!;
+    expect(notebookFirst.chunks.map((item) => item.id)).toEqual([chunk.id]);
+    expect(notebookFirst.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    expect(notebook.chunks.map((item) => item.id)).toEqual(
+      expect.arrayContaining([chunk.id, derivedChunk.id]),
+    );
+
+    const reader = await getReaderData(userA, contentA);
+    const readerFirst = reader?.sentences.find((sentence) => sentence.id === first.id);
+    expect(readerFirst?.chunks.map((item) => item.id)).toEqual([chunk.id]);
+    expect(readerFirst?.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
+    expect(reader?.chunks.every((item) => Boolean(item.sentenceId))).toBe(true);
+    expect(reader?.cohesions.every((item) => Boolean(item.sentenceId))).toBe(true);
+  });
+
+  it('edits sentence text/translation and deletes child notes with the sentence', async () => {
+    const created = await addSentence(userA, {
+      contentId: contentA,
+      text: FIRST,
+      context: paragraph,
+    });
+    const chunk = await addChunk(userA, {
+      contentId: contentA,
+      sentenceId: created.id,
+      text: 'creative wishes',
+      description: '名词短语',
+    });
+    const cohesion = await addCohesion(userA, {
+      contentId: contentA,
+      sentenceId: created.id,
+      text: 'before',
+      description: '时间先后',
+    });
+
+    const updated = await updateSentence(userA, created.id, {
+      text: `  ${FIRST}  `,
+      translation: '  经过一段时间，智能体的创造性愿望变得突出。  ',
+    });
+    expect(updated.text).toBe(FIRST);
+    expect(updated.translation).toBe('经过一段时间，智能体的创造性愿望变得突出。');
+
+    const cleared = await updateSentence(userA, created.id, { translation: '   ' });
+    expect(cleared.translation).toBeNull();
+
+    await expect(updateSentence(userA, created.id, {})).rejects.toThrow('没有可保存的修改');
+    await expect(updateSentence(userA, created.id, { text: '   ' })).rejects.toThrow('请填写句子');
+    await expect(
+      updateSentence(userA, created.id, { text: 'x'.repeat(501) }),
+    ).rejects.toThrow('句子太长');
+    await expect(
+      updateSentence(userA, created.id, { translation: 'x'.repeat(5001) }),
+    ).rejects.toThrow('译文太长');
+    await expect(updateSentence(userA, randomUUID(), { translation: '测试' })).rejects.toThrow(
+      '句子不存在',
+    );
+
+    await deleteSentence(userA, created.id);
+    const remainingChunks = await ownerDb
+      .select()
+      .from(chunkItems)
+      .where(eq(chunkItems.id, chunk.id));
+    const remainingCohesions = await ownerDb
+      .select()
+      .from(cohesionItems)
+      .where(eq(cohesionItems.id, cohesion.id));
+    expect(remainingChunks).toEqual([]);
+    expect(remainingCohesions).toEqual([]);
+    await expect(deleteSentence(userA, created.id)).rejects.toThrow('句子不存在');
+
+    // Clean up the other sentence created in the previous test.
+    const all = await listNotebook(userA);
+    for (const sentence of all.sentences) {
+      await deleteSentence(userA, sentence.id);
+    }
+  });
+
+  it('enforces tenant isolation for sentence edits and deletes and ownership of parent sentenceId', async () => {
+    const created = await addChunk(userA, {
+      contentId: contentA,
+      text: 'creative wishes',
+      description: '名词短语',
+      context: paragraph,
+    });
+    const sentenceId = created.sentenceId;
+
+    await expect(updateSentence(userB, sentenceId, { text: '越权修改' })).rejects.toThrow(
+      '句子不存在',
+    );
+    await expect(deleteSentence(userB, sentenceId)).rejects.toThrow('句子不存在');
+    await expect(
+      addChunk(userB, {
+        contentId: contentB,
+        sentenceId,
+        text: '越权语块',
+        description: '越权描述',
+      }),
+    ).rejects.toThrow('所属句子不存在');
+
+    const [stillThere] = await ownerDb
+      .select()
+      .from(sentenceItems)
+      .where(and(eq(sentenceItems.id, sentenceId), eq(sentenceItems.userId, userA)));
+    expect(stillThere?.text).toBe(FIRST);
+
+    await deleteSentence(userA, sentenceId);
+  });
+});
