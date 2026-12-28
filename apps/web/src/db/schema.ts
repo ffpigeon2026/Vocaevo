@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   date,
   index,
   integer,
@@ -335,8 +336,9 @@ export const promptTemplates = pgTable(
     systemPrompt: text('system_prompt').notNull(),
     userPrompt: text('user_prompt').notNull(),
     version: integer('version').notNull().default(1),
+    enabled: boolean('enabled').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('prompt_templates_user_key_idx').on(t.userId, t.key)],
+  (t) => [uniqueIndex('prompt_templates_user_key_version_idx').on(t.userId, t.key, t.version)],
 );

@@ -7,6 +7,8 @@ const schema = z.object({
   contentId: z.string().uuid(),
   word: z.string().trim().min(1).max(100),
   context: z.string().max(20000).optional(),
+  promptVersionId: z.union([z.literal('default'), z.string().uuid()]).optional(),
+  forceLookup: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {

@@ -3188,3 +3188,90 @@ h1, h2, h3, h4, p { margin: 0; }
   gap: 12px;
   margin-top: 16px;
 }
+.prompt-version-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.prompt-version-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.prompt-version-btn:hover { border-color: var(--line-strong); color: var(--ink); }
+.prompt-version-btn.active {
+  background: var(--brand-50);
+  border-color: var(--brand-200);
+  color: var(--brand-800);
+  font-weight: 600;
+}
+.prompt-version-btn:disabled { opacity: 0.7; cursor: default; }
+.prompt-version-new { cursor: default; }
+.note-modal-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 16px;
+  align-items: start;
+}
+.prompt-test-panel {
+  min-width: 0;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.prompt-test-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.prompt-test-title { font-size: 12.5px; font-weight: 700; color: var(--ink); }
+.prompt-test-hint {
+  margin-top: 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+.prompt-test-preview { margin-top: 10px; font-size: 11.5px; color: var(--ink-3); }
+.prompt-test-preview summary { cursor: pointer; }
+.prompt-test-preview pre {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 160px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.prompt-test-editor {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.prompt-test-editor .field > label { font-size: 11.5px; }
+@media (max-width: 980px) {
+  .note-modal-split { grid-template-columns: 1fr; }
+  .prompt-test-panel {
+    padding-left: 0;
+    padding-top: 12px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}

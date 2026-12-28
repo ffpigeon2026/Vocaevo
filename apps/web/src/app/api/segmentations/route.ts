@@ -9,6 +9,7 @@ const schema = z.object({
   context: z.string().max(20000).optional(),
   sentenceId: z.string().uuid().optional(),
   sentenceText: z.string().max(2000).optional(),
+  promptVersionId: z.union([z.literal('default'), z.string().uuid()]).optional(),
 });
 
 export async function POST(request: Request) {

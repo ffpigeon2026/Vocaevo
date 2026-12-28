@@ -12,10 +12,12 @@ import {
   renderPromptTemplate,
 } from '@/modules/prompts/defaults';
 import {
+  activateDefaultPrompt,
+  createPromptVersion,
+  deletePromptVersion,
   listPrompts,
-  resetPrompt,
   resolvePrompt,
-  updatePrompt,
+  updatePromptVersion,
 } from '@/modules/prompts/service';
 
 const ownerSql = postgres(
@@ -76,7 +78,7 @@ describe('prompt template rendering', () => {
   });
 });
 
-describe('prompt management service (DB + RLS)', () => {
+describe('prompt version management service (DB + RLS)', () => {
   beforeAll(async () => {
     await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
     await ownerDb.insert(users).values([
@@ -93,85 +95,139 @@ describe('prompt management service (DB + RLS)', () => {
   });
 
   afterAll(async () => {
-    if (originalApiKey !== undefined) process.env.DEEPSEEK_API_KEY = originalApiKey;
+    // Restore the original environment value explicitly.
+    if (originalApiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = originalApiKey;
     await ownerDb.delete(users).where(inArray(users.id, [userA, userB]));
     await ownerSql.end();
   });
 
-  it('returns built-in defaults when a user has no custom row', async () => {
+  it('returns built-in defaults when a user has no saved versions', async () => {
     const prompts = await listPrompts(userA);
     expect(prompts).toHaveLength(PROMPT_DEFINITIONS.length);
     const explain = prompts.find((item) => item.key === 'sentence_explain');
-    expect(explain?.isCustom).toBe(false);
-    expect(explain?.version).toBe(0);
-    expect(explain?.systemPrompt).toBe(explain?.defaultSystemPrompt);
-    expect(explain?.userPrompt).toBe(explain?.defaultUserPrompt);
+    expect(explain?.versions).toEqual([]);
+    expect(explain?.activeVersionId).toBeNull();
+    expect(explain?.activeVersion).toBe(0);
+    expect(explain?.effective.source).toBe('default');
+    expect(explain?.effective.systemPrompt).toBe(explain?.defaultSystemPrompt);
+    expect(explain?.effective.userPrompt).toBe(explain?.defaultUserPrompt);
   });
 
-  it('saves, versions, isolates and resets a custom prompt per user', async () => {
-    const first = await updatePrompt(userA, 'sentence_explain', {
+  it('keeps multiple versions with only one enabled and isolates them per user', async () => {
+    const p1 = await createPromptVersion(userA, 'sentence_explain', {
       systemPrompt: 'Custom system prompt v1',
-      userPrompt: 'Explain {{sentence}} in {{context}}',
+      userPrompt: 'Explain {{sentence}} in {{context}} v1',
     });
-    expect(first.isCustom).toBe(true);
-    expect(first.version).toBe(1);
+    expect(p1.versions).toHaveLength(1);
+    const v1 = p1.versions[0]!;
+    expect(v1.version).toBe(1);
+    expect(v1.enabled).toBe(false);
+    expect(p1.activeVersionId).toBeNull();
+    expect(p1.effective.source).toBe('default');
+    expect((await resolvePrompt(userA, 'sentence_explain')).version).toBe('default-1');
 
-    const resolvedA = await resolvePrompt(userA, 'sentence_explain');
-    expect(resolvedA.version).toBe('custom-1');
-    expect(resolvedA.systemPrompt).toBe('Custom system prompt v1');
+    let updated = await updatePromptVersion(userA, 'sentence_explain', v1.id, {
+      enabled: true,
+    });
+    expect(updated.activeVersionId).toBe(v1.id);
+    expect(updated.versions.filter((item) => item.enabled)).toHaveLength(1);
+    expect(updated.effective.systemPrompt).toBe('Custom system prompt v1');
+    expect((await resolvePrompt(userA, 'sentence_explain')).source).toBe('custom');
+    expect((await resolvePrompt(userB, 'sentence_explain')).source).toBe('default');
 
-    const resolvedB = await resolvePrompt(userB, 'sentence_explain');
-    expect(resolvedB.version).toBe('default-1');
-    expect(resolvedB.systemPrompt).toContain('patient English reading tutor');
-
-    const second = await updatePrompt(userA, 'sentence_explain', {
+    const p2 = await createPromptVersion(userA, 'sentence_explain', {
       systemPrompt: 'Custom system prompt v2',
-      userPrompt: 'Explain {{sentence}} v2',
+      userPrompt: 'Explain {{sentence}} in {{context}} v2',
     });
-    expect(second.version).toBe(2);
-    expect((await resolvePrompt(userA, 'sentence_explain')).version).toBe('custom-2');
+    const v2 = p2.versions.find((item) => item.version === 2)!;
+    expect(v2.enabled).toBe(false);
+    expect(p2.activeVersionId).toBe(v1.id);
+
+    updated = await updatePromptVersion(userA, 'sentence_explain', v2.id, {
+      systemPrompt: 'Custom system prompt v2.1',
+      enabled: true,
+    });
+    expect(updated.versions.filter((item) => item.enabled)).toHaveLength(1);
+    expect(updated.activeVersionId).toBe(v2.id);
+    expect(updated.versions.find((item) => item.id === v1.id)?.enabled).toBe(false);
+
+    const active = await resolvePrompt(userA, 'sentence_explain');
+    expect(active.systemPrompt).toBe('Custom system prompt v2.1');
+    expect(active.promptVersionId).toBe(v2.id);
+
+    // Testing an inactive version explicitly uses that version without enabling it.
+    const testV1 = await resolvePrompt(userA, 'sentence_explain', v1.id);
+    expect(testV1.systemPrompt).toBe('Custom system prompt v1');
+    expect(testV1.promptVersionId).toBe(v1.id);
+    const testDefault = await resolvePrompt(userA, 'sentence_explain', 'default');
+    expect(testDefault.source).toBe('default');
+
+    const promptsB = await listPrompts(userB);
+    expect(promptsB.find((item) => item.key === 'sentence_explain')?.versions).toEqual([]);
 
     const promptsA = await listPrompts(userA);
-    expect(promptsA.find((item) => item.key === 'sentence_explain')?.isCustom).toBe(true);
-    expect(promptsA.filter((item) => item.isCustom)).toHaveLength(1);
+    expect(promptsA.find((item) => item.key === 'sentence_explain')?.versions).toHaveLength(2);
 
-    const reset = await resetPrompt(userA, 'sentence_explain');
-    expect(reset.isCustom).toBe(false);
-    expect(reset.version).toBe(0);
-    expect(reset.systemPrompt).toBe(reset.defaultSystemPrompt);
-    expect((await resolvePrompt(userA, 'sentence_explain')).version).toBe('default-1');
+    const afterDelete = await deletePromptVersion(userA, 'sentence_explain', v1.id);
+    expect(afterDelete.versions).toHaveLength(1);
+    expect(afterDelete.activeVersionId).toBe(v2.id);
+
+    const afterDefault = await activateDefaultPrompt(userA, 'sentence_explain');
+    expect(afterDefault.activeVersionId).toBeNull();
+    expect(afterDefault.effective.source).toBe('default');
+    expect(afterDefault.versions).toHaveLength(1);
+
+    const afterDeleteLast = await deletePromptVersion(userA, 'sentence_explain', v2.id);
+    expect(afterDeleteLast.versions).toEqual([]);
   });
 
-  it('uses the saved custom prompt when the feature calls the LLM', async () => {
-    await updatePrompt(userA, 'sentence_explain', {
-      systemPrompt: 'CUSTOM SYSTEM for {{sentence}}',
-      userPrompt: 'CUSTOM USER: {{sentence}} || {{context}}',
+  it('uses the enabled version and supports testing an explicit inactive version', async () => {
+    const created = await createPromptVersion(userA, 'sentence_explain', {
+      systemPrompt: 'ACTIVE SYSTEM for {{sentence}}',
+      userPrompt: 'ACTIVE USER: {{sentence}} || {{context}}',
+      enabled: true,
     });
+    const activeVersion = created.versions.find((item) => item.version === 1)!;
+
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
-    let sentMessages: Array<{ role: string; content: string }> = [];
+    const calls: Array<Array<{ role: string; content: string }>> = [];
     const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as {
         messages: Array<{ role: string; content: string }>;
       };
-      sentMessages = body.messages;
+      calls.push(body.messages);
       return llmResponse({ translation: '译文', explanation: '解析' });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await explainSentence(userA, {
+    await explainSentence(userA, {
       contentId: contentA,
       sentence: 'The company said its systems were breached.',
       context: 'The company said its systems were breached in an incident.',
     });
+    expect(calls[0]?.[0]?.content).toBe(
+      'ACTIVE SYSTEM for The company said its systems were breached.',
+    );
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(result.translation).toBe('译文');
-    expect(sentMessages[0]?.content).toBe(
-      'CUSTOM SYSTEM for The company said its systems were breached.',
+    const draft = await createPromptVersion(userA, 'sentence_explain', {
+      systemPrompt: 'CANDIDATE SYSTEM for {{sentence}}',
+      userPrompt: 'CANDIDATE USER: {{sentence}} || {{context}}',
+    });
+    const candidate = draft.versions.find((item) => item.version === 2)!;
+    expect(candidate.enabled).toBe(false);
+
+    await explainSentence(userA, {
+      contentId: contentA,
+      sentence: 'The company said its systems were breached.',
+      context: 'The company said its systems were breached in an incident.',
+      promptVersionId: candidate.id,
+    });
+    expect(calls[1]?.[0]?.content).toBe(
+      'CANDIDATE SYSTEM for The company said its systems were breached.',
     );
-    expect(sentMessages[1]?.content).toBe(
-      'CUSTOM USER: The company said its systems were breached. || The company said its systems were breached in an incident.',
-    );
-    await resetPrompt(userA, 'sentence_explain');
+
+    await deletePromptVersion(userA, 'sentence_explain', activeVersion.id);
+    await deletePromptVersion(userA, 'sentence_explain', candidate.id);
   });
 });

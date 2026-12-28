@@ -1,27 +1,56 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { MessageSquareText, RotateCcw, Save } from 'lucide-react';
+import { CheckCircle2, MessageSquareText, Plus, Save, Trash2 } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import { toast } from '@/components/toast';
 import type { PromptKey } from '@/modules/prompts/defaults';
 import type { PromptTemplateDto } from '@/modules/prompts/service';
 
+function versionContent(
+  prompt: PromptTemplateDto,
+  versionId: string,
+): { systemPrompt: string; userPrompt: string } {
+  if (versionId === 'default') {
+    return {
+      systemPrompt: prompt.defaultSystemPrompt,
+      userPrompt: prompt.defaultUserPrompt,
+    };
+  }
+  const version = prompt.versions.find((item) => item.id === versionId);
+  return {
+    systemPrompt: version?.systemPrompt ?? prompt.defaultSystemPrompt,
+    userPrompt: version?.userPrompt ?? prompt.defaultUserPrompt,
+  };
+}
+
 export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTemplateDto[] }) {
+  const initialPrompt = initialPrompts[0]!;
   const [prompts, setPrompts] = useState(initialPrompts);
-  const [selectedKey, setSelectedKey] = useState<PromptKey>(
-    initialPrompts[0]?.key ?? 'word_lookup',
+  const [selectedKey, setSelectedKey] = useState<PromptKey>(initialPrompt.key);
+  const [selectedVersionId, setSelectedVersionId] = useState<string>(
+    initialPrompt.activeVersionId ?? 'default',
   );
-  const [systemDraft, setSystemDraft] = useState(initialPrompts[0]?.systemPrompt ?? '');
-  const [userDraft, setUserDraft] = useState(initialPrompts[0]?.userPrompt ?? '');
-  const [saving, setSaving] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [systemDraft, setSystemDraft] = useState(initialPrompt.effective.systemPrompt);
+  const [userDraft, setUserDraft] = useState(initialPrompt.effective.userPrompt);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const selected = prompts.find((item) => item.key === selectedKey) ?? prompts[0]!;
-  const dirty =
-    systemDraft !== selected.systemPrompt || userDraft !== selected.userPrompt;
-  const customCount = prompts.filter((item) => item.isCustom).length;
+  const selected = prompts.find((item) => item.key === selectedKey) ?? initialPrompt;
+  const isNew = selectedVersionId === 'new';
+  const selectedVersion = isNew
+    ? null
+    : selected.versions.find((version) => version.id === selectedVersionId) ?? null;
+  const isDefault = selectedVersionId === 'default';
+  const activeId = selected.activeVersionId ?? 'default';
+  const dirty = isNew
+    ? true
+    : isDefault
+      ? systemDraft !== selected.defaultSystemPrompt ||
+        userDraft !== selected.defaultUserPrompt
+      : systemDraft !== (selectedVersion?.systemPrompt ?? '') ||
+        userDraft !== (selectedVersion?.userPrompt ?? '');
+  const customActiveCount = prompts.filter((item) => item.activeVersionId).length;
 
   const groups = useMemo(() => {
     const map = new Map<string, PromptTemplateDto[]>();
@@ -37,16 +66,36 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
     setPrompts((current) => current.map((item) => (item.key === updated.key ? updated : item)));
   }
 
+  function applyVersion(prompt: PromptTemplateDto, versionId: string) {
+    const content = versionContent(prompt, versionId);
+    setSelectedVersionId(versionId);
+    setSystemDraft(content.systemPrompt);
+    setUserDraft(content.userPrompt);
+    setError('');
+  }
+
   function selectPrompt(item: PromptTemplateDto) {
-    if (saving || resetting || item.key === selected.key) return;
+    if (busy || item.key === selected.key) return;
     setSelectedKey(item.key);
-    setSystemDraft(item.systemPrompt);
-    setUserDraft(item.userPrompt);
+    applyVersion(item, item.activeVersionId ?? 'default');
+  }
+
+  function selectVersion(prompt: PromptTemplateDto, versionId: string) {
+    if (busy) return;
+    applyVersion(prompt, versionId);
+  }
+
+  function startNewVersion() {
+    if (busy) return;
+    const source = selectedVersionId === 'default' ? null : selectedVersion;
+    setSelectedVersionId('new');
+    setSystemDraft(source?.systemPrompt ?? selected.defaultSystemPrompt);
+    setUserDraft(source?.userPrompt ?? selected.defaultUserPrompt);
     setError('');
   }
 
   async function savePrompt() {
-    if (saving || resetting) return;
+    if (busy) return;
     const systemPrompt = systemDraft.trim();
     const userPrompt = userDraft.trim();
     if (!systemPrompt) {
@@ -57,42 +106,110 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
       setError('用户提示词不能为空');
       return;
     }
-    setSaving(true);
+    setBusy(true);
     setError('');
     try {
-      const updated = await clientFetch<PromptTemplateDto>(`/api/prompts/${selected.key}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ systemPrompt, userPrompt }),
-      });
-      replacePrompt(updated);
-      setSystemDraft(updated.systemPrompt);
-      setUserDraft(updated.userPrompt);
-      toast(`已保存「${updated.name}」提示词`);
+      if (isNew || isDefault) {
+        const updated = await clientFetch<PromptTemplateDto>(`/api/prompts/${selected.key}`, {
+          method: 'POST',
+          body: JSON.stringify({ systemPrompt, userPrompt }),
+        });
+        replacePrompt(updated);
+        const newest = [...updated.versions].sort((a, b) => b.version - a.version)[0] ?? null;
+        if (newest) {
+          setSelectedVersionId(newest.id);
+          setSystemDraft(newest.systemPrompt);
+          setUserDraft(newest.userPrompt);
+          toast(`已保存「${updated.name}」v${newest.version}（未启用）`);
+        }
+      } else if (selectedVersionId) {
+        const updated = await clientFetch<PromptTemplateDto>(
+          `/api/prompts/${selected.key}/versions/${selectedVersionId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ systemPrompt, userPrompt }),
+          },
+        );
+        replacePrompt(updated);
+        const saved = updated.versions.find((version) => version.id === selectedVersionId);
+        if (saved) {
+          setSystemDraft(saved.systemPrompt);
+          setUserDraft(saved.userPrompt);
+          toast(`已保存「${updated.name}」v${saved.version}`);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存提示词失败');
     } finally {
-      setSaving(false);
+      setBusy(false);
     }
   }
 
-  async function resetPrompt() {
-    if (saving || resetting) return;
-    setResetting(true);
+  async function activateVersion() {
+    if (busy || isNew) return;
+    setBusy(true);
     setError('');
     try {
-      const updated = await clientFetch<PromptTemplateDto>(`/api/prompts/${selected.key}`, {
-        method: 'DELETE',
-      });
-      replacePrompt(updated);
-      setSystemDraft(updated.systemPrompt);
-      setUserDraft(updated.userPrompt);
-      toast(`已恢复「${updated.name}」默认提示词`);
+      if (isDefault) {
+        const updated = await clientFetch<PromptTemplateDto>(`/api/prompts/${selected.key}`, {
+          method: 'DELETE',
+        });
+        replacePrompt(updated);
+        applyVersion(updated, 'default');
+        toast(`「${updated.name}」已切换为系统默认提示词`);
+      } else if (selectedVersionId) {
+        const updated = await clientFetch<PromptTemplateDto>(
+          `/api/prompts/${selected.key}/versions/${selectedVersionId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({ enabled: true }),
+          },
+        );
+        replacePrompt(updated);
+        const enabled = updated.versions.find((version) => version.id === selectedVersionId);
+        if (enabled) {
+          setSystemDraft(enabled.systemPrompt);
+          setUserDraft(enabled.userPrompt);
+          toast(`已启用「${updated.name}」v${enabled.version}`);
+        }
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '恢复默认提示词失败');
+      setError(err instanceof Error ? err.message : '启用提示词版本失败');
     } finally {
-      setResetting(false);
+      setBusy(false);
     }
   }
+
+  async function deleteVersion() {
+    if (busy || isNew || isDefault || !selectedVersionId) return;
+    const version = selectedVersion;
+    if (!version) return;
+    if (!window.confirm(`确定删除 v${version.version} 吗？`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await clientFetch<PromptTemplateDto>(
+        `/api/prompts/${selected.key}/versions/${selectedVersionId}`,
+        { method: 'DELETE' },
+      );
+      replacePrompt(updated);
+      applyVersion(updated, updated.activeVersionId ?? 'default');
+      toast(`已删除 v${version.version}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除提示词版本失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancelNewVersion() {
+    if (busy) return;
+    applyVersion(selected, selected.activeVersionId ?? 'default');
+  }
+
+  const canSave = !busy && (isNew || dirty);
+  const isActiveSelected =
+    (isDefault && activeId === 'default') || (!isDefault && !isNew && selectedVersion?.enabled);
 
   return (
     <>
@@ -101,17 +218,17 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
           <div className="eyebrow">提示词管理 · Prompts</div>
           <h1>把每个 AI 功能的提示词集中管理。</h1>
           <p className="lede">
-            系统内置提示词统一放在这里维护：修改后按当前用户保存，下一次调用对应 AI 功能立即生效，其余用户不受影响。
+            每个任务的提示词可以保存多个版本，同时只有一个启用的版本；其它版本可以保留、比较和随时切换启用。
           </p>
         </div>
         <div className="row wrap gap-8">
-          <span className="badge badge-outline">共 {prompts.length} 个功能</span>
-          <span className="badge badge-amber">已自定义 {customCount} 个</span>
+          <span className="badge badge-outline">共 {prompts.length} 个任务</span>
+          <span className="badge badge-amber">已启用自定义版本 {customActiveCount} 个</span>
         </div>
       </div>
 
       <div className="lib-layout prompt-layout">
-        <aside className="card lib-side" aria-label="提示词功能列表">
+        <aside className="card lib-side" aria-label="提示词任务列表">
           {groups.map(([group, items]) => (
             <div className="prompt-group" key={group}>
               <div className="prompt-group-title">{group}</div>
@@ -120,11 +237,13 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
                   key={item.key}
                   type="button"
                   className={`prompt-item${item.key === selected.key ? ' active' : ''}`}
-                  disabled={saving || resetting}
+                  disabled={busy}
                   onClick={() => selectPrompt(item)}
                 >
                   <span>{item.name}</span>
-                  {item.isCustom ? <span className="badge badge-amber">自定义</span> : null}
+                  {item.activeVersionId ? (
+                    <span className="badge badge-amber">v{item.activeVersion}</span>
+                  ) : null}
                 </button>
               ))}
             </div>
@@ -140,13 +259,54 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
                   {selected.description}
                 </div>
               </div>
-              <span className={`badge ${selected.isCustom ? 'badge-amber' : 'badge-outline'}`}>
-                {selected.isCustom ? `自定义 · v${selected.version}` : '系统默认'}
+              <span className={`badge ${activeId === 'default' ? 'badge-outline' : 'badge-green'}`}>
+                当前启用：
+                {activeId === 'default' ? '系统默认' : `v${selected.activeVersion}`}
               </span>
             </div>
 
             <div className="prompt-key-line">
               <span className="prompt-key">{selected.key}</span>
+            </div>
+
+            <div className="mt-16">
+              <div className="field-label">版本</div>
+              <div className="prompt-version-list">
+                <button
+                  type="button"
+                  className={`prompt-version-btn${selectedVersionId === 'default' ? ' active' : ''}`}
+                  disabled={busy}
+                  onClick={() => selectVersion(selected, 'default')}
+                >
+                  系统默认
+                  {activeId === 'default' ? <span className="badge badge-green">启用中</span> : null}
+                </button>
+                {selected.versions.map((version) => (
+                  <button
+                    key={version.id}
+                    type="button"
+                    className={`prompt-version-btn${selectedVersionId === version.id ? ' active' : ''}`}
+                    disabled={busy}
+                    onClick={() => selectVersion(selected, version.id)}
+                  >
+                    v{version.version}
+                    {version.enabled ? <span className="badge badge-green">启用中</span> : null}
+                  </button>
+                ))}
+                {isNew ? (
+                  <span className="prompt-version-btn active prompt-version-new">
+                    新版本（未保存）
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={busy}
+                  onClick={startNewVersion}
+                >
+                  <Plus size={13} /> 新增版本
+                </button>
+              </div>
             </div>
 
             <div className="mt-16">
@@ -162,7 +322,10 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
             </div>
 
             <div className="field mt-16">
-              <label htmlFor="prompt-system">系统提示词（System Prompt）</label>
+              <label htmlFor="prompt-system">
+                系统提示词（System Prompt）
+                {isDefault ? ' · 系统默认版本' : isNew ? ' · 新版本' : ''}
+              </label>
               <textarea
                 id="prompt-system"
                 className="textarea prompt-textarea"
@@ -172,9 +335,6 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
                 placeholder="设定模型角色、任务目标与输出要求…"
                 spellCheck={false}
               />
-              <div className="hint">
-                决定模型的身份、任务目标和输出格式。默认已包含严格的 JSON 返回约束，修改时建议保留。
-              </div>
             </div>
 
             <div className="field mt-12">
@@ -185,11 +345,11 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
                 rows={7}
                 value={userDraft}
                 onChange={(event) => setUserDraft(event.target.value)}
-                placeholder="使用 {{变量名}} 插入当前功能的实际内容…"
+                placeholder="使用 {{变量名}} 插入当前任务的实际内容…"
                 spellCheck={false}
               />
               <div className="hint">
-                每次调用前会把 {'{{变量名}}'} 替换为实际文本；未识别的占位符会原样保留，便于发现拼写错误。
+                每次调用前会把 {'{{变量名}}'} 替换为实际文本；未识别的占位符会原样保留。
               </div>
             </div>
 
@@ -197,27 +357,62 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
 
             <div className="prompt-editor-foot">
               <div className="small muted">
-                {selected.isCustom
-                  ? `当前自定义版本 v${selected.version}`
-                  : '当前使用系统默认提示词'}
-                {dirty ? ' · 有未保存修改' : ''}
+                {isNew
+                  ? '新版本尚未保存'
+                  : isDefault
+                    ? activeId === 'default'
+                      ? '系统默认当前启用'
+                      : '系统默认未启用'
+                    : selectedVersion
+                      ? `v${selectedVersion.version} · ${selectedVersion.enabled ? '当前启用' : '未启用'}`
+                      : ''}
+                {dirty && !isNew ? ' · 有未保存修改' : ''}
               </div>
-              <div className="row gap-8">
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={saving || resetting || (!selected.isCustom && !dirty)}
-                  onClick={resetPrompt}
-                >
-                  <RotateCcw size={14} /> {resetting ? '恢复中…' : '恢复默认'}
-                </button>
+              <div className="row wrap gap-8">
+                {!isNew && !isDefault ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    style={{ color: 'var(--red)' }}
+                    disabled={busy || isActiveSelected}
+                    onClick={() => void deleteVersion()}
+                  >
+                    <Trash2 size={14} /> 删除版本
+                  </button>
+                ) : null}
+                {isNew ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    disabled={busy}
+                    onClick={cancelNewVersion}
+                  >
+                    取消
+                  </button>
+                ) : null}
+                {!isNew && !isActiveSelected ? (
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    disabled={busy}
+                    onClick={() => void activateVersion()}
+                  >
+                    <CheckCircle2 size={14} />{' '}
+                    {isDefault ? '启用系统默认' : '启用此版本'}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={saving || resetting || !dirty}
-                  onClick={savePrompt}
+                  disabled={!canSave}
+                  onClick={() => void savePrompt()}
                 >
-                  <Save size={14} /> {saving ? '保存中…' : '保存提示词'}
+                  {isNew || isDefault ? <Plus size={14} /> : <Save size={14} />}{' '}
+                  {busy
+                    ? '保存中…'
+                    : isNew || isDefault
+                      ? '另存为新版本'
+                      : '保存修改'}
                 </button>
               </div>
             </div>
@@ -227,10 +422,10 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
             <div className="row gap-8" style={{ alignItems: 'flex-start' }}>
               <MessageSquareText size={16} />
               <div>
-                <div style={{ fontSize: 13, fontWeight: 650 }}>提示词修改说明</div>
+                <div style={{ fontSize: 13, fontWeight: 650 }}>版本与启用规则</div>
                 <div className="small muted mt-6" style={{ lineHeight: 1.7 }}>
-                  提示词按当前用户独立保存，不会影响其他用户。保存后会生成新的版本号，
-                  下一次对应 AI 调用立即使用新模板；恢复默认会删除自定义版本并回到系统内置模板。
+                  提示词按当前用户独立保存。每个任务可以有多个版本，但同一时间只有一个启用版本；
+                  系统默认版本在没有任何自定义版本启用时生效。未启用的版本仍可保留，并在句子/断句等 AI 弹窗右侧用于测试效果。
                 </div>
               </div>
             </div>
