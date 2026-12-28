@@ -55,7 +55,6 @@ const ARTICLES = [
     sourceUrl: 'https://daily-lens.example/why-adults-can-still-become-fluent',
     publishedDate: '2026-12-16',
     wordCount: 642,
-    progress: 62,
     cefr: 'B2',
     body: `Ask most people whether an adult can learn a new language as easily as a child, and they will probably shake their heads. The idea that the brain becomes too rigid after childhood is appealing in its simplicity — and largely wrong.
 
@@ -76,7 +75,6 @@ None of this means adults learn faster than children. Children have years of fre
     sourceUrl: 'https://northern-review.example/quieter-cities',
     publishedDate: '2026-12-15',
     wordCount: 1104,
-    progress: 100,
     cefr: 'C1',
     body: `Cities are louder than ever, and the health effects of chronic noise are now well documented. From sleep disruption to elevated stress hormones, the cost of constant sound is difficult to ignore.
 
@@ -89,7 +87,6 @@ Engineers are experimenting with quieter road surfaces, low-noise tyres, and bar
     sourceUrl: null,
     publishedDate: '2026-12-12',
     wordCount: 518,
-    progress: 35,
     cefr: 'B1',
     body: `Few objects seem as ordinary as the paper cup. It was born in the early twentieth century as a response to concerns about hygiene in public drinking fountains.
 
@@ -102,7 +99,6 @@ Early versions leaked, so inventors added a rolled rim and a wax coating. By the
     sourceUrl: 'https://civic-journal.example/neighbourhood-library',
     publishedDate: '2026-12-08',
     wordCount: 760,
-    progress: 88,
     cefr: 'B2',
     body: `For much of the last decade, neighbourhood libraries were written off as relics of the print age. Then something unexpected happened: visits began to rise again, especially among people working from home.
 
@@ -205,7 +201,6 @@ async function main() {
           sourceUrl: article.sourceUrl,
           publishedDate: article.publishedDate,
           wordCount: article.wordCount,
-          progress: article.progress,
           cefr: article.cefr,
           body: article.body,
         });

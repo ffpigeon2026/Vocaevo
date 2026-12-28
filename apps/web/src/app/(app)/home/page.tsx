@@ -64,7 +64,7 @@ export default async function HomePage() {
               <div className="q-k">{latest.source} · {latest.publishedDate}</div>
               <div className="q-t">{latest.title}</div>
               <div className="q-d">
-                分类：{latest.category ?? '未分类'} · 进度 {latest.progress}% · {latest.wordCount} 词
+                分类：{latest.category ?? '未分类'} · {latest.wordCount} 词
               </div>
               <div className="row wrap gap-6 mt-12">
                 {latest.tags
@@ -106,7 +106,6 @@ export default async function HomePage() {
                       <span>{item.publishedDate}</span>
                     </div>
                   </div>
-                  <div className="right small muted">{item.progress}%</div>
                 </Link>
               ))}
             </div>

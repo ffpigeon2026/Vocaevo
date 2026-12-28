@@ -485,16 +485,6 @@ export async function setContentCategory(
   return setContentDimension(userId, contentId, CONTENT_CATEGORY_ROOT_KEY, categoryIds);
 }
 
-export async function updateContentProgress(userId: string, id: string, progress: number): Promise<void> {
-  const clamped = Math.max(0, Math.min(100, Math.round(progress)));
-  await withUserTx(userId, async (tx) => {
-    await tx
-      .update(contents)
-      .set({ progress: clamped, updatedAt: new Date() })
-      .where(and(eq(contents.id, id), eq(contents.userId, userId)));
-  });
-}
-
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;

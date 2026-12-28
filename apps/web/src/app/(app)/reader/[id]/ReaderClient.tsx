@@ -1655,9 +1655,6 @@ export function ReaderClient({
             {annotations.length ? <span className="badge badge-outline">{annotations.length}</span> : null}
           </button>
         </div>
-        <div className="reader-progress">
-          <span style={{ width: `${content.progress}%` }} />
-        </div>
         </div>
         <div className={`reader-workspace${showAnnotations ? ' has-annotations' : ''}`}>
         <article className="reader-paper">
@@ -1856,7 +1853,6 @@ export function ReaderClient({
         <section className="card card-pad">
           <div className="card-title mb-8">阅读信息</div>
           <div className="reader-meta-line"><span>字数</span><b>{content.wordCount} 词</b></div>
-          <div className="reader-meta-line"><span>阅读进度</span><b>{content.progress}%</b></div>
           <div className="reader-meta-line"><span>来源</span><b>{content.source}</b></div>
           <div className="reader-meta-line">
             <span>原文链接</span>

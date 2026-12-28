@@ -111,7 +111,6 @@ export async function getRecentContents(userId: string, limit = 3) {
         title: contents.title,
         source: contents.source,
         publishedDate: contents.publishedDate,
-        progress: contents.progress,
         wordCount: contents.wordCount,
       })
       .from(contents)

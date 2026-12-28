@@ -502,7 +502,6 @@ export function LibraryClient({
                     </div>
                   </div>
                   <div className="right">
-                    <div className="small muted">{item.progress}%</div>
                     <Link className="btn btn-soft btn-sm mt-8" href={`/reader/${item.id}`}>
                       阅读 <ArrowRight size={13} />
                     </Link>

@@ -1249,8 +1249,6 @@ h1, h2, h3, h4, p { margin: 0; }
   flex-wrap: wrap;
 }
 .reader-toolbar .tt { font-size: 12.5px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-.reader-progress { height: 3px; background: var(--surface-3); }
-.reader-progress span { display: block; height: 100%; background: var(--brand); width: 0; transition: width 0.15s; }
 .reader-side-legend {
   display: flex;
   flex-direction: column;

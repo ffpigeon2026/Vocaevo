@@ -49,7 +49,6 @@ export const contents = pgTable(
     sourceUrl: text('source_url'),
     publishedDate: date('published_date').notNull(),
     wordCount: integer('word_count').notNull().default(0),
-    progress: integer('progress').notNull().default(0),
     cefr: text('cefr'),
     body: text('body').notNull(),
     paragraphTranslations: jsonb('paragraph_translations')

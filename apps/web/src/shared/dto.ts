@@ -18,7 +18,6 @@ export type ContentDto = {
   sourceUrl: string | null;
   publishedDate: string;
   wordCount: number;
-  progress: number;
   cefr: string | null;
   snapshotKey: string | null;
   body: string;
