@@ -2,7 +2,7 @@ import { requireUser } from '@/shared/auth';
 import { listNotebook } from '@/modules/annotations/service';
 import { NotebookClient } from './NotebookClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function NotebookPage() {
   const user = await requireUser();

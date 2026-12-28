@@ -18,6 +18,7 @@ import { splitParagraphs } from '@/modules/contents/paragraphs';
 import { deriveSentenceFromContext } from '@/modules/contents/sentences';
 import {
   generateKnowledge,
+  explainSentenceDetailed,
   lookupWordDetailed,
   segmentSentenceDetailed,
   translateSentenceDetailed,
@@ -26,6 +27,7 @@ import {
   type WordLookup,
 } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
+import { resolvePrompt } from '@/modules/prompts/service';
 import {
   isValidSegmentation,
   normalizeSegmentationText,
@@ -39,7 +41,7 @@ import {
   suggestSentenceTagPaths,
   suggestWordTagPaths,
 } from '@/modules/tags/suggest';
-import type { ReaderAnnotationDto, ReaderWordDto } from '@/shared/dto';
+import type { ReaderAnnotationDto, ReaderWordDto, SentenceExplanationDto } from '@/shared/dto';
 import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
 
 export const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'] as const;
@@ -116,9 +118,28 @@ async function findContent(tx: Tx, userId: string, id: string) {
 
 const previewLookupCache = new Map<string, { lookup: WordLookup; expiresAt: number }>();
 const PREVIEW_LOOKUP_TTL_MS = 10 * 60 * 1000;
+const sentenceExplanationCache = new Map<string, { result: SentenceExplanationDto; expiresAt: number }>();
+const SENTENCE_EXPLANATION_TTL_MS = 10 * 60 * 1000;
 
-function previewCacheKey(userId: string, contentId: string, word: string, context: string): string {
-  return `${userId}|${contentId}|${word.toLowerCase()}|${context}`;
+function cacheSentenceExplanation(key: string, result: SentenceExplanationDto): void {
+  if (sentenceExplanationCache.size >= 200) {
+    const oldest = sentenceExplanationCache.keys().next().value;
+    if (oldest) sentenceExplanationCache.delete(oldest);
+  }
+  sentenceExplanationCache.set(key, {
+    result,
+    expiresAt: Date.now() + SENTENCE_EXPLANATION_TTL_MS,
+  });
+}
+
+function previewCacheKey(
+  userId: string,
+  contentId: string,
+  word: string,
+  context: string,
+  promptVersion: string,
+): string {
+  return `${promptVersion}|${userId}|${contentId}|${word.toLowerCase()}|${context}`;
 }
 
 function cacheWordPreview(key: string, lookup: WordLookup): void {
@@ -186,12 +207,13 @@ export async function previewWord(
     };
   }
 
-  const key = previewCacheKey(userId, input.contentId, clean, context);
+  const prompt = await resolvePrompt(userId, 'word_lookup');
+  const key = previewCacheKey(userId, input.contentId, clean, context, prompt.version);
   const cached = previewLookupCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
     return { word: clean, context, existing: null, lookup: cached.lookup };
   }
-  const { lookup, failure } = await lookupWordDetailed(clean, context);
+  const { lookup, failure } = await lookupWordDetailed(clean, context, prompt);
   if (failure && failure.code !== 'missing_api_key') {
     await writeRuntimeLog(userId, {
       level: 'warn',
@@ -249,7 +271,8 @@ export async function addWord(
   });
   if (!content) throw new Error('文章不存在');
   const context = input.context?.trim() || content.body.slice(0, 200);
-  const cacheKey = previewCacheKey(userId, input.contentId, clean, context);
+  const prompt = await resolvePrompt(userId, 'word_lookup');
+  const cacheKey = previewCacheKey(userId, input.contentId, clean, context, prompt.version);
   const cachedPreview = previewLookupCache.get(cacheKey);
   let lookedUp: WordLookup;
   let lookupFailure: LlmFailure | null = null;
@@ -257,7 +280,7 @@ export async function addWord(
     lookedUp = cachedPreview.lookup;
     previewLookupCache.delete(cacheKey);
   } else {
-    const result = await lookupWordDetailed(clean, context);
+    const result = await lookupWordDetailed(clean, context, prompt);
     lookedUp = result.lookup;
     lookupFailure = result.failure;
   }
@@ -323,29 +346,110 @@ export async function addWord(
 
 export async function addSentence(
   userId: string,
-  input: { contentId: string; text: string; context?: string },
-): Promise<{ id: string; translation: string | null }> {
+  input: {
+    contentId: string;
+    text: string;
+    context?: string;
+    translation?: string | null;
+    explanation?: string | null;
+  },
+): Promise<{
+  id: string;
+  translation: string | null;
+  explanation: string | null;
+  existed: boolean;
+}> {
   const text = input.text.replace(/\s+/g, ' ').trim();
   if (!text) throw new Error('请选择要加入的句子');
   if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
+
+  let providedTranslation: string | null | undefined;
+  if (input.translation !== undefined) {
+    if (input.translation === null) {
+      providedTranslation = null;
+    } else {
+      const clean = input.translation.replace(/\r\n/g, '\n').trim();
+      if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
+      providedTranslation = clean || null;
+    }
+  }
+  const providedExplanation = normalizeSentenceExplanation(input.explanation);
+
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
-  const { translation, failure: translationFailure } = await translateSentenceDetailed(text);
-  if (translationFailure && translationFailure.code !== 'missing_api_key') {
-    await writeRuntimeLog(userId, {
-      level: 'warn',
-      category: 'ai',
-      event: 'sentence_translation_failed',
-      message: `句子 AI 翻译失败：${translationFailure.message}`,
-      details: {
-        contentId: input.contentId,
-        text: text.slice(0, 180),
-        reasonCode: translationFailure.code,
-        reasonMessage: translationFailure.message,
-        httpStatus: translationFailure.status ?? null,
-      },
-    });
+
+  const existing = await withUserTx(userId, async (tx) => {
+    const [row] = await tx
+      .select({
+        id: sentenceItems.id,
+        translation: sentenceItems.translation,
+        explanation: sentenceItems.explanation,
+      })
+      .from(sentenceItems)
+      .where(
+        and(
+          eq(sentenceItems.userId, userId),
+          eq(sentenceItems.contentId, input.contentId),
+          eq(sentenceItems.text, text),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
+  });
+  if (existing) {
+    const nextTranslation =
+      providedTranslation !== undefined ? providedTranslation : existing.translation;
+    const nextExplanation =
+      providedExplanation !== undefined ? providedExplanation : existing.explanation;
+    if (
+      nextTranslation !== existing.translation ||
+      nextExplanation !== existing.explanation
+    ) {
+      await withUserTx(userId, async (tx) => {
+        await tx
+          .update(sentenceItems)
+          .set({
+            translation: nextTranslation,
+            explanation: nextExplanation,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(sentenceItems.id, existing.id), eq(sentenceItems.userId, userId)));
+      });
+    }
+    return {
+      id: existing.id,
+      translation: nextTranslation,
+      explanation: nextExplanation,
+      existed: true,
+    };
   }
+
+  let translation: string | null;
+  if (providedTranslation !== undefined) {
+    translation = providedTranslation;
+  } else {
+    const prompt = await resolvePrompt(userId, 'sentence_translate');
+    const { translation: translated, failure: translationFailure } =
+      await translateSentenceDetailed(text, prompt);
+    if (translationFailure && translationFailure.code !== 'missing_api_key') {
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ai',
+        event: 'sentence_translation_failed',
+        message: `句子 AI 翻译失败：${translationFailure.message}`,
+        details: {
+          contentId: input.contentId,
+          text: text.slice(0, 180),
+          reasonCode: translationFailure.code,
+          reasonMessage: translationFailure.message,
+          httpStatus: translationFailure.status ?? null,
+        },
+      });
+    }
+    translation = translated;
+  }
+
+  const explanation = providedExplanation ?? null;
   return withUserTx(userId, async (tx) => {
     const [item] = await tx
       .insert(sentenceItems)
@@ -354,6 +458,7 @@ export async function addSentence(
         contentId: input.contentId,
         text,
         translation,
+        explanation,
         context: input.context?.trim() || text,
         sourceTitle: content.title,
       })
@@ -364,12 +469,22 @@ export async function addSentence(
     for (const tagId of tagIds) {
       await addMaterialTag(tx, userId, 'sentence', item.id, tagId, 'ai');
     }
-    return { id: item.id, translation };
+    return { id: item.id, translation, explanation, existed: false };
   });
 }
 
 function normalizeSentenceText(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim();
+}
+
+function normalizeSentenceExplanation(
+  raw: string | null | undefined,
+): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const clean = raw.replace(/\r\n/g, '\n').trim();
+  if (clean.length > 10000) throw new Error('句子理解太长，最多 10000 个字符');
+  return clean || null;
 }
 
 /**
@@ -449,9 +564,18 @@ async function ensureParentSentence(
 export async function updateSentence(
   userId: string,
   id: string,
-  input: { text?: string; translation?: string | null },
-): Promise<{ id: string; text: string; translation: string | null }> {
-  if (input.text === undefined && input.translation === undefined) {
+  input: { text?: string; translation?: string | null; explanation?: string | null },
+): Promise<{
+  id: string;
+  text: string;
+  translation: string | null;
+  explanation: string | null;
+}> {
+  if (
+    input.text === undefined &&
+    input.translation === undefined &&
+    input.explanation === undefined
+  ) {
     throw new Error('没有可保存的修改');
   }
   const text = input.text === undefined ? undefined : input.text.replace(/\s+/g, ' ').trim();
@@ -469,6 +593,7 @@ export async function updateSentence(
       translation = clean || null;
     }
   }
+  const explanation = normalizeSentenceExplanation(input.explanation);
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
       .select({ id: sentenceItems.id })
@@ -481,6 +606,7 @@ export async function updateSentence(
       .set({
         ...(text !== undefined ? { text } : {}),
         ...(translation !== undefined ? { translation } : {}),
+        ...(explanation !== undefined ? { explanation } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
@@ -488,6 +614,7 @@ export async function updateSentence(
         id: sentenceItems.id,
         text: sentenceItems.text,
         translation: sentenceItems.translation,
+        explanation: sentenceItems.explanation,
       });
     if (!row) throw new Error('句子不存在');
     return row;
@@ -782,6 +909,78 @@ const segmentationSelect = {
   sourceTitle: segmentationItems.sourceTitle,
 };
 
+const segmentationPreviewCache = new Map<
+  string,
+  { parts: string[]; expiresAt: number }
+>();
+const SEGMENTATION_PREVIEW_TTL_MS = 10 * 60 * 1000;
+
+function segmentationPreviewCacheKey(
+  promptVersion: string,
+  userId: string,
+  contentId: string,
+  text: string,
+): string {
+  return `${promptVersion}|${userId}|${contentId}|${text}`;
+}
+
+function cacheSegmentationPreview(key: string, parts: string[]): void {
+  if (segmentationPreviewCache.size >= 200) {
+    const oldest = segmentationPreviewCache.keys().next().value;
+    if (oldest) segmentationPreviewCache.delete(oldest);
+  }
+  segmentationPreviewCache.set(key, {
+    parts,
+    expiresAt: Date.now() + SEGMENTATION_PREVIEW_TTL_MS,
+  });
+}
+
+/**
+ * Runs 断句 analysis for preview in the context menu modal without saving it
+ * yet. The result is cached briefly so clicking 加入笔记 does not call the LLM
+ * a second time.
+ */
+export async function previewSentenceSegmentation(
+  userId: string,
+  input: { contentId: string; text: string; context?: string },
+): Promise<{ sentence: string; parts: string[] }> {
+  const text = normalizeSegmentationText(input.text);
+  if (!text) throw new Error('请选择要断句的句子');
+  if (text.length > 500) throw new Error('句子太长，最多 500 个字符');
+  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
+  if (!content) throw new Error('文章不存在');
+
+  const prompt = await resolvePrompt(userId, 'sentence_segmentation');
+  const cacheKey = segmentationPreviewCacheKey(prompt.version, userId, input.contentId, text);
+  const cached = segmentationPreviewCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { sentence: text, parts: cached.parts };
+  }
+
+  const { parts: analyzedParts, failure } = await segmentSentenceDetailed(text, prompt);
+  if (failure && failure.code !== 'missing_api_key') {
+    await writeRuntimeLog(userId, {
+      level: 'warn',
+      category: 'ai',
+      event: 'sentence_segmentation_failed',
+      message: `句子断句分析失败，已使用本地断句：${failure.message}`,
+      details: {
+        contentId: input.contentId,
+        text: text.slice(0, 180),
+        reasonCode: failure.code,
+        reasonMessage: failure.message,
+        httpStatus: failure.status ?? null,
+      },
+    });
+  }
+  const parts = analyzedParts.map((part) => normalizeSegmentationText(part)).filter(Boolean);
+  if (!isValidSegmentation(text, parts)) {
+    throw new Error('断句结果无效，请稍后重试');
+  }
+  cacheSegmentationPreview(cacheKey, parts);
+  return { sentence: text, parts };
+}
+
 /**
  * Runs 断句 analysis for a selected sentence, stores the resulting parts and
  * adds the record to the notebook's 断句 category. Repeating the same selection
@@ -830,7 +1029,19 @@ export async function analyzeSentenceSegmentation(
     return { ...found.existing, existed: true };
   }
 
-  const { parts: analyzedParts, failure } = await segmentSentenceDetailed(text);
+  const prompt = await resolvePrompt(userId, 'sentence_segmentation');
+  const previewKey = segmentationPreviewCacheKey(prompt.version, userId, input.contentId, text);
+  const cachedPreview = segmentationPreviewCache.get(previewKey);
+  let analyzedParts: string[];
+  let failure: LlmFailure | null = null;
+  if (cachedPreview && cachedPreview.expiresAt > Date.now()) {
+    analyzedParts = cachedPreview.parts;
+    segmentationPreviewCache.delete(previewKey);
+  } else {
+    const result = await segmentSentenceDetailed(text, prompt);
+    analyzedParts = result.parts;
+    failure = result.failure;
+  }
   if (failure && failure.code !== 'missing_api_key') {
     await writeRuntimeLog(userId, {
       level: 'warn',
@@ -904,12 +1115,62 @@ export async function generateKnowledgeDraft(
   if (!selected.length) throw new Error('请至少选择一个 AI 生成选项');
   const ctx = context.trim().slice(0, 800);
   if (!ctx) throw new Error('请填写原文摘录或主题');
-  const blocks = await generateKnowledge(selected, ctx);
+  const prompt = await resolvePrompt(userId, 'knowledge_generate');
+  const blocks = await generateKnowledge(selected, ctx, prompt);
   const suggestedTagIds = await withUserTx(userId, async (tx) => {
     const paths = suggestKnowledgeTagPaths(selected, ctx);
     return suggestedMaterialTags(tx, userId, paths);
   });
   return { blocks, suggestedTagIds };
+}
+
+/**
+ * Directly asks the LLM to explain a selected sentence. The result is kept in
+ * a short-lived per-user memory cache so reopening the same sentence does not
+ * trigger another model call. Nothing is persisted to the notebook.
+ */
+export async function explainSentence(
+  userId: string,
+  input: { contentId: string; sentence: string; context?: string },
+): Promise<SentenceExplanationDto> {
+  const sentence = input.sentence.replace(/\s+/g, ' ').trim();
+  if (!sentence) throw new Error('请选择要理解的句子');
+  if (sentence.length > 2000) throw new Error('句子太长，最多 2000 个字符');
+  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
+  if (!content) throw new Error('文章不存在');
+  const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
+  const prompt = await resolvePrompt(userId, 'sentence_explain');
+  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}`;
+  const cached = sentenceExplanationCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
+  const { explanation, failure } = await explainSentenceDetailed(sentence, context, prompt);
+  if (failure) {
+    if (failure.code !== 'missing_api_key') {
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ai',
+        event: 'sentence_explanation_failed',
+        message: `句子理解 AI 调用失败：${failure.message}`,
+        details: {
+          contentId: input.contentId,
+          text: sentence.slice(0, 180),
+          reasonCode: failure.code,
+          reasonMessage: failure.message,
+          httpStatus: failure.status ?? null,
+        },
+      });
+    }
+    throw new Error(failure.message);
+  }
+  if (!explanation) throw new Error('AI 未能生成句子解释，请稍后重试');
+  const result: SentenceExplanationDto = {
+    sentence,
+    translation: explanation.translation,
+    explanation: explanation.explanation,
+  };
+  cacheSentenceExplanation(cacheKey, result);
+  return result;
 }
 
 export async function saveKnowledge(

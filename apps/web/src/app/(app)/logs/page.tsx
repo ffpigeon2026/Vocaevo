@@ -2,7 +2,7 @@ import { requireUser } from '@/shared/auth';
 import { listRuntimeLogs } from '@/modules/logs/service';
 import { LogsClient } from './LogsClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function LogsPage() {
   const user = await requireUser();

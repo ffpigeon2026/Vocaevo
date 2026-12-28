@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import {
+  getPromptDefinition,
+  renderPromptTemplate,
+  type PromptKey,
+  type PromptTemplateConfig,
+} from '@/modules/prompts/defaults';
+import {
   isValidSegmentation,
   normalizeSegmentationParts,
   normalizeSegmentationText,
@@ -58,6 +64,11 @@ const lookupSchema = z.object({
 });
 
 const translateSchema = z.object({ translation: z.string().min(1) });
+
+const sentenceExplanationSchema = z.object({
+  translation: flexibleText('\n', true),
+  explanation: flexibleText('\n', true),
+});
 
 const segmentationSchema = z.object({
   parts: z.array(flexibleText(' ', true)).min(1),
@@ -374,18 +385,35 @@ async function chatJson<T>(
   return result.ok ? result.data : null;
 }
 
+function buildPromptMessages(
+  key: PromptKey,
+  override: PromptTemplateConfig | undefined,
+  values: Record<string, string>,
+): { system: string; user: string } {
+  const definition = getPromptDefinition(key);
+  const systemTemplate =
+    override?.systemPrompt.trim() ? override.systemPrompt : definition.defaultSystemPrompt;
+  const userTemplate =
+    override?.userPrompt.trim() ? override.userPrompt : definition.defaultUserPrompt;
+  return {
+    system: renderPromptTemplate(systemTemplate, values),
+    user: renderPromptTemplate(userTemplate, values),
+  };
+}
+
 export type LookupWordDetailedResult = {
   lookup: WordLookup;
   failure: LlmFailure | null;
 };
 
-export async function lookupWordDetailed(word: string, context: string): Promise<LookupWordDetailedResult> {
+export async function lookupWordDetailed(
+  word: string,
+  context: string,
+  prompt?: PromptTemplateConfig,
+): Promise<LookupWordDetailedResult> {
   const clean = word.replace(/\s+/g, ' ').trim();
-  const result = await callChatJson(
-    'You are an English-Chinese learner dictionary. Return strict JSON with keys word, phonetic, pos, definition, level, sense, example, collocations. Use concise Chinese definitions. level should mention common exams such as CET4/CET6/雅思/托福 when appropriate.',
-    `Word/phrase: ${clean}\nContext: ${context}`,
-    lookupSchema,
-  );
+  const messages = buildPromptMessages('word_lookup', prompt, { word: clean, context });
+  const result = await callChatJson(messages.system, messages.user, lookupSchema);
   if (result.ok) return { lookup: { ...result.data, word: clean, source: 'ai' }, failure: null };
   const local = LOCAL_DICT[clean.toLowerCase()];
   if (local) return { lookup: { word: clean, ...local, source: 'demo' }, failure: result.failure };
@@ -405,8 +433,12 @@ export async function lookupWordDetailed(word: string, context: string): Promise
   };
 }
 
-export async function lookupWord(word: string, context: string): Promise<WordLookup> {
-  return (await lookupWordDetailed(word, context)).lookup;
+export async function lookupWord(
+  word: string,
+  context: string,
+  prompt?: PromptTemplateConfig,
+): Promise<WordLookup> {
+  return (await lookupWordDetailed(word, context, prompt)).lookup;
 }
 
 export type TranslateSentenceDetailedResult = {
@@ -414,18 +446,59 @@ export type TranslateSentenceDetailedResult = {
   failure: LlmFailure | null;
 };
 
-export async function translateSentenceDetailed(text: string): Promise<TranslateSentenceDetailedResult> {
-  const result = await callChatJson(
-    'Translate the English sentence into natural, concise Chinese. Return strict JSON: {"translation":"..."}',
-    text,
-    translateSchema,
-  );
+export async function translateSentenceDetailed(
+  text: string,
+  prompt?: PromptTemplateConfig,
+): Promise<TranslateSentenceDetailedResult> {
+  const messages = buildPromptMessages('sentence_translate', prompt, { sentence: text });
+  const result = await callChatJson(messages.system, messages.user, translateSchema);
   if (result.ok) return { translation: result.data.translation, failure: null };
   return { translation: LOCAL_TRANSLATIONS[text] ?? null, failure: result.failure };
 }
 
-export async function translateSentence(text: string): Promise<string | null> {
-  return (await translateSentenceDetailed(text)).translation;
+export async function translateSentence(
+  text: string,
+  prompt?: PromptTemplateConfig,
+): Promise<string | null> {
+  return (await translateSentenceDetailed(text, prompt)).translation;
+}
+
+export type SentenceExplanation = {
+  translation: string;
+  explanation: string;
+};
+
+export type SentenceExplanationDetailedResult = {
+  explanation: SentenceExplanation | null;
+  failure: LlmFailure | null;
+};
+
+/**
+ * Asks the model to explain a selected English sentence in Chinese, using the
+ * surrounding paragraph as context. This is a direct LLM call with no local
+ * fake explanation: callers get a failure object when the model is unavailable
+ * or returns an unusable response.
+ */
+export async function explainSentenceDetailed(
+  rawSentence: string,
+  context = '',
+  prompt?: PromptTemplateConfig,
+): Promise<SentenceExplanationDetailedResult> {
+  const sentence = rawSentence.replace(/\s+/g, ' ').trim();
+  if (!sentence) throw new Error('请选择要理解的句子');
+  const cleanContext = context.replace(/\s+/g, ' ').trim();
+  const messages = buildPromptMessages('sentence_explain', prompt, {
+    sentence,
+    context: cleanContext,
+  });
+  const result = await callChatJson(
+    messages.system,
+    messages.user,
+    sentenceExplanationSchema,
+    25_000,
+  );
+  if (!result.ok) return { explanation: null, failure: result.failure };
+  return { explanation: result.data, failure: null };
 }
 
 export type SentenceSegmentationDetailedResult = {
@@ -440,12 +513,14 @@ export type SentenceSegmentationDetailedResult = {
  */
 export async function segmentSentenceDetailed(
   raw: string,
+  prompt?: PromptTemplateConfig,
 ): Promise<SentenceSegmentationDetailedResult> {
   const sentence = normalizeSegmentationText(raw);
   if (!sentence) throw new Error('请选择要断句的句子');
+  const messages = buildPromptMessages('sentence_segmentation', prompt, { sentence });
   const result = await callChatJson(
-    'You are an English reading coach. Split the given English sentence into natural sense groups (meaningful phrases/clauses) where a learner can pause while reading aloud. Do not change, add, remove or reorder any words or punctuation. Return strict JSON: {"parts":["...","..."]}. Each part must be a contiguous substring; concatenating the parts in order (ignoring spaces between parts) must reproduce the sentence exactly. Prefer 2-5 parts for a long sentence, and keep very short sentences as one part.',
-    sentence,
+    messages.system,
+    messages.user,
     segmentationSchema,
   );
   if (result.ok) {
@@ -489,6 +564,7 @@ export type ParagraphTranslationsDetailedResult = {
  */
 export async function translateParagraphsDetailed(
   paragraphs: string[],
+  prompt?: PromptTemplateConfig,
 ): Promise<ParagraphTranslationsDetailedResult> {
   const results: Array<string | null> = new Array(paragraphs.length).fill(null);
   const failures: LlmFailure[] = [];
@@ -507,9 +583,13 @@ export async function translateParagraphsDetailed(
     const batch = paragraphs.slice(start, end);
     let translations: string[] | null = null;
     if (aiAvailable) {
+      const messages = buildPromptMessages('paragraph_translate', prompt, {
+        paragraphs: JSON.stringify(batch),
+        count: String(batch.length),
+      });
       const result = await callChatJson(
-        'You are a professional English-to-Chinese translator for an English learning article. Translate every paragraph into natural, accurate Simplified Chinese. Preserve paragraph order and one-to-one correspondence: do not merge, split, summarize, or omit paragraphs. Return strict JSON: {"translations":["...","..."]} with exactly the same number of items as the input paragraphs array.',
-        JSON.stringify({ paragraphs: batch }),
+        messages.system,
+        messages.user,
         translateParagraphsSchema,
         TRANSLATION_TIMEOUT_MS,
       );
@@ -536,14 +616,25 @@ export async function translateParagraphsDetailed(
   return { translations: results, failures };
 }
 
-export async function translateParagraphs(paragraphs: string[]): Promise<Array<string | null>> {
-  return (await translateParagraphsDetailed(paragraphs)).translations;
+export async function translateParagraphs(
+  paragraphs: string[],
+  prompt?: PromptTemplateConfig,
+): Promise<Array<string | null>> {
+  return (await translateParagraphsDetailed(paragraphs, prompt)).translations;
 }
 
-export async function generateKnowledge(options: string[], context: string): Promise<GeneratedKnowledge> {
+export async function generateKnowledge(
+  options: string[],
+  context: string,
+  prompt?: PromptTemplateConfig,
+): Promise<GeneratedKnowledge> {
+  const messages = buildPromptMessages('knowledge_generate', prompt, {
+    options: options.join(', '),
+    context,
+  });
   const result = await chatJson(
-    'You help a Chinese English learner record small knowledge notes. Return strict JSON: {"blocks":[{"type":"...","text":"..."}]}. Each block type must be one of the requested types, and text should be in Chinese, concise and tied to the quote/context.',
-    `Requested types: ${options.join(', ')}\nQuote/context: ${context}`,
+    messages.system,
+    messages.user,
     knowledgeSchema,
   );
   if (result) {

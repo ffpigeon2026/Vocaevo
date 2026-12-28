@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { deleteChunk, updateChunk } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const updateSchema = z
   .object({
     text: z.string().trim().min(1).max(500).optional(),

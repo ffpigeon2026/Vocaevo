@@ -3,7 +3,7 @@ import { getDueQueue } from '@/modules/srs/service';
 import { readerKnowledgeForReview } from '@/modules/annotations/service';
 import { ReviewClient } from './ReviewClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function ReviewPage() {
   const user = await requireUser();

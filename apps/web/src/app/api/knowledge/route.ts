@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { saveKnowledge } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   contentId: z.string().uuid().nullable().optional(),
   quote: z.string().max(500).optional(),

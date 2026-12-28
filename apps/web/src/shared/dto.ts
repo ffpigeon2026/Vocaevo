@@ -82,6 +82,12 @@ export type WordPreviewDto = {
   lookup: WordLookupDto | null;
 };
 
+export type SentenceExplanationDto = {
+  sentence: string;
+  translation: string;
+  explanation: string;
+};
+
 export type ReaderChunkDto = {
   id: string;
   sentenceId: string;
@@ -194,6 +200,7 @@ export type SentenceNoteDto = {
   contentId: string | null;
   text: string;
   translation: string | null;
+  explanation: string | null;
   sourceTitle: string | null;
   context: string | null;
   tags: TagItemDto[];

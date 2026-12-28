@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { createTag, listTags } from '@/modules/tags/service';
 
-export const runtime = 'nodejs';
-
 const createSchema = z.object({
   name: z.string().trim().min(1).max(24),
   parentId: z.string().uuid().nullable().optional(),

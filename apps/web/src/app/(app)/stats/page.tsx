@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireUser } from '@/shared/auth';
 import { getOverview, getTagUsage } from '@/modules/stats/service';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function StatsPage() {
   const user = await requireUser();

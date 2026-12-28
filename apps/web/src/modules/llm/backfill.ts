@@ -3,6 +3,7 @@ import { contents, lexiconItems, sentenceItems } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import { writeRuntimeLog } from '@/modules/logs/service';
+import { resolvePrompt } from '@/modules/prompts/service';
 import {
   lookupWordDetailed,
   translateParagraphsDetailed,
@@ -155,6 +156,7 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
     );
 
     if (words.length) {
+      const prompt = await resolvePrompt(userId, 'word_lookup');
       const updates: Array<{
         id: string;
         phonetic: string | null;
@@ -166,6 +168,7 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
         const { lookup, failure } = await lookupWordDetailed(
           word.lemma,
           word.context?.trim() || word.sourceTitle?.trim() || word.lemma,
+          prompt,
         );
         if (failure || lookup.source !== 'ai') {
           failed = true;
@@ -220,9 +223,10 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
       );
 
       if (sentences.length) {
+        const prompt = await resolvePrompt(userId, 'sentence_translate');
         const updates: Array<{ id: string; translation: string }> = [];
         for (const sentence of sentences) {
-          const { translation, failure } = await translateSentenceDetailed(sentence.text);
+          const { translation, failure } = await translateSentenceDetailed(sentence.text, prompt);
           if (failure || !translation) {
             failed = true;
             const reason = failure?.message ?? 'AI 未返回译文';
@@ -273,7 +277,8 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
           const existing = Array.isArray(target.paragraphTranslations) ? target.paragraphTranslations : [];
           const missingIndexes = pendingParagraphIndexes(target);
           const missingTexts = missingIndexes.map((index) => paragraphs[index]!);
-          const { translations, failures } = await translateParagraphsDetailed(missingTexts);
+          const prompt = await resolvePrompt(userId, 'paragraph_translate');
+          const { translations, failures } = await translateParagraphsDetailed(missingTexts, prompt);
           const merged: Array<string | null> = paragraphs.map((_, index) =>
             existing[index]?.trim() ? existing[index]! : null,
           );

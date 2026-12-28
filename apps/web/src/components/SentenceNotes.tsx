@@ -70,6 +70,7 @@ type ChildNoteModalProps = {
   context?: string | null;
   onClose: () => void;
   onSubmit: (draft: ChildNoteDraft) => Promise<void>;
+  onDelete?: () => Promise<void>;
   onEditTags?: (target: {
     kind: SentenceChildKind;
     id: string;
@@ -95,6 +96,7 @@ function ChildNoteModalInner({
   context,
   onClose,
   onSubmit,
+  onDelete,
   onEditTags,
 }: Omit<ChildNoteModalProps, 'modal'> & {
   modal: ChildNoteModalState;
@@ -104,6 +106,7 @@ function ChildNoteModalInner({
   const [example, setExample] = useState(modal.initialExample ?? '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const meta = CHILD_META[modal.kind];
   const isEdit = modal.mode === 'edit';
@@ -130,6 +133,20 @@ function ChildNoteModalInner({
       setError(err instanceof Error ? err.message : `保存${meta.label}失败`);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (!onDelete) return;
+    if (!window.confirm(`确定删除这个${meta.label}吗？`)) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `删除${meta.label}失败`);
+      setDeleting(false);
     }
   }
 
@@ -235,17 +252,28 @@ function ChildNoteModalInner({
             </div>
           ) : null}
           <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+            {isEdit && onDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ color: 'var(--red)' }}
+                disabled={saving || deleting}
+                onClick={() => void remove()}
+              >
+                {deleting ? '删除中…' : '删除'}
+              </button>
+            ) : null}
             <span style={{ marginRight: 'auto' }} />
-            <button type="button" className="btn btn-ghost" disabled={saving} onClick={onClose}>
+            <button type="button" className="btn btn-ghost" disabled={saving || deleting} onClick={onClose}>
               取消
             </button>
             <button
               type="button"
               className="btn btn-primary"
-              disabled={saving}
+              disabled={saving || deleting}
               onClick={() => void submit()}
             >
-              {saving ? '保存中…' : isEdit ? '保存修改' : `保存${meta.label}`}
+              {saving ? '保存中…' : isEdit ? '保存修改' : '加入笔记'}
             </button>
           </div>
         </div>
@@ -292,7 +320,7 @@ type SentenceNoteModalProps = {
   onClose: () => void;
   onSaveSentence: (
     sentenceId: string,
-    input: { text: string; translation: string | null },
+    input: { text: string; translation: string | null; explanation: string | null },
   ) => Promise<void>;
   onDeleteSentence?: (sentenceId: string) => Promise<void>;
   onEditTags?: (sentence: SentenceNoteDto) => void;
@@ -328,6 +356,7 @@ function SentenceNoteModalInner({
 }: Omit<SentenceNoteModalProps, 'sentence'> & { sentence: SentenceNoteDto }) {
   const [text, setText] = useState(sentence.text);
   const [translation, setTranslation] = useState(sentence.translation ?? '');
+  const [explanation, setExplanation] = useState(sentence.explanation ?? '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -347,6 +376,7 @@ function SentenceNoteModalInner({
       await onSaveSentence(sentence.id, {
         text: cleanText,
         translation: translation.replace(/\r\n/g, '\n').trim() || null,
+        explanation: explanation.replace(/\r\n/g, '\n').trim() || null,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存句子失败');
@@ -477,6 +507,17 @@ function SentenceNoteModalInner({
               rows={3}
               value={translation}
               onChange={(e) => setTranslation(e.target.value)}
+            />
+          </div>
+          <div className="field mt-12">
+            <label htmlFor="sentence-note-explanation">句子理解（AI 解析）</label>
+            <textarea
+              id="sentence-note-explanation"
+              className="textarea"
+              rows={6}
+              value={explanation}
+              onChange={(e) => setExplanation(e.target.value)}
+              placeholder="保存到笔记本的句子理解内容会显示在这里…"
             />
           </div>
           {sentence.sourceTitle ? (
@@ -664,6 +705,403 @@ function SentenceNoteModalInner({
             >
               {saving ? '保存中…' : '保存句子'}
             </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export type SentenceUnderstandingDraft = {
+  translation: string;
+  explanation: string;
+};
+
+type SentenceUnderstandingModalProps = {
+  mode: 'create' | 'view';
+  sentence: string;
+  initialTranslation: string;
+  initialExplanation: string;
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  onAdd?: (draft: SentenceUnderstandingDraft) => Promise<void>;
+  onSave?: (draft: SentenceUnderstandingDraft) => Promise<void>;
+  onDelete?: () => Promise<void>;
+  onClose: () => void;
+};
+
+export function SentenceUnderstandingModal(props: SentenceUnderstandingModalProps) {
+  const key = `${props.mode}|${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialTranslation}|${props.initialExplanation}`;
+  return <SentenceUnderstandingModalInner key={key} {...props} />;
+}
+
+function SentenceUnderstandingModalInner({
+  mode,
+  sentence,
+  initialTranslation,
+  initialExplanation,
+  loading = false,
+  error,
+  onRetry,
+  onAdd,
+  onSave,
+  onDelete,
+  onClose,
+}: SentenceUnderstandingModalProps) {
+  const [translation, setTranslation] = useState(initialTranslation);
+  const [explanation, setExplanation] = useState(initialExplanation);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [done, setDone] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const isCreate = mode === 'create';
+
+  async function submit() {
+    if (busy || deleting || (isCreate && (loading || done))) return;
+    const cleanTranslation = translation.trim();
+    const cleanExplanation = explanation.trim();
+    if (isCreate && !cleanTranslation && !cleanExplanation) {
+      setLocalError('缺少参考翻译或句子解析');
+      return;
+    }
+    setBusy(true);
+    setLocalError('');
+    try {
+      if (isCreate) {
+        if (!onAdd) return;
+        await onAdd({ translation: cleanTranslation, explanation: cleanExplanation });
+        setDone(true);
+      } else {
+        if (!onSave) return;
+        await onSave({ translation: cleanTranslation, explanation: cleanExplanation });
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!onDelete || busy || deleting) return;
+    if (!window.confirm('确定删除这个句子笔记吗？')) return;
+    setDeleting(true);
+    setLocalError('');
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : '删除句子失败');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sentence-understanding-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy && !deleting) onClose();
+      }}
+    >
+      <div className="modal medium" style={{ maxWidth: 640 }}>
+        <div className="modal-head">
+          <div>
+            <h3 id="sentence-understanding-modal-title">
+              句子理解 <span className="badge badge-ai">AI</span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={busy || deleting}
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="modal-section" style={{ marginTop: 0 }}>
+            <div className="modal-section-title">原句</div>
+            <div className="sentence-explain-quote" lang="en">
+              {sentence}
+            </div>
+          </div>
+          {isCreate && loading ? (
+            <div className="word-preview-loading">
+              <span className="spinner" /> 正在请 AI 解释句子…
+            </div>
+          ) : null}
+          {error ? (
+            <div className="field-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {!loading ? (
+            <>
+              <div className="field mt-12">
+                <label htmlFor="sentence-understanding-translation">参考翻译</label>
+                <textarea
+                  id="sentence-understanding-translation"
+                  className="textarea"
+                  rows={3}
+                  value={translation}
+                  onChange={(e) => setTranslation(e.target.value)}
+                  placeholder="参考翻译…"
+                />
+              </div>
+              <div className="field mt-12">
+                <label htmlFor="sentence-understanding-explanation">句子解析</label>
+                <textarea
+                  id="sentence-understanding-explanation"
+                  className="textarea"
+                  rows={7}
+                  value={explanation}
+                  onChange={(e) => setExplanation(e.target.value)}
+                  placeholder="AI 句子解析，支持 Markdown…"
+                />
+              </div>
+            </>
+          ) : null}
+          {localError ? (
+            <div className="field-error" role="alert">
+              {localError}
+            </div>
+          ) : null}
+          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+            {!isCreate && onDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ color: 'var(--red)' }}
+                disabled={busy || deleting}
+                onClick={() => void remove()}
+              >
+                {deleting ? '删除中…' : '删除句子'}
+              </button>
+            ) : null}
+            <span style={{ marginRight: 'auto' }} />
+            {isCreate && error && onRetry ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={onRetry}
+              >
+                重试
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || deleting}
+              onClick={onClose}
+            >
+              {isCreate && !done ? '取消' : '关闭'}
+            </button>
+            {isCreate ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={loading || busy || done}
+                onClick={() => void submit()}
+              >
+                {done ? '已加入笔记' : busy ? '加入中…' : '加入笔记'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || deleting}
+                onClick={() => void submit()}
+              >
+                {busy ? '保存中…' : '保存修改'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type SegmentationNoteModalProps = {
+  mode: 'create' | 'view';
+  sentence: string;
+  parts: string[];
+  loading?: boolean;
+  error?: string;
+  onRetry?: () => void;
+  onAdd?: () => Promise<void>;
+  onDelete?: () => Promise<void>;
+  onClose: () => void;
+};
+
+export function SegmentationNoteModal({
+  mode,
+  sentence,
+  parts,
+  loading = false,
+  error,
+  onRetry,
+  onAdd,
+  onDelete,
+  onClose,
+}: SegmentationNoteModalProps) {
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [done, setDone] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const isCreate = mode === 'create';
+
+  async function add() {
+    if (!onAdd || busy || deleting || loading || done) return;
+    setBusy(true);
+    setLocalError('');
+    try {
+      await onAdd();
+      setDone(true);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : '加入笔记失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!onDelete || busy || deleting) return;
+    if (!window.confirm('确定删除这条断句分析吗？')) return;
+    setDeleting(true);
+    setLocalError('');
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : '删除断句失败');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="segmentation-note-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy && !deleting) onClose();
+      }}
+    >
+      <div className="modal medium" style={{ maxWidth: 640 }}>
+        <div className="modal-head">
+          <div>
+            <h3 id="segmentation-note-modal-title">
+              断句分析 <span className="badge badge-ai">AI</span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={busy || deleting}
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="modal-section" style={{ marginTop: 0 }}>
+            <div className="modal-section-title">原句</div>
+            <div className="sentence-explain-quote" lang="en">
+              {sentence}
+            </div>
+          </div>
+          {isCreate && loading ? (
+            <div className="word-preview-loading">
+              <span className="spinner" /> 正在分析断句…
+            </div>
+          ) : null}
+          {error ? (
+            <div className="field-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {localError ? (
+            <div className="field-error" role="alert">
+              {localError}
+            </div>
+          ) : null}
+          {!loading && parts.length ? (
+            <div className="modal-section">
+              <div className="modal-section-title">断句结果</div>
+              <div
+                style={{
+                  marginTop: 8,
+                  fontFamily: 'var(--font-read)',
+                  fontSize: 16,
+                  lineHeight: 1.8,
+                  color: 'var(--ink)',
+                  wordBreak: 'break-word',
+                }}
+              >
+                {parts.map((part, index) => (
+                  <Fragment key={`${index}-${part}`}>
+                    {index > 0 ? (
+                      <span className="seg-slash" aria-hidden="true">
+                        {' / '}
+                      </span>
+                    ) : null}
+                    {part}
+                  </Fragment>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+            {!isCreate && onDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ color: 'var(--red)' }}
+                disabled={busy || deleting}
+                onClick={() => void remove()}
+              >
+                {deleting ? '删除中…' : '删除断句'}
+              </button>
+            ) : null}
+            <span style={{ marginRight: 'auto' }} />
+            {error && onRetry ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={onRetry}
+              >
+                重试
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || deleting}
+              onClick={onClose}
+            >
+              {isCreate && !done ? '取消' : '关闭'}
+            </button>
+            {isCreate && !loading && parts.length ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={busy || done}
+                onClick={() => void add()}
+              >
+                {done ? '已加入笔记' : busy ? '加入中…' : '加入笔记'}
+              </button>
+            ) : null}
           </div>
         </div>
       </div>

@@ -3,7 +3,7 @@ import { AppShell } from '@/components/AppShell';
 import { requireUser } from '@/shared/auth';
 import { getAppEnv } from '@/shared/env';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await requireUser();

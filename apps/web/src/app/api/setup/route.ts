@@ -5,8 +5,6 @@ import { countUsers, createSession, SESSION_COOKIE } from '@/shared/auth';
 import { getAppEnv } from '@/shared/env';
 import { setupFirstUser } from '@/modules/accounts/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   name: z.string().trim().min(1).max(50),
   email: z.string().trim().email(),

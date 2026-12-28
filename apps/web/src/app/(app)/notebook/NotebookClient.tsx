@@ -6,10 +6,10 @@ import { Search, X } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import {
   ChildNoteModal,
-  SentenceNoteModal,
+  SegmentationNoteModal,
+  SentenceUnderstandingModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
-  type SentenceChildItem,
   type SentenceChildKind,
 } from '@/components/SentenceNotes';
 import { Markdown } from '@/components/Markdown';
@@ -68,12 +68,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sentenceQuery, setSentenceQuery] = useState('');
   const [sentenceCategory, setSentenceCategory] = useState<
-    'chunks' | 'cohesions' | 'segmentations'
-  >('chunks');
+    'sentences' | 'chunks' | 'cohesions' | 'segmentations'
+  >('sentences');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
   const [sentenceId, setSentenceId] = useState<string | null>(null);
+  const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -105,6 +106,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       ),
     [data.sentences],
   );
+  const segmentationView =
+    segmentationEntries.find(({ segmentation }) => segmentation.id === segmentationViewId) ??
+    null;
 
   const filteredWords = useMemo(() => {
     const q = wordQuery.trim().toLowerCase();
@@ -114,6 +118,16 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       return `${w.lemma} ${w.definition ?? ''} ${w.tags.map((t) => t.name).join(' ')}`.toLowerCase().includes(q);
     });
   }, [data.words, statusFilter, wordQuery]);
+
+  const filteredSentences = useMemo(() => {
+    const q = sentenceQuery.trim().toLowerCase();
+    if (!q) return data.sentences;
+    return data.sentences.filter((sentence) =>
+      `${sentence.text} ${sentence.translation ?? ''} ${sentence.explanation ?? ''} ${sentence.sourceTitle ?? ''} ${sentence.tags.map((tag) => tag.name).join(' ')}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [data.sentences, sentenceQuery]);
 
   const filteredChunkEntries = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
@@ -184,21 +198,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     }
   }
 
-  function openSentenceChildCreate(kind: SentenceChildKind) {
-    if (!sentence) return;
-    setChildModal({
-      kind,
-      mode: 'create',
-      contentId: sentence.contentId,
-      sentenceId: sentence.id,
-      sentenceText: sentence.text,
-      initialText: '',
-      initialDescription: '',
-      initialExample: sentence.text,
-    });
-    setChildModalContext(sentence.context ?? null);
-  }
-
   function openChildEdit(
     kind: SentenceChildKind,
     child: NotebookChunkDto | NotebookCohesionDto,
@@ -257,7 +256,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     router.refresh();
   }
 
-  async function deleteChildNote(kind: SentenceChildKind, child: SentenceChildItem) {
+  async function deleteChildNote(kind: SentenceChildKind, child: { id: string }) {
     const endpoint = kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
     await clientFetch(`${endpoint}/${child.id}`, { method: 'DELETE' });
     toast(kind === 'chunk' ? '已删除语块' : '已删除语篇衔接');
@@ -266,7 +265,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function saveSentenceNote(
     id: string,
-    input: { text: string; translation: string | null },
+    input: { text: string; translation: string | null; explanation: string | null },
   ) {
     await clientFetch(`/api/sentences/${id}`, {
       method: 'PATCH',
@@ -280,21 +279,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     await clientFetch(`/api/sentences/${id}`, { method: 'DELETE' });
     setSentenceId(null);
     toast('已删除句子及它的语块、语篇衔接、断句');
-    router.refresh();
-  }
-
-  async function analyzeSegmentationForSentence(sentence: SentenceNoteDto) {
-    await clientFetch('/api/segmentations', {
-      method: 'POST',
-      body: JSON.stringify({
-        contentId: sentence.contentId,
-        text: sentence.text,
-        context: sentence.context ?? sentence.text,
-        sentenceId: sentence.id,
-        sentenceText: sentence.text,
-      }),
-    });
-    toast('已完成断句分析，已保存到句子笔记');
     router.refresh();
   }
 
@@ -397,6 +381,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             <div className="tabs sentence-subtabs">
               <button
                 type="button"
+                className={`tab${sentenceCategory === 'sentences' ? ' active' : ''}`}
+                onClick={() => setSentenceCategory('sentences')}
+              >
+                句子理解 <span className="badge">{data.sentences.length}</span>
+              </button>
+              <button
+                type="button"
                 className={`tab${sentenceCategory === 'chunks' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('chunks')}
               >
@@ -423,7 +414,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 className="input"
                 type="search"
                 placeholder={
-                  sentenceCategory === 'chunks'
+                  sentenceCategory === 'sentences'
+                    ? '搜索句子理解、译文或解析…'
+                    : sentenceCategory === 'chunks'
                     ? '搜索语块、描述或所属句子…'
                     : sentenceCategory === 'cohesions'
                       ? '搜索语篇衔接、解释或所属句子…'
@@ -435,7 +428,59 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             </div>
           </div>
 
-          {sentenceCategory === 'chunks' ? (
+          {sentenceCategory === 'sentences' ? (
+            data.sentences.length === 0 ? (
+              <div className="card card-pad lib-empty">暂无内容</div>
+            ) : filteredSentences.length === 0 ? (
+              <div className="card card-pad lib-empty">没有符合条件的内容</div>
+            ) : (
+              <div className="col gap-12">
+                {filteredSentences.map((s) => (
+                  <article
+                    key={s.id}
+                    className="card card-pad sentence-note-card"
+                    onClick={() => setSentenceId(s.id)}
+                  >
+                    <div className="sentence-note-quote">{s.text}</div>
+                    {s.translation ? (
+                      <div className="sentence-note-trans">
+                        <div className="k">译文</div>
+                        {s.translation}
+                      </div>
+                    ) : null}
+                    {s.explanation ? (
+                      <div className="sentence-note-explain">
+                        <div className="k">句子理解</div>
+                        <Markdown text={s.explanation} />
+                      </div>
+                    ) : null}
+                    <div
+                      className="sb-meta"
+                      style={{
+                        marginTop: 10,
+                        display: 'flex',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <span className="badge badge-green">句子理解</span>
+                      <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
+                      <span className="small muted">
+                        语块 {s.chunks.length} · 语篇衔接 {s.cohesions.length} · 断句{' '}
+                        {s.segmentations.length}
+                      </span>
+                      {s.tags.map((t) => (
+                        <span className="tag-pill" key={t.id} title={t.path}>
+                          {t.name}
+                        </span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : sentenceCategory === 'chunks' ? (
             chunkEntries.length === 0 ? (
               <div className="card card-pad lib-empty">
                 暂无内容
@@ -465,7 +510,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                           setSentenceId(parent.id);
                         }}
                       >
-                        句子笔记
+                        句子理解
                       </button>
                       {chunk.tags.map((t) => (
                         <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
@@ -505,7 +550,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                           setSentenceId(parent.id);
                         }}
                       >
-                        句子笔记
+                        句子理解
                       </button>
                       {cohesion.tags.map((t) => (
                         <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
@@ -527,7 +572,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 <article
                   key={segmentation.id}
                   className="card card-pad segmentation-card sentence-child-card"
-                  onClick={() => setSentenceId(parent.id)}
+                  onClick={() => setSegmentationViewId(segmentation.id)}
                 >
                   <div className="segmentation-card-text">
                     {segmentation.parts.length
@@ -669,30 +714,39 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         </div>
       ) : null}
 
-      {/* Sentence note modal (shared with reader) */}
-      <SentenceNoteModal
-        sentence={sentence}
-        onClose={() => setSentenceId(null)}
-        onSaveSentence={saveSentenceNote}
-        onDeleteSentence={deleteSentenceNote}
-        onEditTags={(target) =>
-          setPicker({
-            kind: 'sentence',
-            id: target.id,
-            title: '为句子选择标签',
-            selectedIds: target.tags.map((t) => t.id),
-          })
-        }
-        onAddChild={openSentenceChildCreate}
-        onEditChild={(kind, child) => {
-          if (sentence) openChildEdit(kind, child, sentence);
-        }}
-        onDeleteChild={deleteChildNote}
-        onAnalyzeSegmentation={
-          sentence ? () => analyzeSegmentationForSentence(sentence) : undefined
-        }
-        onDeleteSegmentation={deleteSegmentationForSentence}
-      />
+      {sentence ? (
+        <SentenceUnderstandingModal
+          key={sentence.id}
+          mode="view"
+          sentence={sentence.text}
+          initialTranslation={sentence.translation ?? ''}
+          initialExplanation={sentence.explanation ?? ''}
+          onSave={async (draft) => {
+            await saveSentenceNote(sentence.id, {
+              text: sentence.text,
+              translation: draft.translation || null,
+              explanation: draft.explanation || null,
+            });
+          }}
+          onDelete={async () => {
+            await deleteSentenceNote(sentence.id);
+          }}
+          onClose={() => setSentenceId(null)}
+        />
+      ) : null}
+
+      {segmentationView ? (
+        <SegmentationNoteModal
+          mode="view"
+          sentence={segmentationView.segmentation.text}
+          parts={segmentationView.segmentation.parts}
+          onDelete={async () => {
+            await deleteSegmentationForSentence(segmentationView.segmentation);
+            setSegmentationViewId(null);
+          }}
+          onClose={() => setSegmentationViewId(null)}
+        />
+      ) : null}
 
       {/* Knowledge modal */}
       {knowledge ? (
@@ -754,6 +808,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         context={childModalContext ?? undefined}
         onClose={() => setChildModal(null)}
         onSubmit={saveChildNote}
+        onDelete={
+          childModal?.mode === 'edit' && childModal.id
+            ? async () => {
+                if (!childModal.id) return;
+                await deleteChildNote(childModal.kind, { id: childModal.id });
+              }
+            : undefined
+        }
         onEditTags={(target) =>
           setPicker({
             kind: target.kind,

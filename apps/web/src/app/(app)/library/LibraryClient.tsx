@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Link2, Plus, Search } from 'lucide-react';
 import { CategoryMultiSelect } from '@/components/CategoryMultiSelect';
@@ -469,9 +470,9 @@ export function LibraryClient({
                 <div className="content-row" key={item.id} style={{ padding: '14px 0', alignItems: 'flex-start' }}>
                   <div className="thumb g1">{item.categoryPath[0]?.slice(0, 1) ?? '读'}</div>
                   <div className="grow">
-                    <a href={`/reader/${item.id}`} className="t" style={{ display: 'block', textDecoration: 'none', color: 'var(--ink)', fontSize: 14, whiteSpace: 'normal' }}>
+                    <Link href={`/reader/${item.id}`} className="t" style={{ display: 'block', textDecoration: 'none', color: 'var(--ink)', fontSize: 14, whiteSpace: 'normal' }}>
                       {item.title}
-                    </a>
+                    </Link>
                     <div className="m">
                       <span>{item.source}</span>
                       <span>{item.publishedDate}</span>
@@ -502,9 +503,9 @@ export function LibraryClient({
                   </div>
                   <div className="right">
                     <div className="small muted">{item.progress}%</div>
-                    <a className="btn btn-soft btn-sm mt-8" href={`/reader/${item.id}`}>
+                    <Link className="btn btn-soft btn-sm mt-8" href={`/reader/${item.id}`}>
                       阅读 <ArrowRight size={13} />
-                    </a>
+                    </Link>
                   </div>
                 </div>
               ))

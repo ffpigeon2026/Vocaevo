@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { createContentAnnotation } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   contentId: z.string().uuid(),
   paragraphIndex: z.number().int().nonnegative(),

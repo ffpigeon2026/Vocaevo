@@ -16,6 +16,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  BookOpen,
   ExternalLink,
   Eye,
   EyeOff,
@@ -35,10 +36,11 @@ import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
   ChildNoteModal,
-  SentenceNoteModal,
+  SegmentationNoteModal,
+  SentenceUnderstandingModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
-  type SentenceChildItem,
+  type SentenceUnderstandingDraft,
   type SentenceChildKind,
 } from '@/components/SentenceNotes';
 import { toast } from '@/components/toast';
@@ -56,11 +58,10 @@ import {
 } from '@/modules/tags/default-tree';
 import type { DimensionTagGroup } from '@/modules/tags/dimensions';
 import type {
-  NotebookSegmentationDto,
   ReaderAnnotationDto,
   ReaderDataDto,
   ReaderWordDto,
-  SentenceNoteDto,
+  SentenceExplanationDto,
   WordPreviewDto,
 } from '@/shared/dto';
 
@@ -87,6 +88,22 @@ type WordPreviewState = {
   error: string;
   existing: ReaderWordDto | null;
   lookup: WordPreviewDto['lookup'];
+};
+type SentenceExplanationState = {
+  sentence: string;
+  context: string;
+  loading: boolean;
+  error: string;
+  translation: string;
+  explanation: string;
+};
+type SegmentationPreviewState = {
+  text: string;
+  context: string;
+  sentenceText: string;
+  loading: boolean;
+  error: string;
+  parts: string[];
 };
 type ChunkPopoverState = {
   chunkId: string;
@@ -327,7 +344,7 @@ function ParagraphText({
               key={`${word.lemma}-${word.start}-${word.end}`}
               className="word saved"
               data-word={word.lemma}
-              title={`点击查看词条：${word.lemma}`}
+              title={`点击查词：${word.lemma}`}
               onClick={(event) => {
                 if (window.getSelection()?.toString().trim()) return;
                 event.stopPropagation();
@@ -511,6 +528,8 @@ export function ReaderClient({
   const [wordPopover, setWordPopover] = useState<WordPopoverState | null>(null);
   const wordPopoverRef = useRef<HTMLDivElement>(null);
   const [wordPreview, setWordPreview] = useState<WordPreviewState | null>(null);
+  const [sentenceExplanation, setSentenceExplanation] = useState<SentenceExplanationState | null>(null);
+  const sentenceExplanationRequestRef = useRef(0);
   const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
   const chunkPopoverRef = useRef<HTMLDivElement>(null);
   const chunkDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
@@ -523,7 +542,9 @@ export function ReaderClient({
   const activeCohesion = cohesionPopover
     ? (cohesions.find((cohesion) => cohesion.id === cohesionPopover.cohesionId) ?? null)
     : null;
-  const [pending, setPending] = useState(false);
+  const [segmentationPreview, setSegmentationPreview] =
+    useState<SegmentationPreviewState | null>(null);
+  const segmentationPreviewRequestRef = useRef(0);
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -739,49 +760,61 @@ export function ReaderClient({
   );
 
   const handleChunkClick = useCallback(
-    (chunkId: string, event: ReactMouseEvent<HTMLElement>) => {
-      const chunk = chunks.find((item) => item.id === chunkId);
-      if (!chunk) return;
+    (chunkId: string) => {
+      const sentence = sentences.find((item) =>
+        item.chunks.some((chunk) => chunk.id === chunkId),
+      );
+      const chunk = sentence?.chunks.find((item) => item.id === chunkId);
+      if (!sentence || !chunk) return;
       setWordPopover(null);
       setCohesionPopover(null);
       setPopup(null);
-      const rect = event.currentTarget.getBoundingClientRect();
-      const width = Math.min(680, window.innerWidth - 24);
-      const margin = 12;
-      const left = Math.max(
-        margin,
-        Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
-      );
-      if (rect.bottom + margin + 420 <= window.innerHeight) {
-        setChunkPopover({ chunkId, left, top: rect.bottom + 10 });
-      } else {
-        setChunkPopover({ chunkId, left, bottom: window.innerHeight - rect.top + 10 });
-      }
+      setChunkPopover(null);
+      setChildModal({
+        kind: 'chunk',
+        mode: 'edit',
+        id: chunk.id,
+        contentId: sentence.contentId ?? content.id,
+        sentenceId: chunk.sentenceId,
+        sentenceText: sentence.text,
+        initialText: chunk.text,
+        initialDescription: chunk.description,
+        initialExample: chunk.example ?? sentence.context ?? sentence.text,
+        tags: chunk.tags,
+        tagSource: chunk.tagSource,
+      });
+      setChildModalContext(sentence.context ?? null);
     },
-    [chunks],
+    [content.id, sentences],
   );
 
   const handleCohesionClick = useCallback(
-    (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => {
-      const cohesion = cohesions.find((item) => item.id === cohesionId);
-      if (!cohesion) return;
+    (cohesionId: string) => {
+      const sentence = sentences.find((item) =>
+        item.cohesions.some((cohesion) => cohesion.id === cohesionId),
+      );
+      const cohesion = sentence?.cohesions.find((item) => item.id === cohesionId);
+      if (!sentence || !cohesion) return;
       setWordPopover(null);
       setChunkPopover(null);
       setPopup(null);
-      const rect = event.currentTarget.getBoundingClientRect();
-      const width = Math.min(680, window.innerWidth - 24);
-      const margin = 12;
-      const left = Math.max(
-        margin,
-        Math.min(rect.left + rect.width / 2 - width / 2, window.innerWidth - width - margin),
-      );
-      if (rect.bottom + margin + 420 <= window.innerHeight) {
-        setCohesionPopover({ cohesionId, left, top: rect.bottom + 10 });
-      } else {
-        setCohesionPopover({ cohesionId, left, bottom: window.innerHeight - rect.top + 10 });
-      }
+      setCohesionPopover(null);
+      setChildModal({
+        kind: 'cohesion',
+        mode: 'edit',
+        id: cohesion.id,
+        contentId: sentence.contentId ?? content.id,
+        sentenceId: cohesion.sentenceId,
+        sentenceText: sentence.text,
+        initialText: cohesion.text,
+        initialDescription: cohesion.description,
+        initialExample: cohesion.example ?? sentence.context ?? sentence.text,
+        tags: cohesion.tags,
+        tagSource: cohesion.tagSource,
+      });
+      setChildModalContext(sentence.context ?? null);
     },
-    [cohesions],
+    [content.id, sentences],
   );
 
   const handleSentenceClick = useCallback(
@@ -1024,39 +1057,6 @@ export function ReaderClient({
     clearSelection();
   }
 
-  function openSentenceChildCreate(kind: SentenceChildKind) {
-    if (!activeSentence) return;
-    setChildModal({
-      kind,
-      mode: 'create',
-      contentId: activeSentence.contentId ?? content.id,
-      sentenceId: activeSentence.id,
-      sentenceText: activeSentence.text,
-      initialText: '',
-      initialDescription: '',
-      initialExample: activeSentence.text,
-    });
-    setChildModalContext(activeSentence.context ?? null);
-  }
-
-  function openSentenceChildEdit(kind: SentenceChildKind, child: SentenceChildItem) {
-    if (!activeSentence) return;
-    setChildModal({
-      kind,
-      mode: 'edit',
-      id: child.id,
-      contentId: activeSentence.contentId ?? content.id,
-      sentenceId: child.sentenceId,
-      sentenceText: activeSentence.text,
-      initialText: child.text,
-      initialDescription: child.description,
-      initialExample: child.example ?? activeSentence.context ?? activeSentence.text,
-      tags: child.tags,
-      tagSource: child.tagSource,
-    });
-    setChildModalContext(activeSentence.context ?? null);
-  }
-
   async function saveChildNote(draft: ChildNoteDraft) {
     if (!childModal) return;
     const endpoint = childModal.kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
@@ -1094,7 +1094,7 @@ export function ReaderClient({
     router.refresh();
   }
 
-  async function deleteChildNote(kind: SentenceChildKind, child: SentenceChildItem) {
+  async function deleteChildNote(kind: SentenceChildKind, child: { id: string }) {
     const endpoint = kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
     await clientFetch(`${endpoint}/${child.id}`, { method: 'DELETE' });
     toast(kind === 'chunk' ? '已删除语块' : '已删除语篇衔接');
@@ -1103,7 +1103,7 @@ export function ReaderClient({
 
   async function saveSentenceNote(
     sentenceId: string,
-    input: { text: string; translation: string | null },
+    input: { text: string; translation: string | null; explanation: string | null },
   ) {
     await clientFetch(`/api/sentences/${sentenceId}`, {
       method: 'PATCH',
@@ -1202,24 +1202,6 @@ export function ReaderClient({
     }
   }
 
-  async function addWord() {
-    if (!popup) return;
-    setPending(true);
-    try {
-      const result = await clientFetch<{ id: string; existed: boolean }>('/api/words', {
-        method: 'POST',
-        body: JSON.stringify({ contentId: content.id, word: popup.text, context: popup.context }),
-      });
-      toast(result.existed ? '词条已存在，遇见次数 +1' : `已加入词条「${popup.text}」，AI 已推荐标签`);
-      clearSelection();
-      router.refresh();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '加入词条失败', 'warn');
-    } finally {
-      setPending(false);
-    }
-  }
-
   async function openWordPreview() {
     if (!popup) return;
     const word = popup.text;
@@ -1254,10 +1236,95 @@ export function ReaderClient({
           ? {
               ...current,
               loading: false,
-              error: err instanceof Error ? err.message : '查看词条失败',
+              error: err instanceof Error ? err.message : '查词失败',
             }
           : current,
       );
+    }
+  }
+
+  async function requestSentenceExplanation(sentence: string, context: string) {
+    const requestId = ++sentenceExplanationRequestRef.current;
+    try {
+      const result = await clientFetch<SentenceExplanationDto>('/api/sentences/explain', {
+        method: 'POST',
+        body: JSON.stringify({ contentId: content.id, sentence, context }),
+      });
+      if (requestId !== sentenceExplanationRequestRef.current) return;
+      setSentenceExplanation({
+        sentence: result.sentence || sentence,
+        context,
+        loading: false,
+        error: '',
+        translation: result.translation,
+        explanation: result.explanation,
+      });
+    } catch (err) {
+      if (requestId !== sentenceExplanationRequestRef.current) return;
+      setSentenceExplanation((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: err instanceof Error ? err.message : '句子理解失败',
+            }
+          : current,
+      );
+    }
+  }
+
+  function openSentenceExplanation() {
+    if (!popup) return;
+    const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
+    const context = popup.context?.trim() || sentence;
+    clearSelection();
+    setSentenceExplanation({
+      sentence,
+      context,
+      loading: true,
+      error: '',
+      translation: '',
+      explanation: '',
+    });
+    void requestSentenceExplanation(sentence, context);
+  }
+
+  function retrySentenceExplanation() {
+    if (!sentenceExplanation || sentenceExplanation.loading) return;
+    const { sentence, context } = sentenceExplanation;
+    setSentenceExplanation({
+      ...sentenceExplanation,
+      loading: true,
+      error: '',
+      translation: '',
+      explanation: '',
+    });
+    void requestSentenceExplanation(sentence, context);
+  }
+
+  function closeSentenceExplanation() {
+    sentenceExplanationRequestRef.current += 1;
+    setSentenceExplanation(null);
+  }
+
+  async function saveSentenceExplanationToNotebook(draft: SentenceUnderstandingDraft) {
+    if (!sentenceExplanation) return;
+    const { sentence, context } = sentenceExplanation;
+    try {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/sentences', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text: sentence,
+          context,
+          translation: draft.translation,
+          explanation: draft.explanation,
+        }),
+      });
+      toast(result.existed ? '已更新笔记中的句子' : '已加入笔记');
+      router.refresh();
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('加入笔记失败');
     }
   }
 
@@ -1278,7 +1345,7 @@ export function ReaderClient({
       toast(
         result.existed
           ? '词条已存在，遇见次数 +1'
-          : `已加入词条「${wordPreview.word}」，AI 已推荐标签`,
+          : `已加入笔记「${wordPreview.word}」，AI 已推荐标签`,
       );
       setWordPreview(null);
       router.refresh();
@@ -1288,59 +1355,104 @@ export function ReaderClient({
           ? {
               ...current,
               saving: false,
-              error: err instanceof Error ? err.message : '加入词条失败',
+              error: err instanceof Error ? err.message : '加入笔记失败',
             }
           : current,
       );
     }
   }
 
-  async function analyzeSegmentation() {
+  async function requestSegmentationPreview(text: string, context: string) {
+    const requestId = ++segmentationPreviewRequestRef.current;
+    try {
+      const result = await clientFetch<{ sentence: string; parts: string[] }>(
+        '/api/segmentations/preview',
+        {
+          method: 'POST',
+          body: JSON.stringify({ contentId: content.id, text, context }),
+        },
+      );
+      if (requestId !== segmentationPreviewRequestRef.current) return;
+      setSegmentationPreview((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: '',
+              parts: result.parts,
+            }
+          : current,
+      );
+    } catch (err) {
+      if (requestId !== segmentationPreviewRequestRef.current) return;
+      setSegmentationPreview((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: err instanceof Error ? err.message : '断句分析失败',
+            }
+          : current,
+      );
+    }
+  }
+
+  function openSegmentationPreview() {
     if (!popup) return;
-    setPending(true);
+    const text = popup.text;
+    const context = popup.context;
+    const sentenceText = popup.sentenceText;
+    clearSelection();
+    setSegmentationPreview({
+      text,
+      context,
+      sentenceText,
+      loading: true,
+      error: '',
+      parts: [],
+    });
+    void requestSegmentationPreview(text, context);
+  }
+
+  function retrySegmentationPreview() {
+    if (!segmentationPreview || segmentationPreview.loading) return;
+    const { text, context } = segmentationPreview;
+    setSegmentationPreview({
+      ...segmentationPreview,
+      loading: true,
+      error: '',
+      parts: [],
+    });
+    void requestSegmentationPreview(text, context);
+  }
+
+  function closeSegmentationPreview() {
+    segmentationPreviewRequestRef.current += 1;
+    setSegmentationPreview(null);
+  }
+
+  async function addSegmentationToNotebook() {
+    if (!segmentationPreview) return;
+    const { text, context, sentenceText } = segmentationPreview;
     try {
       const result = await clientFetch<{ id: string; existed: boolean }>('/api/segmentations', {
         method: 'POST',
         body: JSON.stringify({
           contentId: content.id,
-          text: popup.text,
-          context: popup.context,
-          sentenceText: popup.sentenceText,
+          text,
+          context,
+          sentenceText,
         }),
       });
       toast(
         result.existed
           ? '这句已经做过断句分析，可在对应句子笔记中查看'
-          : '已完成断句分析，已归属到句子笔记',
+          : '已加入笔记',
       );
-      clearSelection();
       router.refresh();
     } catch (err) {
-      toast(err instanceof Error ? err.message : '断句分析失败', 'warn');
-    } finally {
-      setPending(false);
+      throw err instanceof Error ? err : new Error('加入笔记失败');
     }
-  }
-
-  async function analyzeSegmentationForSentence(sentence: SentenceNoteDto) {
-    await clientFetch('/api/segmentations', {
-      method: 'POST',
-      body: JSON.stringify({
-        contentId: sentence.contentId ?? content.id,
-        text: sentence.text,
-        context: sentence.context ?? sentence.text,
-        sentenceId: sentence.id,
-        sentenceText: sentence.text,
-      }),
-    });
-    toast('已完成断句分析，已保存到句子笔记');
-    router.refresh();
-  }
-
-  async function deleteSegmentationForSentence(segmentation: NotebookSegmentationDto) {
-    await clientFetch(`/api/segmentations/${segmentation.id}`, { method: 'DELETE' });
-    toast('已删除断句');
-    router.refresh();
   }
 
   function openKnowledge(quoteText: string) {
@@ -1784,7 +1896,7 @@ export function ReaderClient({
             <div className="modal-head">
               <div>
                 <h3 id="word-preview-title">
-                  {wordPreview.existing ? '词条详情' : '查看词条'}
+                  {wordPreview.existing ? '词条详情' : '查词结果'}
                 </h3>
               </div>
               <button
@@ -1890,43 +2002,33 @@ export function ReaderClient({
                 })()
               ) : null}
               <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                {wordPreview.existing ? (
-                  <>
-                    <span style={{ marginRight: 'auto' }} />
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setWordPreview(null)}
-                    >
-                      关闭
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <span style={{ marginRight: 'auto' }} />
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={wordPreview.saving}
-                      onClick={() => setWordPreview(null)}
-                    >
-                      取消
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={
-                        wordPreview.loading ||
-                        wordPreview.saving ||
-                        Boolean(wordPreview.error) ||
-                        !wordPreview.lookup
-                      }
-                      onClick={() => void addWordFromPreview()}
-                    >
-                      {wordPreview.saving ? '加入中…' : '加入词条'}
-                    </button>
-                  </>
-                )}
+                <span style={{ marginRight: 'auto' }} />
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={wordPreview.saving}
+                  onClick={() => setWordPreview(null)}
+                >
+                  {wordPreview.existing ? '关闭' : '取消'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={
+                    Boolean(wordPreview.existing) ||
+                    wordPreview.loading ||
+                    wordPreview.saving ||
+                    Boolean(wordPreview.error) ||
+                    !wordPreview.lookup
+                  }
+                  onClick={() => void addWordFromPreview()}
+                >
+                  {wordPreview.existing
+                    ? '已在笔记'
+                    : wordPreview.saving
+                      ? '加入中…'
+                      : '加入笔记'}
+                </button>
               </div>
             </div>
           </div>
@@ -2104,34 +2206,37 @@ export function ReaderClient({
           <div className="sp-quote">{popup.text}</div>
           <div className="sp-foot">
             <div className="sp-group">
-              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => void openWordPreview()}>
-                查看词条
-              </button>
-              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>
-                加入词条
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => void openWordPreview()}>
+                查词
               </button>
             </div>
             <div className="sp-group">
-              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('chunk')}>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => openChildCreate('chunk')}>
                 <Layers size={13} /> 添加语块
               </button>
-              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => openChildCreate('cohesion')}>
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => openChildCreate('cohesion')}>
                 <Link2 size={13} /> 添加语篇衔接
               </button>
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
-                disabled={pending}
-                onClick={() => void analyzeSegmentation()}
+                onClick={openSegmentationPreview}
               >
                 <Scissors size={13} /> 断句分析
               </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={openSentenceExplanation}
+              >
+                <BookOpen size={13} /> 句子理解
+              </button>
             </div>
             <div className="sp-group">
-              <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => openKnowledge(popup.text)}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => openKnowledge(popup.text)}>
                 <Sparkles size={13} /> 记小知识
               </button>
-              <button type="button" className="btn btn-annotation btn-sm" disabled={pending} onClick={openAnnotationCreate}>
+              <button type="button" className="btn btn-annotation btn-sm" onClick={openAnnotationCreate}>
                 <MessageSquarePlus size={13} /> 添加备注
               </button>
             </div>
@@ -2150,33 +2255,40 @@ export function ReaderClient({
         onChanged={() => router.refresh()}
       />
 
-      <SentenceNoteModal
-        sentence={activeSentence}
-        onClose={() => setSentenceModalId(null)}
-        onSaveSentence={saveSentenceNote}
-        onDeleteSentence={deleteSentenceNote}
-        onEditTags={(sentence) =>
-          setNotePicker({
-            kind: 'sentence',
-            id: sentence.id,
-            title: '为句子选择标签',
-            selectedIds: sentence.tags.map((t) => t.id),
-          })
-        }
-        onAddChild={openSentenceChildCreate}
-        onEditChild={openSentenceChildEdit}
-        onDeleteChild={deleteChildNote}
-        onAnalyzeSegmentation={
-          activeSentence ? () => analyzeSegmentationForSentence(activeSentence) : undefined
-        }
-        onDeleteSegmentation={deleteSegmentationForSentence}
-      />
+      {activeSentence ? (
+        <SentenceUnderstandingModal
+          key={activeSentence.id}
+          mode="view"
+          sentence={activeSentence.text}
+          initialTranslation={activeSentence.translation ?? ''}
+          initialExplanation={activeSentence.explanation ?? ''}
+          onSave={async (draft) => {
+            await saveSentenceNote(activeSentence.id, {
+              text: activeSentence.text,
+              translation: draft.translation || null,
+              explanation: draft.explanation || null,
+            });
+          }}
+          onDelete={async () => {
+            await deleteSentenceNote(activeSentence.id);
+          }}
+          onClose={() => setSentenceModalId(null)}
+        />
+      ) : null}
 
       <ChildNoteModal
         modal={childModal}
         context={childModalContext ?? undefined}
         onClose={() => setChildModal(null)}
         onSubmit={saveChildNote}
+        onDelete={
+          childModal?.mode === 'edit' && childModal.id
+            ? async () => {
+                if (!childModal.id) return;
+                await deleteChildNote(childModal.kind, { id: childModal.id });
+              }
+            : undefined
+        }
         onEditTags={(target) =>
           setNotePicker({
             kind: target.kind,
@@ -2268,9 +2380,11 @@ export function ReaderClient({
                   onClick={() => void saveAnnotation()}
                 >
                   {savingAnnotation
-                    ? '保存中…'
+                    ? annotationModal.mode === 'create'
+                      ? '加入中…'
+                      : '保存中…'
                     : annotationModal.mode === 'create'
-                      ? '保存备注'
+                      ? '加入笔记'
                       : '保存修改'}
                 </button>
               </div>
@@ -2356,12 +2470,39 @@ export function ReaderClient({
                 <span style={{ marginRight: 'auto' }} />
                 <button type="button" className="btn btn-ghost" onClick={() => setKnowledgeOpen(false)}>取消</button>
                 <button type="button" className="btn btn-primary" disabled={savingKnowledge} onClick={saveKnowledge}>
-                  {savingKnowledge ? '保存中…' : '保存小知识'}
+                  {savingKnowledge ? '加入中…' : '加入笔记'}
                 </button>
               </div>
             </div>
           </div>
         </div>
+      ) : null}
+
+      {sentenceExplanation ? (
+        <SentenceUnderstandingModal
+          mode="create"
+          sentence={sentenceExplanation.sentence}
+          initialTranslation={sentenceExplanation.translation}
+          initialExplanation={sentenceExplanation.explanation}
+          loading={sentenceExplanation.loading}
+          error={sentenceExplanation.error}
+          onRetry={retrySentenceExplanation}
+          onAdd={saveSentenceExplanationToNotebook}
+          onClose={closeSentenceExplanation}
+        />
+      ) : null}
+
+      {segmentationPreview ? (
+        <SegmentationNoteModal
+          mode="create"
+          sentence={segmentationPreview.text}
+          parts={segmentationPreview.parts}
+          loading={segmentationPreview.loading}
+          error={segmentationPreview.error}
+          onRetry={retrySegmentationPreview}
+          onAdd={addSegmentationToNotebook}
+          onClose={closeSegmentationPreview}
+        />
       ) : null}
 
       {snapshotOpen && content.snapshotKey ? (

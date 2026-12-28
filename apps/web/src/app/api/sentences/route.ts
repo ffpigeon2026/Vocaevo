@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { addSentence } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   contentId: z.string().uuid(),
   text: z.string().trim().min(1).max(500),
   context: z.string().max(800).optional(),
+  translation: z.string().max(5000).nullable().optional(),
+  explanation: z.string().max(10000).nullable().optional(),
 });
 
 export async function POST(request: Request) {

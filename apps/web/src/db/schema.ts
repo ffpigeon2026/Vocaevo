@@ -129,6 +129,7 @@ export const sentenceItems = pgTable(
     contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
     text: text('text').notNull(),
     translation: text('translation'),
+    explanation: text('explanation'),
     context: text('context'),
     sourceTitle: text('source_title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -323,4 +324,19 @@ export const runtimeLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('runtime_logs_user_created_idx').on(t.userId, t.createdAt)],
+);
+
+export const promptTemplates = pgTable(
+  'prompt_templates',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    systemPrompt: text('system_prompt').notNull(),
+    userPrompt: text('user_prompt').notNull(),
+    version: integer('version').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('prompt_templates_user_key_idx').on(t.userId, t.key)],
 );

@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { deleteTag, updateTag } from '@/modules/tags/service';
 
-export const runtime = 'nodejs';
-
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(24).optional(),
   parentId: z.string().uuid().nullable().optional(),

@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { createSession, findUserByEmail, SESSION_COOKIE, verifyPassword } from '@/shared/auth';
 import { parseBody } from '@/shared/api';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   email: z.string().email(),
   password: z.string().min(1),

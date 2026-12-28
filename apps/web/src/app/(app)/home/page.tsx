@@ -6,7 +6,7 @@ import { getDueQueue } from '@/modules/srs/service';
 import { getContentListItem } from '@/modules/contents/service';
 import { isContentDimensionRootKey } from '@/modules/tags/default-tree';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function HomePage() {
   const user = await requireUser();

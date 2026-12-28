@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { updateWord } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   status: z.enum(['new', 'learning', 'mastered', 'ignored']).optional(),
   userDefinition: z.string().max(1000).optional(),

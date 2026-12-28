@@ -5,7 +5,7 @@ import { listTags } from '@/modules/tags/service';
 import { groupContentDimensionTags } from '@/modules/tags/dimensions';
 import { ReaderClient } from './ReaderClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function ReaderPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();

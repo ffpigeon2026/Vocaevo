@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { apiError, apiUser, unauthorized } from '@/shared/api';
 import { deleteSegmentation } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function DELETE(_request: Request, context: RouteContext) {

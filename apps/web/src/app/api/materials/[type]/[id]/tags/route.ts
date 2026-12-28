@@ -4,8 +4,6 @@ import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { getMaterialTags, setMaterialTags } from '@/modules/tags/service';
 import type { MaterialType } from '@/shared/types';
 
-export const runtime = 'nodejs';
-
 const MATERIAL_TYPES: MaterialType[] = [
   'content',
   'word',

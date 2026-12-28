@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { updateKnowledge } from '@/modules/annotations/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({
   supplement: z.string().max(2000).optional(),
   quote: z.string().max(500).optional(),

@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { setContentCategory } from '@/modules/contents/service';
 
-export const runtime = 'nodejs';
-
 const schema = z
   .object({
     categoryId: z.string().uuid().nullable().optional(),

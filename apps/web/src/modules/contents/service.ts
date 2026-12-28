@@ -27,6 +27,7 @@ import { suggestArticleTagPaths, suggestContentCategoryPath } from '@/modules/ta
 import { countWords, extractArticleFromUrl } from '@/modules/ingest/extract';
 import { translateParagraphsDetailed } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
+import { resolvePrompt } from '@/modules/prompts/service';
 import { getStorage } from '@/modules/storage';
 import { splitParagraphs } from './paragraphs';
 import type { TagSource } from '@/shared/types';
@@ -358,7 +359,8 @@ export async function importContentFromUrl(
   }
   try {
     const paragraphs = splitParagraphs(article.body);
-    const { translations, failures } = await translateParagraphsDetailed(paragraphs);
+    const prompt = await resolvePrompt(userId, 'paragraph_translate');
+    const { translations, failures } = await translateParagraphsDetailed(paragraphs, prompt);
     if (translations.some((translation) => translation !== null)) {
       await updateContentParagraphTranslations(userId, id, translations);
     }

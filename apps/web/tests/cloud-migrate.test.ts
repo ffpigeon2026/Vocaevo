@@ -38,6 +38,8 @@ const EXPECTED_MIGRATIONS = [
   '0007_sentence_children.sql',
   '0008_segmentation_sentence.sql',
   '0009_note_examples.sql',
+  '0010_prompt_templates.sql',
+  '0011_sentence_explanation.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

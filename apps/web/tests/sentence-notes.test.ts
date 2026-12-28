@@ -275,4 +275,51 @@ describe('sentence notes with second-level chunks and cohesions', () => {
 
     await deleteSentence(userA, sentenceId);
   });
+
+  it('stores sentence understanding translation/explanation in the notebook without duplicates', async () => {
+    const text = 'A sentence saved from sentence understanding.';
+    const translation = '从句子理解加入笔记本的译文。';
+    const explanation = 'AI 解析：主干结构清晰，从句补充说明语境。';
+
+    const created = await addSentence(userA, {
+      contentId: contentA,
+      text,
+      context: 'A sentence saved from sentence understanding. Context paragraph.',
+      translation,
+      explanation,
+    });
+    expect(created.existed).toBe(false);
+    expect(created.translation).toBe(translation);
+    expect(created.explanation).toBe(explanation);
+
+    const notes = await listSentenceNotesForContent(userA, contentA);
+    const saved = notes.find((item) => item.id === created.id);
+    expect(saved?.translation).toBe(translation);
+    expect(saved?.explanation).toBe(explanation);
+
+    const again = await addSentence(userA, {
+      contentId: contentA,
+      text,
+      translation: '更新后的译文',
+      explanation: '更新后的解析',
+    });
+    expect(again.id).toBe(created.id);
+    expect(again.existed).toBe(true);
+    expect(again.translation).toBe('更新后的译文');
+    expect(again.explanation).toBe('更新后的解析');
+    const notesAfter = await listSentenceNotesForContent(userA, contentA);
+    expect(notesAfter.filter((item) => item.text === text)).toHaveLength(1);
+
+    const updated = await updateSentence(userA, created.id, {
+      explanation: '手动修改后的解析',
+    });
+    expect(updated.explanation).toBe('手动修改后的解析');
+    const cleared = await updateSentence(userA, created.id, { explanation: '   ' });
+    expect(cleared.explanation).toBeNull();
+    await expect(
+      updateSentence(userA, created.id, { explanation: 'x'.repeat(10001) }),
+    ).rejects.toThrow('句子理解太长');
+
+    await deleteSentence(userA, created.id);
+  });
 });

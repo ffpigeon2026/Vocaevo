@@ -4,7 +4,7 @@ import { listTags } from '@/modules/tags/service';
 import { groupContentDimensionTags } from '@/modules/tags/dimensions';
 import { LibraryClient } from './LibraryClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function LibraryPage() {
   const user = await requireUser();

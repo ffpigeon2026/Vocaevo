@@ -10,6 +10,7 @@ import {
   Home,
   Library,
   LogOut,
+  MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -18,9 +19,10 @@ import {
   Tags,
   UserRound,
 } from 'lucide-react';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { AuthUser } from '@/shared/types';
 import { AiBackfillNotifier } from './AiBackfillNotifier';
+import { RouteScrollMemory } from './RouteScrollMemory';
 
 const SIDEBAR_STORAGE_KEY = 'vocaevo:sidebar-collapsed';
 const sidebarListeners = new Set<() => void>();
@@ -84,6 +86,7 @@ const NAV_GROUPS = [
   {
     label: '系统',
     items: [
+      { href: '/prompts', label: '提示词管理', icon: MessageSquareText },
       { href: '/tags', label: '标签管理', icon: Tags },
       { href: '/logs', label: '运行日志', icon: FileText },
     ],
@@ -96,15 +99,120 @@ const TITLES: Array<{ match: RegExp; title: string; crumb: string }> = [
   { match: /^\/reader/, title: '阅读器', crumb: '精读 · 查词 · 标注' },
   { match: /^\/review/, title: '复习', crumb: 'FSRS · 认词卡' },
   { match: /^\/notebook/, title: '笔记本', crumb: '词条 · 句子（语块 / 语篇衔接 / 断句） · 小知识' },
+  { match: /^\/prompts/, title: '提示词管理', crumb: '统一维护各功能的 AI 提示词' },
   { match: /^\/tags/, title: '标签管理', crumb: '统一标签树' },
   { match: /^\/logs/, title: '运行日志', crumb: '关键运行事件与失败原因' },
   { match: /^\/stats/, title: '统计', crumb: '阅读沉淀与标签分析' },
 ];
 
+const SECTION_STORAGE_KEY = 'vocaevo:section-routes';
+const READER_SECTION_ROOTS = ['/home', '/library'] as const;
+
+type SectionRoutes = Record<string, string>;
+const EMPTY_SECTION_ROUTES: SectionRoutes = {};
+const sectionListeners = new Set<() => void>();
+let sectionRoutesCache: SectionRoutes | null = null;
+
+function getServerSectionRoutes(): SectionRoutes {
+  return EMPTY_SECTION_ROUTES;
+}
+
+function readSectionRoutes(): SectionRoutes {
+  if (typeof window === 'undefined') return EMPTY_SECTION_ROUTES;
+  if (sectionRoutesCache) return sectionRoutesCache;
+  try {
+    const raw = window.sessionStorage.getItem(SECTION_STORAGE_KEY);
+    const result: SectionRoutes = {};
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const root of READER_SECTION_ROOTS) {
+        const value = parsed[root];
+        if (typeof value === 'string' && (value === root || value.startsWith('/reader/'))) {
+          result[root] = value;
+        }
+      }
+    }
+    sectionRoutesCache = result;
+    return result;
+  } catch {
+    sectionRoutesCache = {};
+    return sectionRoutesCache;
+  }
+}
+
+function subscribeSectionRoutes(listener: () => void) {
+  sectionListeners.add(listener);
+  function onStorage(event: StorageEvent) {
+    if (event.key !== null && event.key !== SECTION_STORAGE_KEY) return;
+    sectionRoutesCache = null;
+    listener();
+  }
+  window.addEventListener('storage', onStorage);
+  return () => {
+    sectionListeners.delete(listener);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function recordSectionRoute(root: string, pathname: string) {
+  const current = readSectionRoutes();
+  const next: SectionRoutes = { ...current };
+  for (const item of READER_SECTION_ROOTS) {
+    if (item !== root && next[item] === pathname) next[item] = item;
+  }
+  if (next[root] === pathname) return;
+  next[root] = pathname;
+  sectionRoutesCache = next;
+  try {
+    window.sessionStorage.setItem(SECTION_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Storage may be unavailable; in-memory state still works for this SPA session.
+  }
+  for (const listener of sectionListeners) listener();
+}
+
+function sectionForReaderOrigin(pathname: string | null): string | null {
+  if (!pathname) return null;
+  for (const root of READER_SECTION_ROOTS) {
+    if (pathname === root || pathname.startsWith(`${root}/`)) return root;
+  }
+  return null;
+}
+
 export function AppShell({ user, demo, children }: { user: AuthUser; demo: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const collapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, getServerSidebarCollapsed);
+  const sectionRoutes = useSyncExternalStore(
+    subscribeSectionRoutes,
+    readSectionRoutes,
+    getServerSectionRoutes,
+  );
+  const previousPathRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const previous = previousPathRef.current;
+    previousPathRef.current = pathname;
+
+    if (pathname === '/home' || pathname === '/library') {
+      recordSectionRoute(pathname, pathname);
+    } else if (pathname.startsWith('/reader/')) {
+      const targetRoot = sectionForReaderOrigin(previous);
+      if (targetRoot) recordSectionRoute(targetRoot, pathname);
+    }
+  }, [pathname]);
+
+  const activeSection = pathname.startsWith('/reader/')
+    ? (READER_SECTION_ROOTS.find((root) => sectionRoutes[root] === pathname) ?? null)
+    : null;
+
+  function navHref(root: string) {
+    if (!(READER_SECTION_ROOTS as readonly string[]).includes(root)) return root;
+    const currentSection = activeSection ?? (pathname === root ? root : null);
+    if (currentSection === root) return root;
+    const remembered = sectionRoutes[root];
+    return remembered && remembered !== root ? remembered : root;
+  }
 
   function toggleSidebar() {
     setSidebarCollapsed(!collapsed);
@@ -118,6 +226,7 @@ export function AppShell({ user, demo, children }: { user: AuthUser; demo: boole
   const meta = TITLES.find((t) => t.match.test(pathname)) ?? { title: 'Vocaevo', crumb: '阅读版' };
   return (
     <div className={`app${collapsed ? ' sidebar-collapsed' : ''}`}>
+      <RouteScrollMemory />
       <aside className="sidebar" id="app-sidebar">
         <Link className="brand" href="/home" aria-label="Vocaevo 首页">
           <svg className="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
@@ -136,11 +245,14 @@ export function AppShell({ user, demo, children }: { user: AuthUser; demo: boole
             <div className="nav-label">{group.label}</div>
             {group.items.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active =
+                activeSection === item.href ||
+                pathname === item.href ||
+                pathname.startsWith(`${item.href}/`);
               return (
                 <Link
                   key={item.href}
-                  href={item.href}
+                  href={navHref(item.href)}
                   className={`nav-item${active ? ' active' : ''}`}
                   title={collapsed ? item.label : undefined}
                   aria-label={collapsed ? item.label : undefined}

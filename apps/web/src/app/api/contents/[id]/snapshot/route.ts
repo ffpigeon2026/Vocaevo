@@ -5,8 +5,6 @@ import { contents } from '@/db/schema';
 import { getStorage } from '@/modules/storage';
 import { apiUser } from '@/shared/api';
 
-export const runtime = 'nodejs';
-
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: RouteContext) {

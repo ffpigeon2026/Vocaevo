@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { apiError, apiUser, unauthorized } from '@/shared/api';
 import { getAiBackfillStatus, runAiBackfillBatch } from '@/modules/llm/backfill';
 
-export const runtime = 'nodejs';
-
 export async function GET() {
   const user = await apiUser();
   if (!user) return unauthorized();

@@ -2,7 +2,7 @@ import { requireUser } from '@/shared/auth';
 import { listTags } from '@/modules/tags/service';
 import { TagsClient } from './TagsClient';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function TagsPage() {
   const user = await requireUser();

@@ -4,7 +4,7 @@ import { getAppEnv } from '@/shared/env';
 import { LoginForm } from './LoginForm';
 import { SetupForm } from './SetupForm';
 
-export const dynamic = 'force-dynamic';
+export const instant = false;
 
 export default async function LoginPage() {
   const user = await getCurrentUser();

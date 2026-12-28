@@ -3,8 +3,6 @@ import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
 import { updateContentProgress } from '@/modules/contents/service';
 
-export const runtime = 'nodejs';
-
 const schema = z.object({ progress: z.number().int().min(0).max(100) });
 type RouteContext = { params: Promise<{ id: string }> };
 

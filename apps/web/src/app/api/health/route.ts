@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { runtimeSql } from '@/db/client';
 import { getAppEnv } from '@/shared/env';
 
-export const runtime = 'nodejs';
-
 export async function GET() {
   try {
     await runtimeSql`select 1`;
