@@ -1,14 +1,6 @@
-import {
-  CreateBucketCommand,
-  DeleteObjectCommand,
-  GetObjectCommand,
-  HeadBucketCommand,
-  HeadObjectCommand,
-  ListObjectsV2Command,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import type { S3Client } from '@aws-sdk/client-s3';
 import {
   isNotFoundError,
   normalizeStorageKey,
@@ -17,6 +9,42 @@ import {
   type StorageObject,
   type StorageObjectInfo,
 } from './adapter';
+
+/**
+ * Load the AWS SDK through Node's own resolver. Turbopack's dev server
+ * externalizes the SDK under a hashed package name on Windows, which can fail
+ * to resolve (especially when node_modules was just installed); resolving the
+ * real package at runtime avoids that generated alias entirely.
+ */
+function loadAppModule<T>(specifier: string): T {
+  const candidates = [
+    path.join(process.cwd(), 'package.json'),
+    path.join(process.cwd(), 'apps', 'web', 'package.json'),
+  ];
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    try {
+      return createRequire(candidate)(specifier) as T;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError;
+}
+
+const {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client: RuntimeS3Client,
+} = loadAppModule<typeof import('@aws-sdk/client-s3')>('@aws-sdk/client-s3');
+const { getSignedUrl } = loadAppModule<typeof import('@aws-sdk/s3-request-presigner')>(
+  '@aws-sdk/s3-request-presigner',
+);
 
 export type S3StorageOptions = {
   endpoint?: string;
@@ -40,7 +68,7 @@ export class S3StorageAdapter implements StorageAdapter {
   constructor(options: S3StorageOptions) {
     this.bucket = options.bucket;
     this.endpoint = options.endpoint ?? null;
-    this.client = new S3Client({
+    this.client = new RuntimeS3Client({
       region: options.region,
       endpoint: options.endpoint || undefined,
       forcePathStyle: options.forcePathStyle,

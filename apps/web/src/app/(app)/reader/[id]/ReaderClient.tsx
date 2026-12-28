@@ -516,8 +516,6 @@ export function ReaderClient({
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
-  const [paperSize, setPaperSize] = useState<'small' | 'normal' | 'large'>('normal');
-  const [sepia, setSepia] = useState(false);
   const [openTranslations, setOpenTranslations] = useState<Record<number, boolean>>({});
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
@@ -635,7 +633,7 @@ export function ReaderClient({
       }
     }
     rail.style.minHeight = `${maxBottom + 16}px`;
-  }, [showAnnotations, annotations, layoutTick, paperSize, openTranslations, paragraphs]);
+  }, [showAnnotations, annotations, layoutTick, openTranslations, paragraphs]);
 
   useEffect(() => {
     if (!popup) return;
@@ -1347,8 +1345,6 @@ export function ReaderClient({
     }
   }
 
-  const paperClass = `reader-paper${paperSize === 'small' ? ' small' : paperSize === 'large' ? ' large' : ''}${sepia ? ' sepia' : ''}`;
-
   return (
     <div className="reader-layout">
       <section className="reader-main">
@@ -1358,12 +1354,6 @@ export function ReaderClient({
             <ArrowLeft size={14} /> 内容库
           </Link>
           <div className="tt">{content.title}</div>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={() => setSepia((v) => !v)}>
-            {sepia ? '默认底色' : '护眼底色'}
-          </button>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={() => setPaperSize((p) => (p === 'normal' ? 'small' : p === 'small' ? 'large' : 'normal'))}>
-            {paperSize === 'normal' ? 'A-' : paperSize === 'small' ? 'A+' : 'A 默认'}
-          </button>
           <button
             className="btn btn-ghost btn-sm"
             type="button"
@@ -1379,24 +1369,9 @@ export function ReaderClient({
         <div className="reader-progress">
           <span style={{ width: `${content.progress}%` }} />
         </div>
-        <div className="reader-legend" role="note" aria-label="正文高亮图例">
-          <span className="reader-legend-title">高亮图例</span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-word" aria-hidden="true" />
-            词条
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-sentence" aria-hidden="true" />
-            句子标注
-          </span>
-          <span className="reader-legend-item">
-            <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
-            备注（悬停或选中时）
-          </span>
-        </div>
         </div>
         <div className={`reader-workspace${showAnnotations ? ' has-annotations' : ''}`}>
-        <article className={paperClass}>
+        <article className="reader-paper">
           <div className="kicker">{content.source} · 精读</div>
           <h1>{content.title}</h1>
           <div className="byline">
@@ -1626,6 +1601,23 @@ export function ReaderClient({
             )}
           </div>
           <div className="reader-meta-line"><span>可见性</span><b>仅自己可见</b></div>
+          <div className="reader-side-legend" role="note" aria-label="正文高亮图例">
+            <div className="reader-legend-title">高亮图例</div>
+            <div className="reader-side-legend-items">
+              <span className="reader-legend-item">
+                <span className="legend-swatch legend-swatch-word" aria-hidden="true" />
+                词条
+              </span>
+              <span className="reader-legend-item">
+                <span className="legend-swatch legend-swatch-sentence" aria-hidden="true" />
+                句子标注
+              </span>
+              <span className="reader-legend-item">
+                <span className="legend-swatch legend-swatch-annotation" aria-hidden="true" />
+                备注（悬停或选中时）
+              </span>
+            </div>
+          </div>
         </section>
 
         <section className="card card-pad">

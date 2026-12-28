@@ -1251,16 +1251,20 @@ h1, h2, h3, h4, p { margin: 0; }
 .reader-toolbar .tt { font-size: 12.5px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .reader-progress { height: 3px; background: var(--surface-3); }
 .reader-progress span { display: block; height: 100%; background: var(--brand); width: 0; transition: width 0.15s; }
-.reader-legend {
+.reader-side-legend {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
   font-size: 11.5px;
   color: var(--ink-3);
+}
+.reader-side-legend-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .reader-legend-title { font-weight: 650; color: var(--ink-2); }
 .reader-legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -1281,10 +1285,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .reader-paper .article-body { margin-top: 24px; font-family: var(--font-read); font-size: 18px; line-height: 1.85; color: #202b26; }
 .reader-paper .article-body p { margin-bottom: 20px; }
 .reader-paper .article-body p:last-child { margin-bottom: 0; }
-.reader-paper.small .article-body { font-size: 16px; line-height: 1.8; }
-.reader-paper.large .article-body { font-size: 20px; line-height: 1.9; }
-.reader-paper.sepia { background: #f8f2e4; }
-.reader-paper.sepia .article-body { color: #33291a; }
 .word { cursor: pointer; border-radius: 3px; transition: background 0.12s; }
 .word:hover { background: var(--surface-3); }
 .word.saved { background: linear-gradient(transparent 62%, #f6e3b8 62%); border-bottom: 1px solid rgba(185, 109, 21, 0.4); }
@@ -1496,7 +1496,6 @@ h1, h2, h3, h4, p { margin: 0; }
   background: var(--surface-2);
   border-left-color: var(--line);
 }
-.reader-paper.sepia .para-translation { background: #f1e9d6; color: #5a4a32; }
 
 .log-row { padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .log-row:last-child { border-bottom: 0; }
