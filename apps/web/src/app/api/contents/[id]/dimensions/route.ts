@@ -5,10 +5,15 @@ import { setContentDimension } from '@/modules/contents/service';
 
 export const runtime = 'nodejs';
 
-const schema = z.object({
-  rootKey: z.string().min(1).max(40),
-  tagId: z.string().uuid().nullable(),
-});
+const schema = z
+  .object({
+    rootKey: z.string().min(1).max(40),
+    tagId: z.string().uuid().nullable().optional(),
+    tagIds: z.array(z.string().uuid()).optional(),
+  })
+  .refine((value) => value.tagId !== undefined || value.tagIds !== undefined, {
+    message: '没有可保存的分类',
+  });
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, context: RouteContext) {
@@ -17,7 +22,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const input = await parseBody(request, schema);
-    await setContentDimension(user.id, id, input.rootKey, input.tagId);
+    await setContentDimension(user.id, id, input.rootKey, input.tagIds ?? input.tagId ?? null);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return apiError(error);

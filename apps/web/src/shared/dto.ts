@@ -27,15 +27,25 @@ export type ContentDto = {
   tagSource: TagSource;
   topic: string | null;
   categoryId: string | null;
+  categoryIds: string[];
   category: string | null;
   categoryPath: string[];
+  categories: ContentDimensionSelectionDto[];
   dimensions: ContentDimensionDto[];
+};
+
+export type ContentDimensionSelectionDto = {
+  tagId: string;
+  path: string[];
+  label: string | null;
 };
 
 export type ContentDimensionDto = {
   rootKey: string;
   name: string;
   tagId: string | null;
+  tagIds: string[];
+  items: ContentDimensionSelectionDto[];
   path: string[];
   label: string | null;
 };

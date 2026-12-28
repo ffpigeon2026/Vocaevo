@@ -179,6 +179,78 @@ describe('content library multi-level categories (service + RLS)', () => {
     expect(item?.categoryPath.length).toBeGreaterThan(0);
   });
 
+  it('supports multiple tags per dimension for one article', async () => {
+    const tags = await listTags(userA);
+    const categoryRoot = tags.find(
+      (t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY && !t.parentId,
+    );
+    const news = tags.find(
+      (t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY && t.parentId === categoryRoot?.id && t.name === '新闻',
+    );
+    const business = tags.find(
+      (t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY && t.name === '经济/商业',
+    );
+    const social = tags.find(
+      (t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY && t.name === '社会科学',
+    );
+    expect(news).toBeTruthy();
+    expect(business).toBeTruthy();
+    expect(social).toBeTruthy();
+    const ai = await createTag(userA, { name: 'AI 多选测试', parentId: news!.id });
+
+    const id = await createContent(userA, {
+      title: 'AI is changing business analytics',
+      body: 'Companies are adopting artificial intelligence to improve business decisions and automate reporting.',
+      categoryIds: [ai.id, business!.id],
+    });
+    let item = (await listContents(userA)).find((c) => c.id === id)!;
+    const categoryDimension = item.dimensions.find(
+      (d) => d.rootKey === CONTENT_CATEGORY_ROOT_KEY,
+    )!;
+    expect(categoryDimension.tagIds.slice().sort()).toEqual([ai.id, business!.id].sort());
+    expect(categoryDimension.items.map((entry) => entry.label)).toEqual(
+      expect.arrayContaining(['新闻 / AI 多选测试', '新闻 / 经济/商业']),
+    );
+    expect(item.categoryIds.slice().sort()).toEqual([ai.id, business!.id].sort());
+    expect(item.categories).toHaveLength(2);
+
+    // Replacing the selection with another multi-tag combination works too.
+    await setContentCategory(userA, id, [social!.id, ai.id]);
+    item = (await listContents(userA)).find((c) => c.id === id)!;
+    expect(
+      item.dimensions
+        .find((d) => d.rootKey === CONTENT_CATEGORY_ROOT_KEY)!
+        .tagIds.slice()
+        .sort(),
+    ).toEqual([social!.id, ai.id].sort());
+
+    // Other dimensions also keep multiple selected tags independently.
+    const sourceRoot = tags.find(
+      (t) => t.rootKey === CONTENT_SOURCE_ROOT_KEY && !t.parentId,
+    );
+    expect(sourceRoot).toBeTruthy();
+    const sourceA = await createTag(userA, { name: 'Multi Source A', parentId: sourceRoot!.id });
+    const sourceB = await createTag(userA, { name: 'Multi Source B', parentId: sourceRoot!.id });
+    await setContentDimension(userA, id, CONTENT_SOURCE_ROOT_KEY, [sourceA.id, sourceB.id]);
+    item = (await listContents(userA)).find((c) => c.id === id)!;
+    expect(
+      item.dimensions
+        .find((d) => d.rootKey === CONTENT_SOURCE_ROOT_KEY)!
+        .tagIds.slice()
+        .sort(),
+    ).toEqual([sourceA.id, sourceB.id].sort());
+    expect(
+      item.dimensions.find((d) => d.rootKey === CONTENT_CATEGORY_ROOT_KEY)!.tagIds,
+    ).toHaveLength(2);
+
+    // Clearing removes all tags in the dimension.
+    await setContentDimension(userA, id, CONTENT_CATEGORY_ROOT_KEY, []);
+    item = (await listContents(userA)).find((c) => c.id === id)!;
+    expect(
+      item.dimensions.find((d) => d.rootKey === CONTENT_CATEGORY_ROOT_KEY)!.tagIds,
+    ).toEqual([]);
+  });
+
   it('stores per-paragraph translations with the content item', async () => {
     const id = await createContent(userA, {
       title: 'A story with translations',

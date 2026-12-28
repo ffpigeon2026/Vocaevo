@@ -46,38 +46,58 @@ export type ContentListItem = typeof contents.$inferSelect & {
   topic: string | null;
   /** 内容库多级分类所在节点（内容分类分支）；未分类为 null */
   categoryId: string | null;
+  /** 内容库多级分类选中的全部节点（支持多选） */
+  categoryIds: string[];
   /** 去掉「内容分类」根节点后的展示路径，如「新闻 / 教育/语言」 */
   category: string | null;
   /** 分类路径各层名称（不含根节点），用于树形筛选与逐级展示 */
   categoryPath: string[];
+  /** 多选分类的全部展示信息 */
+  categories: ContentDimensionItem[];
   /** 多维度分类：每个维度当前选中的分类标签（内容分类、来源网站……） */
   dimensions: ContentDimensionValue[];
+};
+
+export type ContentDimensionItem = {
+  tagId: string;
+  /** 去掉维度根节点后的展示路径，如 ['新闻', '教育/语言'] 或 ['Silicon Republic'] */
+  path: string[];
+  label: string | null;
 };
 
 export type ContentDimensionValue = {
   rootKey: ContentDimensionRootKey;
   name: string;
   tagId: string | null;
+  tagIds: string[];
+  items: ContentDimensionItem[];
   /** 去掉维度根节点后的展示路径，如 ['新闻', '科技/发明'] 或 ['Silicon Republic'] */
   path: string[];
   label: string | null;
 };
 
 function pickDimension(tags: ContentTagDto[], rootKey: ContentDimensionRootKey, name: string): ContentDimensionValue {
-  const candidates = tags.filter((t) => t.rootKey === rootKey);
-  const deepest = candidates.reduce<ContentTagDto | null>((best, cur) => {
-    const curDepth = cur.path.split(' / ').length;
-    const bestDepth = best ? best.path.split(' / ').length : 0;
-    return curDepth > bestDepth ? cur : best;
-  }, null);
-  const parts = deepest ? deepest.path.split(' / ') : [];
-  const relative = parts[0] === name ? parts.slice(1) : parts;
+  const items: ContentDimensionItem[] = tags
+    .filter((t) => t.rootKey === rootKey)
+    .map((tag) => {
+      const parts = tag.path.split(' / ');
+      const relative = parts[0] === name ? parts.slice(1) : parts;
+      return {
+        tagId: tag.id,
+        path: relative,
+        label: relative.join(' / ') || tag.name,
+      };
+    })
+    .sort((a, b) => (a.label ?? '').localeCompare(b.label ?? '', 'zh-Hans-CN'));
+  const primary = items[0] ?? null;
   return {
     rootKey,
     name,
-    tagId: deepest?.id ?? null,
-    path: relative,
-    label: relative.join(' / ') || null,
+    tagId: primary?.tagId ?? null,
+    tagIds: items.map((item) => item.tagId),
+    items,
+    path: primary?.path ?? [],
+    label: primary?.label ?? null,
   };
 }
 
@@ -85,9 +105,23 @@ function buildDimensions(tags: ContentTagDto[]): ContentDimensionValue[] {
   return CONTENT_DIMENSIONS.map((dimension) => pickDimension(tags, dimension.key, dimension.name));
 }
 
-function pickCategory(tags: ContentTagDto[]): Pick<ContentListItem, 'categoryId' | 'category' | 'categoryPath'> {
+function pickCategory(
+  tags: ContentTagDto[],
+): Pick<ContentListItem, 'categoryId' | 'categoryIds' | 'category' | 'categoryPath' | 'categories'> {
   const dimension = pickDimension(tags, CONTENT_CATEGORY_ROOT_KEY, CONTENT_CATEGORY_ROOT_NAME);
-  return { categoryId: dimension.tagId, category: dimension.label, categoryPath: dimension.path };
+  return {
+    categoryId: dimension.tagId,
+    categoryIds: dimension.tagIds,
+    category: dimension.label,
+    categoryPath: dimension.path,
+    categories: dimension.items,
+  };
+}
+
+function toIdList(value: string | string[] | null | undefined): string[] {
+  if (!value) return [];
+  const list = Array.isArray(value) ? value : [value];
+  return Array.from(new Set(list.filter((item): item is string => Boolean(item))));
 }
 
 async function tagsForContents(userId: string, contentIds: string[]) {
@@ -182,7 +216,9 @@ export async function createContent(
     publishedDate?: string;
     cefr?: string | null;
     categoryId?: string | null;
+    categoryIds?: string[] | null;
     sourceTagId?: string | null;
+    sourceTagIds?: string[] | null;
   },
 ): Promise<string> {
   const title = input.title.trim();
@@ -194,25 +230,29 @@ export async function createContent(
   return withUserTx(userId, async (tx) => {
     await ensureContentClassificationTree(tx, userId);
     const rawSource = input.source?.trim() ?? '';
-    let sourceTagId: string | null = null;
+    const requestedSourceIds = toIdList([
+      ...(input.sourceTagIds ?? []),
+      ...(input.sourceTagId ? [input.sourceTagId] : []),
+    ]);
+    let sourceTagIds: string[] = [];
     let sourceFromUser = false;
     let selectedSourceName: string | null = null;
-    if (input.sourceTagId) {
-      const [sourceTag] = await tx
+    if (requestedSourceIds.length) {
+      const sourceTags = await tx
         .select()
         .from(tags)
         .where(
           and(
-            eq(tags.id, input.sourceTagId),
             eq(tags.userId, userId),
             eq(tags.rootKey, CONTENT_SOURCE_ROOT_KEY),
+            inArray(tags.id, requestedSourceIds),
           ),
-        )
-        .limit(1);
-      if (!sourceTag) throw new Error('来源网站不存在');
-      if (!sourceTag.parentId) throw new Error('请选择具体的来源网站');
-      sourceTagId = sourceTag.id;
-      selectedSourceName = sourceTag.name;
+        );
+      if (sourceTags.length !== requestedSourceIds.length) throw new Error('来源网站不存在');
+      if (sourceTags.some((tag) => !tag.parentId)) throw new Error('请选择具体的来源网站');
+      const byId = new Map(sourceTags.map((tag) => [tag.id, tag]));
+      sourceTagIds = requestedSourceIds.map((id) => byId.get(id)!.id);
+      selectedSourceName = byId.get(requestedSourceIds[0]!)?.name ?? null;
       sourceFromUser = true;
     }
     const source =
@@ -236,35 +276,39 @@ export async function createContent(
     for (const tagId of tagIds) {
       await addMaterialTag(tx, userId, 'content', row.id, tagId, 'ai');
     }
-    let categoryTagId: string | null = null;
+    const requestedCategoryIds = toIdList([
+      ...(input.categoryIds ?? []),
+      ...(input.categoryId ? [input.categoryId] : []),
+    ]);
+    let categoryTagIds: string[] = [];
     let categorySource: TagSource = 'ai';
-    if (input.categoryId) {
-      const [category] = await tx
+    if (requestedCategoryIds.length) {
+      const categoryTags = await tx
         .select()
         .from(tags)
         .where(
           and(
-            eq(tags.id, input.categoryId),
             eq(tags.userId, userId),
             eq(tags.rootKey, CONTENT_CATEGORY_ROOT_KEY),
+            inArray(tags.id, requestedCategoryIds),
           ),
-        )
-        .limit(1);
-      if (!category) throw new Error('内容分类不存在');
-      if (!category.parentId) throw new Error('请选择具体的分类');
-      categoryTagId = category.id;
+        );
+      if (categoryTags.length !== requestedCategoryIds.length) throw new Error('内容分类不存在');
+      if (categoryTags.some((tag) => !tag.parentId)) throw new Error('请选择具体的分类');
+      categoryTagIds = requestedCategoryIds;
       categorySource = 'user';
     } else {
       const [suggestedId] = await suggestedMaterialTags(tx, userId, [suggestContentCategoryPath(title, body)]);
-      categoryTagId = suggestedId ?? null;
+      if (suggestedId) categoryTagIds = [suggestedId];
     }
-    if (categoryTagId) {
+    for (const categoryTagId of categoryTagIds) {
       await addMaterialTag(tx, userId, 'content', row.id, categoryTagId, categorySource);
     }
-    if (!sourceTagId && source !== '手动粘贴') {
-      sourceTagId = await ensureDimensionTag(tx, userId, CONTENT_SOURCE_ROOT_KEY, source);
+    if (!sourceTagIds.length && source !== '手动粘贴') {
+      const autoSourceId = await ensureDimensionTag(tx, userId, CONTENT_SOURCE_ROOT_KEY, source);
+      if (autoSourceId) sourceTagIds = [autoSourceId];
     }
-    if (sourceTagId) {
+    for (const sourceTagId of sourceTagIds) {
       await addMaterialTag(tx, userId, 'content', row.id, sourceTagId, sourceFromUser ? 'user' : 'ai');
     }
     return row.id;
@@ -274,8 +318,8 @@ export async function createContent(
 export async function importContentFromUrl(
   userId: string,
   url: string,
-  categoryId?: string | null,
-  sourceTagId?: string | null,
+  categoryIds?: string | string[] | null,
+  sourceTagIds?: string | string[] | null,
 ): Promise<string> {
   const article = await extractArticleFromUrl(url);
   const id = await createContent(userId, {
@@ -283,8 +327,8 @@ export async function importContentFromUrl(
     source: article.site,
     sourceUrl: article.sourceUrl,
     body: article.body,
-    categoryId,
-    sourceTagId,
+    categoryIds: toIdList(categoryIds),
+    sourceTagIds: toIdList(sourceTagIds),
   });
   if (article.snapshotHtml) {
     const key = `users/${userId}/contents/${id}/snapshot.html`;
@@ -371,21 +415,36 @@ export async function updateContentParagraphTranslations(
 
 /**
  * 调整一篇文章在某个内容分类维度下的归属（如内容分类、来源网站）。
- * 同一维度下最多保留一个标签，不同维度之间互不影响，也与「阅读题材」等
+ * 同一维度下支持多选，不同维度之间互不影响，也与「阅读题材」等
  * 通用标签互不影响。
  */
 export async function setContentDimension(
   userId: string,
   contentId: string,
   rootKey: string,
-  tagId: string | null,
+  tagIds: string | string[] | null,
 ): Promise<void> {
   const dimension = getContentDimension(rootKey);
   if (!dimension) throw new Error('分类维度不存在');
+  const ids = toIdList(tagIds);
   await withUserTx(userId, async (tx) => {
     await ensureContentClassificationTree(tx, userId);
     const subject = await materialSubject(tx, userId, 'content', contentId);
     if (!subject) throw new Error('文章不存在');
+    if (ids.length) {
+      const targets = await tx
+        .select()
+        .from(tags)
+        .where(
+          and(
+            inArray(tags.id, ids),
+            eq(tags.userId, userId),
+            eq(tags.rootKey, rootKey),
+          ),
+        );
+      if (targets.length !== ids.length) throw new Error(`${dimension.name}不存在`);
+      if (targets.some((target) => !target.parentId)) throw new Error('请选择具体的分类');
+    }
     const dimensionTags = await tx
       .select({ id: tags.id })
       .from(tags)
@@ -403,30 +462,25 @@ export async function setContentDimension(
           ),
         );
     }
-    if (!tagId) return;
-    const [target] = await tx
-      .select()
-      .from(tags)
-      .where(and(eq(tags.id, tagId), eq(tags.userId, userId), eq(tags.rootKey, rootKey)))
-      .limit(1);
-    if (!target) throw new Error(`${dimension.name}不存在`);
-    if (!target.parentId) throw new Error('请选择具体的分类');
-    await tx.insert(materialTags).values({
-      userId,
-      materialType: 'content',
-      materialId: contentId,
-      tagId,
-      source: 'user',
-    });
+    if (!ids.length) return;
+    await tx.insert(materialTags).values(
+      ids.map((tagId) => ({
+        userId,
+        materialType: 'content',
+        materialId: contentId,
+        tagId,
+        source: 'user',
+      })),
+    );
   });
 }
 
 export async function setContentCategory(
   userId: string,
   contentId: string,
-  categoryId: string | null,
+  categoryIds: string | string[] | null,
 ): Promise<void> {
-  return setContentDimension(userId, contentId, CONTENT_CATEGORY_ROOT_KEY, categoryId);
+  return setContentDimension(userId, contentId, CONTENT_CATEGORY_ROOT_KEY, categoryIds);
 }
 
 export async function updateContentProgress(userId: string, id: string, progress: number): Promise<void> {

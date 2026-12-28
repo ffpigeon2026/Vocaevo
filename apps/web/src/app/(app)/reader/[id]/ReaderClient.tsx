@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
-import { CategorySelect } from '@/components/CategorySelect';
+import { CategoryMultiSelect } from '@/components/CategoryMultiSelect';
 import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
@@ -1327,16 +1327,22 @@ export function ReaderClient({
     router.refresh();
   }
 
-  async function changeDimension(rootKey: string, dimensionName: string, nextTagId: string) {
-    const current = content.dimensions.find((dimension) => dimension.rootKey === rootKey)?.tagId ?? '';
-    if (current === nextTagId || dimensionSaving) return;
+  async function changeDimension(rootKey: string, dimensionName: string, nextTagIds: string[]) {
+    const currentIds = content.dimensions.find((dimension) => dimension.rootKey === rootKey)?.tagIds ?? [];
+    if (
+      currentIds.length === nextTagIds.length &&
+      [...currentIds].sort().every((id, index) => id === [...nextTagIds].sort()[index])
+    ) {
+      return;
+    }
+    if (dimensionSaving) return;
     setDimensionSaving(rootKey);
     try {
       await clientFetch(`/api/contents/${content.id}/dimensions`, {
         method: 'PATCH',
-        body: JSON.stringify({ rootKey, tagId: nextTagId || null }),
+        body: JSON.stringify({ rootKey, tagIds: nextTagIds }),
       });
-      toast(nextTagId ? `已更新${dimensionName}` : `已清除${dimensionName}`);
+      toast(nextTagIds.length ? `已更新${dimensionName}` : `已清除${dimensionName}`);
       router.refresh();
     } catch (err) {
       toast(err instanceof Error ? err.message : `更新${dimensionName}失败`, 'warn');
@@ -1537,10 +1543,10 @@ export function ReaderClient({
                   <label htmlFor={`reader-dimension-${dimension.key}`} className="small muted">
                     {dimension.name}
                   </label>
-                  <CategorySelect
+                  <CategoryMultiSelect
                     id={`reader-dimension-${dimension.key}`}
                     tags={dimension.tags}
-                    value={current?.tagId ?? ''}
+                    value={current?.tagIds ?? []}
                     onChange={(value) => void changeDimension(dimension.key, dimension.name, value)}
                     disabled={dimensionSaving === dimension.key}
                     emptyLabel={dimension.key === CONTENT_CATEGORY_ROOT_KEY ? '未分类' : '未设置'}
@@ -1566,7 +1572,7 @@ export function ReaderClient({
             调整标签
           </button>
           <div className="xsmall muted mt-8" style={{ lineHeight: 1.6 }}>
-            支持多维度分类：内容分类（如新闻类型）、来源网站（如 Silicon Republic）等维度各自单选、互不影响；「阅读题材」等其他标签来自统一标签树，用于多维分析。AI 推荐可随时手动调整。
+            支持多维度分类：内容分类（如新闻类型）、来源网站（如 Silicon Republic）等维度均支持多选，互不影响；一篇文章可以同时属于多个分类（例如既是 AI 又是商业）。「阅读题材」等其他标签来自统一标签树，用于多维分析，AI 推荐可随时手动调整。
           </div>
         </section>
 
