@@ -310,9 +310,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         <div>
           <div className="eyebrow">笔记本 · Notebook</div>
           <h1>词条、句子和小知识，都收在一个本子里。</h1>
-          <p className="lede">
-            语块、语篇衔接和断句都是句子笔记的二级分类，在「句子」中统一添加、查看和修改；所有内容都可以从统一标签树选择多维标签。
-          </p>
         </div>
       </div>
 
@@ -389,7 +386,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             </table>
           </div>
           {filteredWords.length === 0 ? (
-            <div className="lib-empty">没有符合条件的词条。换个筛选条件，或去阅读器里选中单词加入词条。</div>
+            <div className="lib-empty">暂无内容</div>
           ) : null}
         </section>
       ) : null}
@@ -441,10 +438,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           {sentenceCategory === 'chunks' ? (
             chunkEntries.length === 0 ? (
               <div className="card card-pad lib-empty">
-                还没有语块。在阅读器里选中表达右键「添加语块」；已有笔记可在卡片中打开「句子笔记」补充。
+                暂无内容
               </div>
             ) : filteredChunkEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的语块。换个关键词试试。</div>
+              <div className="card card-pad lib-empty">没有符合条件的内容</div>
             ) : (
               <div className="col gap-12">
                 {filteredChunkEntries.map(({ chunk, parent }) => (
@@ -481,10 +478,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           ) : sentenceCategory === 'cohesions' ? (
             cohesionEntries.length === 0 ? (
               <div className="card card-pad lib-empty">
-                还没有语篇衔接。在阅读器里选中衔接词右键「添加语篇衔接」；已有笔记可在卡片中打开「句子笔记」补充。
+                暂无内容
               </div>
             ) : filteredCohesionEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的语篇衔接。换个关键词试试。</div>
+              <div className="card card-pad lib-empty">没有符合条件的内容</div>
             ) : (
               <div className="col gap-12">
                 {filteredCohesionEntries.map(({ cohesion, parent }) => (
@@ -520,10 +517,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             )
           ) : segmentationEntries.length === 0 ? (
             <div className="card card-pad lib-empty">
-              还没有断句。在阅读器里选中句子右键「断句分析」；已有断句可点击卡片打开「句子笔记」补充。
+              暂无内容
             </div>
           ) : filteredSegmentationEntries.length === 0 ? (
-            <div className="card card-pad lib-empty">没有符合条件的断句。换个关键词试试。</div>
+            <div className="card card-pad lib-empty">没有符合条件的内容</div>
           ) : (
             <div className="col gap-12">
               {filteredSegmentationEntries.map(({ segmentation, parent }) => (
@@ -576,7 +573,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             </div>
           </div>
           {filteredKnowledge.length === 0 ? (
-            <div className="card card-pad lib-empty">还没有小知识。去阅读器里选中一句话，点击「记小知识」试试。</div>
+            <div className="card card-pad lib-empty">暂无内容</div>
           ) : (
             <div className="col gap-12">
               {filteredKnowledge.map((k) => (
@@ -617,7 +614,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             <div className="modal-head">
               <div>
                 <h3>词条详情</h3>
-                <p>AI 已给出音标、词义与等级；标签来自统一标签树，可手动调整。</p>
               </div>
               <button type="button" className="icon-btn" onClick={() => setWordId(null)} aria-label="关闭"><X size={16} /></button>
             </div>
@@ -712,7 +708,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             <div className="modal-head">
               <div>
                 <h3>小知识</h3>
-                <p>复习时读一读即可，不进入 FSRS 队列；AI 内容可加自己的补充。</p>
               </div>
               <button type="button" className="icon-btn" onClick={() => setKnowledgeId(null)} aria-label="关闭"><X size={16} /></button>
             </div>

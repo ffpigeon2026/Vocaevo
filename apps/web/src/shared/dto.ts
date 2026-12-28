@@ -63,6 +63,25 @@ export type ReaderWordDto = {
   encounterCount: number;
 };
 
+export type WordLookupDto = {
+  word: string;
+  phonetic: string;
+  pos: string;
+  definition: string;
+  level: string;
+  sense: string;
+  example: string;
+  collocations: string;
+  source: 'ai' | 'demo';
+};
+
+export type WordPreviewDto = {
+  word: string;
+  context: string;
+  existing: ReaderWordDto | null;
+  lookup: WordLookupDto | null;
+};
+
 export type ReaderChunkDto = {
   id: string;
   sentenceId: string;

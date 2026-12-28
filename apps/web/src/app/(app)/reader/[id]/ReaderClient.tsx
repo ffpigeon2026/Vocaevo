@@ -61,6 +61,7 @@ import type {
   ReaderDataDto,
   ReaderWordDto,
   SentenceNoteDto,
+  WordPreviewDto,
 } from '@/shared/dto';
 
 const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'];
@@ -77,6 +78,15 @@ type WordPopoverState = {
   left: number;
   top?: number;
   bottom?: number;
+};
+type WordPreviewState = {
+  word: string;
+  context: string;
+  loading: boolean;
+  saving: boolean;
+  error: string;
+  existing: ReaderWordDto | null;
+  lookup: WordPreviewDto['lookup'];
 };
 type ChunkPopoverState = {
   chunkId: string;
@@ -500,6 +510,7 @@ export function ReaderClient({
   const popupRef = useRef<HTMLDivElement>(null);
   const [wordPopover, setWordPopover] = useState<WordPopoverState | null>(null);
   const wordPopoverRef = useRef<HTMLDivElement>(null);
+  const [wordPreview, setWordPreview] = useState<WordPreviewState | null>(null);
   const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
   const chunkPopoverRef = useRef<HTMLDivElement>(null);
   const chunkDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
@@ -1209,6 +1220,81 @@ export function ReaderClient({
     }
   }
 
+  async function openWordPreview() {
+    if (!popup) return;
+    const word = popup.text;
+    const context = popup.context;
+    clearSelection();
+    setWordPreview({
+      word,
+      context,
+      loading: true,
+      saving: false,
+      error: '',
+      existing: null,
+      lookup: null,
+    });
+    try {
+      const data = await clientFetch<WordPreviewDto>('/api/words/preview', {
+        method: 'POST',
+        body: JSON.stringify({ contentId: content.id, word, context }),
+      });
+      setWordPreview({
+        word: data.word,
+        context: data.context,
+        loading: false,
+        saving: false,
+        error: '',
+        existing: data.existing,
+        lookup: data.lookup,
+      });
+    } catch (err) {
+      setWordPreview((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: err instanceof Error ? err.message : '查看词条失败',
+            }
+          : current,
+      );
+    }
+  }
+
+  async function addWordFromPreview() {
+    if (!wordPreview || wordPreview.existing || wordPreview.loading || wordPreview.saving) return;
+    setWordPreview((current) =>
+      current ? { ...current, saving: true, error: '' } : current,
+    );
+    try {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/words', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          word: wordPreview.word,
+          context: wordPreview.context,
+        }),
+      });
+      toast(
+        result.existed
+          ? '词条已存在，遇见次数 +1'
+          : `已加入词条「${wordPreview.word}」，AI 已推荐标签`,
+      );
+      setWordPreview(null);
+      router.refresh();
+    } catch (err) {
+      setWordPreview((current) =>
+        current
+          ? {
+              ...current,
+              saving: false,
+              error: err instanceof Error ? err.message : '加入词条失败',
+            }
+          : current,
+      );
+    }
+  }
+
   async function analyzeSegmentation() {
     if (!popup) return;
     setPending(true);
@@ -1432,15 +1518,12 @@ export function ReaderClient({
                   ) : null}
                   {translationOpen && !translation ? (
                     <div className="para-translation para-translation-empty" lang="zh-CN">
-                      本段暂无 AI 译文：请确认已配置 DEEPSEEK_API_KEY，刷新页面后会自动补全。
+                      本段暂无 AI 译文
                     </div>
                   ) : null}
                 </div>
               );
             })}
-          </div>
-          <div className="small muted mt-16" style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            提示：拖选单词或短语后右键点「加入词条」；选中文字还可右键「添加语块」「添加语篇衔接」「断句分析」「记小知识」或「添加备注」。语块、语篇衔接和断句都归属于句子笔记，是句子里的二级分类：添加时会自动关联所在句子，正文中句子有蓝色背景，其中的语块和语篇衔接会进一步突出显示；点击语块或衔接词可查看解释并高亮原文语境，点击句子可打开同一个句子笔记界面统一查看和修改。断句后句末会显示「显示断句」按钮，点击即可用 / 查看切分位置。备注显示在文章右侧，均不参与复习。
           </div>
         </article>
         {showAnnotations ? (
@@ -1571,9 +1654,6 @@ export function ReaderClient({
           <button type="button" className="btn btn-soft btn-sm" onClick={() => setTagPickerOpen(true)}>
             调整标签
           </button>
-          <div className="xsmall muted mt-8" style={{ lineHeight: 1.6 }}>
-            支持多维度分类：内容分类（如新闻类型）、来源网站（如 Silicon Republic）等维度均支持多选，互不影响；一篇文章可以同时属于多个分类（例如既是 AI 又是商业）。「阅读题材」等其他标签来自统一标签树，用于多维分析，AI 推荐可随时手动调整。
-          </div>
         </section>
 
         <section className="card card-pad">
@@ -1641,7 +1721,7 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有词条，在正文里拖选单词后右键试试。</div>
+            <div className="small muted">暂无</div>
           )}
         </section>
 
@@ -1664,7 +1744,7 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有句子，拖选一句正文后右键试试。</div>
+            <div className="small muted">暂无</div>
           )}
         </section>
 
@@ -1685,10 +1765,173 @@ export function ReaderClient({
               ))}
             </div>
           ) : (
-            <div className="small muted">还没有小知识，选中一句话右键点「记小知识」。</div>
+            <div className="small muted">暂无</div>
           )}
         </section>
       </aside>
+
+      {wordPreview ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="word-preview-title"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !wordPreview.saving) setWordPreview(null);
+          }}
+        >
+          <div className="modal medium" style={{ maxWidth: 580 }}>
+            <div className="modal-head">
+              <div>
+                <h3 id="word-preview-title">
+                  {wordPreview.existing ? '词条详情' : '查看词条'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                disabled={wordPreview.saving}
+                onClick={() => setWordPreview(null)}
+                aria-label="关闭"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              {wordPreview.loading ? (
+                <div className="word-preview-loading">
+                  <span className="spinner" /> 正在查词…
+                </div>
+              ) : null}
+              {wordPreview.error ? (
+                <div className="field-error" role="alert">
+                  {wordPreview.error}
+                </div>
+              ) : null}
+              {!wordPreview.loading && wordPreview.existing ? (
+                (() => {
+                  const w = wordPreview.existing;
+                  const statusMeta = WORD_STATUS_META[w.status] ?? WORD_STATUS_META.learning!;
+                  return (
+                    <div>
+                      <div className="word-preview-head">
+                        <div>
+                          <div className="word-modal-word">{w.lemma}</div>
+                          <div className="word-modal-phon">
+                            {w.phonetic || '暂无音标'}
+                            {w.pos ? ` · ${w.pos}` : ''}
+                          </div>
+                        </div>
+                        <span className={`badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                      </div>
+                      <div className="modal-section">
+                        <div className="modal-section-title">词义</div>
+                        <div className="modal-def">
+                          {w.userDefinition || w.definition || '暂无释义'}
+                        </div>
+                        {w.userDefinition && w.definition ? (
+                          <div className="word-popover-sub">AI 释义：{w.definition}</div>
+                        ) : null}
+                        {w.note ? <div className="word-preview-note">{w.note}</div> : null}
+                        {w.level ? (
+                          <div className="word-popover-meta">词汇等级：{w.level}</div>
+                        ) : null}
+                      </div>
+                      <div className="small muted">
+                        遇见 {w.encounterCount} 次 · 已在词条本中
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : null}
+              {!wordPreview.loading && wordPreview.lookup ? (
+                (() => {
+                  const lookup = wordPreview.lookup;
+                  return (
+                    <div>
+                      <div className="word-preview-head">
+                        <div>
+                          <div className="word-modal-word">{lookup.word}</div>
+                          <div className="word-modal-phon">
+                            {lookup.phonetic || '暂无音标'}
+                            {lookup.pos ? ` · ${lookup.pos}` : ''}
+                          </div>
+                        </div>
+                        <span
+                          className={`badge ${lookup.source === 'ai' ? 'badge-ai' : 'badge-outline'}`}
+                        >
+                          {lookup.source === 'ai' ? 'AI 查词' : '本地回退'}
+                        </span>
+                      </div>
+                      <div className="modal-section">
+                        <div className="modal-section-title">词义</div>
+                        <div className="modal-def">{lookup.definition}</div>
+                        {lookup.sense ? (
+                          <div className="word-preview-text">{lookup.sense}</div>
+                        ) : null}
+                        {lookup.level ? (
+                          <div className="word-popover-meta">词汇等级：{lookup.level}</div>
+                        ) : null}
+                      </div>
+                      {lookup.example ? (
+                        <div className="modal-section">
+                          <div className="modal-section-title">例句</div>
+                          <div className="word-preview-text">{lookup.example}</div>
+                        </div>
+                      ) : null}
+                      {lookup.collocations ? (
+                        <div className="modal-section">
+                          <div className="modal-section-title">常见搭配</div>
+                          <div className="word-preview-text">{lookup.collocations}</div>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })()
+              ) : null}
+              <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+                {wordPreview.existing ? (
+                  <>
+                    <span style={{ marginRight: 'auto' }} />
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setWordPreview(null)}
+                    >
+                      关闭
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span style={{ marginRight: 'auto' }} />
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={wordPreview.saving}
+                      onClick={() => setWordPreview(null)}
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={
+                        wordPreview.loading ||
+                        wordPreview.saving ||
+                        Boolean(wordPreview.error) ||
+                        !wordPreview.lookup
+                      }
+                      onClick={() => void addWordFromPreview()}
+                    >
+                      {wordPreview.saving ? '加入中…' : '加入词条'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {wordPopover ? (
         (() => {
@@ -1794,7 +2037,6 @@ export function ReaderClient({
                 />
               </div>
             </div>
-            <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
           </div>
         </div>
       ) : null}
@@ -1847,7 +2089,6 @@ export function ReaderClient({
                 />
               </div>
             </div>
-            <div className="xsmall muted mt-8">原文语境已在正文中高亮 · 顶部可拖动悬浮窗</div>
           </div>
         </div>
       ) : null}
@@ -1863,6 +2104,9 @@ export function ReaderClient({
           <div className="sp-quote">{popup.text}</div>
           <div className="sp-foot">
             <div className="sp-group">
+              <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={() => void openWordPreview()}>
+                查看词条
+              </button>
               <button type="button" className="btn btn-soft btn-sm" disabled={pending} onClick={addWord}>
                 加入词条
               </button>
@@ -1969,7 +2213,6 @@ export function ReaderClient({
                 <h3 id="annotation-modal-title">
                   {annotationModal.mode === 'create' ? '添加备注' : '编辑备注'}
                 </h3>
-                <p>备注只用于给这段文字写下想法或备注，不会生成卡片，也不需要复习。</p>
               </div>
               <button
                 type="button"
@@ -2001,7 +2244,6 @@ export function ReaderClient({
                       void saveAnnotation();
                     }
                   }}
-                  placeholder="写下你的想法、疑问或联想…（Ctrl/⌘ + Enter 保存）"
                 />
               </div>
               {annotationError ? (
@@ -2010,9 +2252,7 @@ export function ReaderClient({
                 </div>
               ) : null}
               <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                <span className="xsmall muted" style={{ marginRight: 'auto' }}>
-                  保存后显示在文章右侧，可随时编辑或删除
-                </span>
+                <span style={{ marginRight: 'auto' }} />
                 <button
                   type="button"
                   className="btn btn-ghost"
@@ -2053,7 +2293,6 @@ export function ReaderClient({
             <div className="modal-head">
               <div>
                 <h3 id="kb-modal-title">记一条小知识</h3>
-                <p>选择预设要点让 AI 生成内容，你只需要补充自己的理解。</p>
               </div>
               <button type="button" className="icon-btn" onClick={() => setKnowledgeOpen(false)} aria-label="关闭">
                 <X size={16} />
@@ -2090,7 +2329,6 @@ export function ReaderClient({
                 <button type="button" className="btn btn-primary btn-sm" disabled={generating} onClick={generateKnowledge}>
                   <Sparkles size={13} /> {generating ? 'AI 生成中…' : blocks.length ? '重新生成' : '让 AI 生成'}
                 </button>
-                <span className="xsmall muted">AI 结果会标注 AI，可继续修改你的补充</span>
               </div>
               {blocks.length ? (
                 <div className="col gap-8 mt-12">
@@ -2115,7 +2353,7 @@ export function ReaderClient({
               </div>
               {modalError ? <div className="field-error" role="alert">{modalError}</div> : null}
               <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-                <span className="xsmall muted" style={{ marginRight: 'auto' }}>保存后可在笔记本中查看并编辑标签</span>
+                <span style={{ marginRight: 'auto' }} />
                 <button type="button" className="btn btn-ghost" onClick={() => setKnowledgeOpen(false)}>取消</button>
                 <button type="button" className="btn btn-primary" disabled={savingKnowledge} onClick={saveKnowledge}>
                   {savingKnowledge ? '保存中…' : '保存小知识'}
@@ -2140,7 +2378,6 @@ export function ReaderClient({
             <div className="modal-head">
               <div>
                 <h3 id="snapshot-title">原页快照</h3>
-                <p>导入时保存的清洗后页面；在沙箱 iframe 中只读展示，不执行脚本。</p>
               </div>
               <button type="button" className="icon-btn" onClick={() => setSnapshotOpen(false)} aria-label="关闭">
                 <X size={16} />

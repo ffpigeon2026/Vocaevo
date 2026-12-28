@@ -33,11 +33,9 @@ const RATINGS = [
 export function ReviewClient({
   initialQueue,
   knowledge,
-  userName,
 }: {
   initialQueue: DueCardDto[];
   knowledge: KnowledgePreview[];
-  userName: string;
 }) {
   const [queue, setQueue] = useState(initialQueue);
   const [reviewed, setReviewed] = useState(0);
@@ -98,9 +96,6 @@ export function ReviewClient({
         <div>
           <div className="eyebrow">复习 · FSRS</div>
           <h1>今天要记住的，交给复习节奏。</h1>
-          <p className="lede">
-            {userName}，卡片正面只给单词与原句语境，释义可按需点开查看，<strong>不必先看释义才能评分</strong>；直接按 1–4 或点击下方按钮选择 Again / Hard / Good / Easy，按空格可显示 / 收起释义。Again 会回到今日队尾。
-          </p>
         </div>
       </div>
 
@@ -144,7 +139,6 @@ export function ReviewClient({
                   </div>
                 ) : (
                   <>
-                    <div className="fc-hint">可以直接选择下方评分；也可以按空格或点击下方按钮查看释义</div>
                     <button
                       type="button"
                       className="btn btn-soft fc-reveal"
@@ -171,20 +165,12 @@ export function ReviewClient({
                   </button>
                 ))}
               </div>
-              <div className="small muted" id="review-hint" style={{ textAlign: 'center' }}>
-                可直接评分：Again 想不起 · Hard 很吃力 · Good 正常想起 · Easy 脱口而出。
-              </div>
               {error ? <div className="field-error" style={{ textAlign: 'center' }} role="alert">{error}</div> : null}
             </>
           ) : (
             <div className="card card-pad review-done">
               <div style={{ fontSize: 40 }}>✓</div>
               <h2>{total === 0 ? '今天没有到期的卡片' : '本轮复习完成'}</h2>
-              <p>
-                {total === 0
-                  ? '可以去内容库读一篇文章、加入新词条，或者读一读小知识。'
-                  : `已完成 ${reviewed} 张卡片；FSRS 已根据你的评分安排了下次到期时间。`}
-              </p>
               <div className="row wrap gap-8" style={{ justifyContent: 'center', marginTop: 16 }}>
                 <Link className="btn btn-primary" href="/library">去内容库阅读</Link>
                 <Link className="btn btn-ghost" href="/notebook">去笔记本</Link>
@@ -203,19 +189,6 @@ export function ReviewClient({
               <div className="q-item"><span>待复习（到期卡）</span><b>{current ? queue.length : 0}</b></div>
               <div className="q-item"><span>已复习（本次）</span><b>{reviewed}</b></div>
               <div className="q-item"><span>来源</span><b>词条卡片</b></div>
-            </div>
-          </section>
-
-          <section className="card card-pad">
-            <div className="card-title mb-8">评分怎么选？</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><span className="rg-key again">Again</span><div><b style={{ display: 'block', fontSize: 12 }}>想不起来 / 想错了</b><span className="xsmall muted">完全没印象或答错：重来，回到今日队尾。</span></div></div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><span className="rg-key hard">Hard</span><div><b style={{ display: 'block', fontSize: 12 }}>想起来了，但很吃力</b><span className="xsmall muted">犹豫很久、需要提示或靠猜才答对：缩短间隔。</span></div></div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><span className="rg-key good">Good</span><div><b style={{ display: 'block', fontSize: 12 }}>正常想起，答对了</b><span className="xsmall muted">没有提示，稍微思考后回忆正确：正常节奏。</span></div></div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}><span className="rg-key easy">Easy</span><div><b style={{ display: 'block', fontSize: 12 }}>几乎脱口而出</b><span className="xsmall muted">非常确定、毫不费力：拉长间隔。</span></div></div>
-            </div>
-            <div className="xsmall muted mt-12" style={{ lineHeight: 1.7 }}>
-              按真实感受评分：别为了少复习而选 Easy，也别答对了还选 Again。按钮上的间隔为演示说明，实际间隔由 FSRS 按卡片历史计算。
             </div>
           </section>
 

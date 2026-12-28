@@ -69,9 +69,6 @@ export function LogsClient({ initialLogs, timezone }: { initialLogs: RuntimeLogD
         <div>
           <div className="eyebrow">运行日志 · Logs</div>
           <h1>关键运行事件，随时可查。</h1>
-          <p className="lede">
-            记录 AI 自动补全、翻译、抓取等关键流程的失败原因和结果。日志仅当前账号可见，最多展示最近 100 条。
-          </p>
         </div>
         <button className="btn btn-soft" type="button" onClick={() => router.refresh()}>
           <RefreshCw size={14} /> 刷新日志
@@ -79,10 +76,10 @@ export function LogsClient({ initialLogs, timezone }: { initialLogs: RuntimeLogD
       </div>
 
       <div className="stat-row mb-16" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-        <div className="stat"><div className="label">日志总数</div><div className="value">{counts.all} <small>条</small></div><div className="delta">最近 100 条</div></div>
-        <div className="stat"><div className="label">错误</div><div className="value">{counts.error} <small>条</small></div><div className="delta">需要关注的失败</div></div>
-        <div className="stat"><div className="label">警告</div><div className="value">{counts.warn} <small>条</small></div><div className="delta">已降级 / 部分成功</div></div>
-        <div className="stat"><div className="label">信息</div><div className="value">{counts.info} <small>条</small></div><div className="delta">关键流程节点</div></div>
+        <div className="stat"><div className="label">日志总数</div><div className="value">{counts.all} <small>条</small></div></div>
+        <div className="stat"><div className="label">错误</div><div className="value">{counts.error} <small>条</small></div></div>
+        <div className="stat"><div className="label">警告</div><div className="value">{counts.warn} <small>条</small></div></div>
+        <div className="stat"><div className="label">信息</div><div className="value">{counts.info} <small>条</small></div></div>
       </div>
 
       <div className="lib-toolbar">
@@ -105,8 +102,8 @@ export function LogsClient({ initialLogs, timezone }: { initialLogs: RuntimeLogD
         {filtered.length === 0 ? (
           <div className="lib-empty">
             {logs.length === 0
-              ? '暂无运行日志。发生 AI 补全失败、翻译降级或抓取异常等关键事件时，会记录在这里。'
-              : '该级别下暂无日志，换个筛选条件试试。'}
+              ? '暂无运行日志'
+              : '该级别下暂无日志'}
           </div>
         ) : (
           filtered.map((log) => {

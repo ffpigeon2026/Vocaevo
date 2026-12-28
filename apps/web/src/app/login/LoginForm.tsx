@@ -36,7 +36,6 @@ export function LoginForm({ appEnv }: { appEnv: AppEnv }) {
   return (
     <AuthShell appEnv={appEnv}>
       <h2>欢迎回来</h2>
-      <p className="sub">使用账号登录你的 Vocaevo 学习空间。</p>
       <form className="col gap-12" onSubmit={submit}>
         <div className="field">
           <label htmlFor="login-email">邮箱</label>
@@ -72,14 +71,8 @@ export function LoginForm({ appEnv }: { appEnv: AppEnv }) {
       {demo ? (
         <div className="demo-note">
           <b>演示环境演示账号</b>：demo@vocaevo.local / vocaevo-demo
-          <br />
-          演示环境包含 4 篇示例文章、词条、句子、小知识和 49 个标签；生产环境为空系统，不提供演示账号。
         </div>
-      ) : (
-        <div className="demo-note">
-          这是生产环境：系统初始为空，不包含演示文章与演示账号。首次部署时请由管理员在初始化页面创建第一个账号；之后账号由管理员创建或邀请。
-        </div>
-      )}
+      ) : null}
     </AuthShell>
   );
 }

@@ -45,7 +45,6 @@ export function SetupForm({ appEnv }: { appEnv: AppEnv }) {
   return (
     <AuthShell appEnv={appEnv}>
       <h2>首次使用 · 创建管理员账号</h2>
-      <p className="sub">当前数据库还是空的。创建第一个账号后即可开始使用；系统不会写入任何演示文章或演示数据。</p>
       <form className="col gap-12" onSubmit={submit}>
         <div className="field">
           <label htmlFor="setup-name">显示名</label>
@@ -106,9 +105,6 @@ export function SetupForm({ appEnv }: { appEnv: AppEnv }) {
           {loading ? '初始化中…' : '创建账号并进入'}
         </button>
       </form>
-      <div className="demo-note">
-        初始化只会创建管理员账号，系统保持空白；不会创建演示文章、词条、句子、小知识、阶段标签或标签。演示数据只存在于 <code>APP_ENV=demo</code> 环境。
-      </div>
     </AuthShell>
   );
 }

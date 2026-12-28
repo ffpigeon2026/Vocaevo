@@ -277,10 +277,6 @@ export function LibraryClient({
         <div>
           <div className="eyebrow">内容库 · Library</div>
           <h1>你的阅读材料，按多维度分类归档。</h1>
-          <p className="lede">
-            按「内容分类」（如新闻、招聘广告、学术论文及其新闻类型）与「来源网站」（如 Silicon Republic）等多个维度同时分类与筛选。URL
-            抓取失败时可降级手动粘贴；导入后的分类可在阅读器里手动调整。
-          </p>
         </div>
         <button className="btn btn-primary" type="button" onClick={() => setShowImport((v) => !v)}>
           <Plus size={15} /> {showImport ? '收起导入' : '导入文章'}
@@ -310,7 +306,6 @@ export function LibraryClient({
                   onChange={(e) => setUrl(e.target.value)}
                   required
                 />
-                <div className="hint">仅支持可公开访问的静态网页；本地 / 内网地址会被拒绝。抓取成功后会自动使用 AI 翻译全文并按段生成译文。抓取失败时请切换到「手动粘贴」。</div>
               </div>
               <div className="field">
                 <label htmlFor="import-url-category">内容分类（可多选，可选）</label>
@@ -321,7 +316,6 @@ export function LibraryClient({
                   onChange={setCategoryIds}
                   emptyLabel="自动识别（AI 推荐）"
                 />
-                <div className="hint">不选择时由系统按标题与正文推荐，可在阅读器里随时调整。</div>
               </div>
               <div className="field">
                 <label htmlFor="import-url-source">来源网站（可多选，可选）</label>
@@ -332,7 +326,6 @@ export function LibraryClient({
                   onChange={setSourceTagIds}
                   emptyLabel="自动识别（按文章站点）"
                 />
-                <div className="hint">不选择时会按抓取到的文章站点自动归入「来源网站」维度，例如 Silicon Republic。</div>
               </div>
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row gap-8">
@@ -375,7 +368,6 @@ export function LibraryClient({
                   onChange={setCategoryIds}
                   emptyLabel="自动识别（AI 推荐）"
                 />
-                <div className="hint">不选择时由系统按标题与正文推荐，可在阅读器里随时调整。</div>
               </div>
               <div className="field">
                 <label htmlFor="manual-source-tag">来源网站分类（可多选，可选）</label>
@@ -386,7 +378,6 @@ export function LibraryClient({
                   onChange={setSourceTagIds}
                   emptyLabel="自动识别（按来源名称）"
                 />
-                <div className="hint">不选择时，若上方填写了来源，会自动按来源名称归入「来源网站」维度。</div>
               </div>
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row gap-8">
@@ -444,9 +435,6 @@ export function LibraryClient({
               </div>
             );
           })}
-          <div className="xsmall muted mt-12" style={{ lineHeight: 1.7 }}>
-            支持多维度同时分类，且每个维度均可多选：例如「内容分类」可同时选择 AI 与经济/商业，「来源网站」可选择 Silicon Republic。不同维度可组合筛选；分类树可在「标签管理」中增删、改名或继续加层级。
-          </div>
         </aside>
 
         <div className="lib-main">
@@ -471,10 +459,10 @@ export function LibraryClient({
             {filtered.length === 0 ? (
               <div className="lib-empty">
                 {contents.length === 0
-                  ? '内容库还是空的，点击右上角「导入文章」添加第一篇。'
+                  ? '暂无内容'
                   : activeDimensionCount
-                    ? '当前组合筛选下还没有内容，清除部分维度或换个关键词试试。'
-                    : '没有匹配的文章，换个关键词试试。'}
+                    ? '没有符合条件的内容'
+                    : '没有匹配的内容'}
               </div>
             ) : (
               filtered.map((item) => (

@@ -175,11 +175,6 @@ export function AppShell({ user, demo, children }: { user: AuthUser; demo: boole
             </span>
             <span className="nav-text">退出登录</span>
           </button>
-          <div className="sidebar-note">
-            {demo
-              ? '演示环境：包含 seed 演示数据，仅用于体验；AI 未配置 Key 时使用本地回退。'
-              : '生产环境：空系统启动，不包含演示数据；数据仅属于当前账号。'}
-          </div>
         </div>
       </aside>
 

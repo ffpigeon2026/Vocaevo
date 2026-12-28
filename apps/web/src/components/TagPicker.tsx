@@ -42,7 +42,7 @@ export function TagPicker(props: Props) {
   return <TagPickerDialog {...props} />;
 }
 
-function TagPickerDialog({ title, subtitle, selectedIds, single = false, excludeRootKeys, onClose, onSave, onChanged }: Omit<Props, 'open'>) {
+function TagPickerDialog({ title, selectedIds, single = false, excludeRootKeys, onClose, onSave, onChanged }: Omit<Props, 'open'>) {
   const excludeKey = (excludeRootKeys ?? []).join('|');
   const [nodes, setNodes] = useState<ClientTag[]>([]);
   const [selected, setSelected] = useState<string[]>(selectedIds);
@@ -239,7 +239,6 @@ function TagPickerDialog({ title, subtitle, selectedIds, single = false, exclude
         <div className="modal-head">
           <div>
             <h3 id="tp-title">{title ?? '选择标签'}</h3>
-            <p>{subtitle ?? '标签来自统一标签树 · 可多选；也可在这里直接新增或编辑'}</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭">
             <X size={16} />
@@ -312,7 +311,7 @@ function TagPickerDialog({ title, subtitle, selectedIds, single = false, exclude
             {loading ? (
               <div className="lib-empty">加载标签中…</div>
             ) : flatRows.length === 0 ? (
-              <div className="lib-empty">还没有标签，可点击上方「新增标签」直接添加。</div>
+              <div className="lib-empty">暂无标签</div>
             ) : (
               flatRows.map(({ node, depth, flat }) => {
                 const isSelected = selected.includes(node.id);

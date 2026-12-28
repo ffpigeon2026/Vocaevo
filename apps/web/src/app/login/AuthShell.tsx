@@ -28,37 +28,12 @@ export function AuthShell({ appEnv, children }: { appEnv: AppEnv; children: Reac
             <br />
             都在同一条时间线上。
           </h1>
-          <p>读文章、查词、记句子与小知识、用 FSRS 复习：把每一次遇见留在同一条时间线上，以时间为轴回看自己的成长。</p>
-          <div className="feature-list">
-            <div className="auth-feature">
-              <div className="ico">读</div>
-              <div>
-                <div className="t">阅读闭环 · 第一个可用纵向</div>
-                <div className="d">导入文章 → 查词 → 加入笔记本 → FSRS 复习</div>
-              </div>
-            </div>
-            <div className="auth-feature">
-              <div className="ico">签</div>
-              <div>
-                <div className="t">统一标签树</div>
-                <div className="d">文章、词条、句子、小知识共用多维标签，AI 推荐可调</div>
-              </div>
-            </div>
-            <div className="auth-feature">
-              <div className="ico">隔</div>
-              <div>
-                <div className="t">多用户强隔离</div>
-                <div className="d">你的内容、生词、句子与复习记录只有你能看到</div>
-              </div>
-            </div>
-          </div>
         </div>
       </aside>
       <main className="auth-main">
         <div className="auth-card">
           <div className="row gap-8" style={{ marginBottom: 10 }}>
             <span className={`badge ${demo ? 'badge-amber' : 'badge-green'}`}>{demo ? '演示环境' : '生产环境'}</span>
-            <span className="xsmall muted">{demo ? '包含演示数据，仅用于体验' : '空系统启动，首次使用需先创建管理员账号'}</span>
           </div>
           {children}
         </div>

@@ -183,7 +183,6 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
         <div>
           <div className="eyebrow">标签管理 · Tags</div>
           <h1>所有标签，都来自同一棵标签树。</h1>
-          <p className="lede">文章、词条、句子、小知识的标签都从这棵统一的标签树中选择。可以新增、改名、移动或删除；改名 / 移动后各页面同步更新，删除标签会从所有已打标签的对象上移除。</p>
         </div>
         <button className="btn btn-primary" type="button" onClick={() => openEditor(null)}>
           <Plus size={15} /> 新增根标签
@@ -191,10 +190,10 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
       </div>
 
       <div className="stat-row mb-16" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-        <div className="stat"><div className="label">标签总数</div><div className="value">{nodes.length} <small>个</small></div><div className="delta">多层级树状结构</div></div>
-        <div className="stat"><div className="label">根分组</div><div className="value">{stats.roots} <small>个</small></div><div className="delta">内容分类 / 来源网站 / 语言学习 / 阅读题材 / 小知识…</div></div>
-        <div className="stat"><div className="label">最大层级</div><div className="value">{stats.depth} <small>层</small></div><div className="delta">例如：语言学习 → 语法 → 从句 → 宾语从句</div></div>
-        <div className="stat"><div className="label">已使用标签</div><div className="value">{stats.used} <small>个</small></div><div className="delta">被文章 / 词条 / 句子 / 小知识引用</div></div>
+        <div className="stat"><div className="label">标签总数</div><div className="value">{nodes.length} <small>个</small></div></div>
+        <div className="stat"><div className="label">根分组</div><div className="value">{stats.roots} <small>个</small></div></div>
+        <div className="stat"><div className="label">最大层级</div><div className="value">{stats.depth} <small>层</small></div></div>
+        <div className="stat"><div className="label">已使用标签</div><div className="value">{stats.used} <small>个</small></div></div>
       </div>
 
       <div className="lib-toolbar">
@@ -224,22 +223,13 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
               </div>
             ))
           ) : (
-            <div className="lib-empty">没有匹配的标签。换个关键词，或点击右上角「新增根标签」。</div>
+            <div className="lib-empty">没有匹配的标签</div>
           )
         ) : (children.get(null) ?? []).length ? (
           (children.get(null) ?? []).map((node) => <TagRow key={node.id} node={node} depth={0} />)
         ) : (
-          <div className="lib-empty">
-            标签树还是空的。点击右上角「新增根标签」开始创建；也可以直接在文章 / 词条 / 句子 / 小知识的标签选择弹窗里新增。
-          </div>
+          <div className="lib-empty">暂无标签</div>
         )}
-      </div>
-
-      <div className="preview-banner mt-16" style={{ marginBottom: 0 }}>
-        <span className="banner-ico">i</span>
-        <span>
-          <strong>统一标签约定：</strong>标签只在这棵树里创建和维护；在文章、词条、句子、小知识中选择标签时，也可以直接在弹窗里新增 / 编辑 / 删除。标签与「小知识 AI 预设内容」（文化背景 / 词汇延伸等）是两套概念。
-        </span>
       </div>
 
       {editor ? (
@@ -256,7 +246,6 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
             <div className="modal-head">
               <div>
                 <h3 id="tag-modal-title">{editor.id ? '编辑标签' : editor.parentId ? '新增子标签' : '新增根标签'}</h3>
-                <p>标签属于统一的标签树；改名或移动后，所有引用它的页面会同步显示新名称 / 路径。</p>
               </div>
               <button type="button" className="icon-btn" onClick={() => setEditor(null)} aria-label="关闭"><X size={16} /></button>
             </div>
@@ -285,7 +274,6 @@ export function TagsClient({ initialTags }: { initialTags: ClientTag[] }) {
                     <option key={p.id} value={p.id}>{p.label}</option>
                   ))}
                 </select>
-                <div className="hint">选择「无（根标签）」成为顶级分组；移动父标签时，它的子标签会一起移动。</div>
               </div>
               {error ? <div className="field-error" role="alert">{error}</div> : null}
               <div className="row wrap mt-16">

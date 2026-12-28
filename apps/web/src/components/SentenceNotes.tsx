@@ -43,11 +43,6 @@ const CHILD_META: Record<
     descriptionLabel: string;
     addTitle: string;
     editTitle: string;
-    addSubtitle: string;
-    editSubtitle: string;
-    textPlaceholder: string;
-    descriptionPlaceholder: string;
-    examplePlaceholder: string;
   }
 > = {
   chunk: {
@@ -56,13 +51,6 @@ const CHILD_META: Record<
     descriptionLabel: '语块描述',
     addTitle: '添加语块',
     editTitle: '编辑语块',
-    addSubtitle: '把选中的表达整理成语块，写下它的结构和作用。它会归属到当前句子笔记，不生成复习卡片。',
-    editSubtitle: '修改语块文本、描述和标签；保存后阅读器与笔记本同步更新。',
-    textPlaceholder: '例如：in an incident that...',
-    descriptionPlaceholder:
-      '写下语块的结构、作用和用法，例如：\n【这个模块 = in an incident（定性）+ that...（评价/补充）\nin an incident（定性）：……\nthat ...（评价）：……】',
-    examplePlaceholder:
-      '写下令这个语块出现的例句，例如：\nThe company said its systems were breached in an incident that raised serious concerns about security.',
   },
   cohesion: {
     label: '语篇衔接',
@@ -70,13 +58,6 @@ const CHILD_META: Record<
     descriptionLabel: '衔接解释',
     addTitle: '添加语篇衔接',
     editTitle: '编辑语篇衔接',
-    addSubtitle: '把选中的衔接词或短语整理成语篇衔接，写下它在句中的逻辑关系和解释。它会归属到当前句子笔记，不生成复习卡片。',
-    editSubtitle: '修改衔接词、解释和标签；保存后阅读器与笔记本同步更新。',
-    textPlaceholder: '例如：before',
-    descriptionPlaceholder:
-      '写下这个衔接的逻辑关系和用法，例如：\n【before 引出时间先后：先发生「the agents’ creative wishes took prominence and their exchanges became “personal”」，之后才「began prioritising self-selected goals」；可译为「在……之前 / 随后才……」】',
-    examplePlaceholder:
-      '写下这个衔接的例句，例如：\nOver time, the agents’ creative wishes took prominence and their exchanges became “personal”, before they eventually began prioritising self-selected goals, the company said.',
   },
 };
 
@@ -166,7 +147,6 @@ function ChildNoteModalInner({
         <div className="modal-head">
           <div>
             <h3 id={titleId}>{isEdit ? meta.editTitle : meta.addTitle}</h3>
-            <p>{isEdit ? meta.editSubtitle : meta.addSubtitle}</p>
           </div>
           <button
             type="button"
@@ -195,13 +175,11 @@ function ChildNoteModalInner({
                   rows={3}
                   value={text}
                   onChange={(e) => setText(e.target.value)}
-                  placeholder={meta.textPlaceholder}
                 />
               </div>
               <div className="field">
                 <label htmlFor={`${modal.kind}-note-description`}>
                   {meta.descriptionLabel}
-                  <span className="markdown-hint">支持 Markdown</span>
                 </label>
                 <textarea
                   id={`${modal.kind}-note-description`}
@@ -216,7 +194,6 @@ function ChildNoteModalInner({
                       void submit();
                     }
                   }}
-                  placeholder={meta.descriptionPlaceholder}
                 />
               </div>
             </div>
@@ -224,7 +201,6 @@ function ChildNoteModalInner({
               <div className="field">
                 <label htmlFor={`${modal.kind}-note-example`}>
                   例句
-                  <span className="markdown-hint">支持 Markdown</span>
                 </label>
                 <textarea
                   id={`${modal.kind}-note-example`}
@@ -232,7 +208,6 @@ function ChildNoteModalInner({
                   rows={14}
                   value={example}
                   onChange={(e) => setExample(e.target.value)}
-                  placeholder={meta.examplePlaceholder}
                 />
               </div>
             </div>
@@ -260,11 +235,7 @@ function ChildNoteModalInner({
             </div>
           ) : null}
           <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-            <span className="xsmall muted" style={{ marginRight: 'auto' }}>
-              {modal.sentenceText || context
-                ? `归属句子：${(modal.sentenceText || context || '').length > 36 ? `${(modal.sentenceText || context || '').slice(0, 36)}…` : modal.sentenceText || context}`
-                : '保存后可在句子笔记中查看'}
-            </span>
+            <span style={{ marginRight: 'auto' }} />
             <button type="button" className="btn btn-ghost" disabled={saving} onClick={onClose}>
               取消
             </button>
@@ -451,14 +422,14 @@ function SentenceNoteModalInner({
       label: '语块',
       descriptionLabel: '语块描述',
       items: sentence.chunks,
-      empty: '还没有语块，点击「添加语块」补充。',
+      empty: '暂无',
     },
     {
       kind: 'cohesion',
       label: '语篇衔接',
       descriptionLabel: '衔接解释',
       items: sentence.cohesions,
-      empty: '还没有语篇衔接，点击「添加语篇衔接」补充。',
+      empty: '暂无',
     },
   ];
 
@@ -476,7 +447,6 @@ function SentenceNoteModalInner({
         <div className="modal-head">
           <div>
             <h3 id="sentence-note-modal-title">句子笔记</h3>
-            <p>句子是语块、语篇衔接和断句的归属；在这里统一查看、添加和修改。</p>
           </div>
           <button
             type="button"
@@ -507,7 +477,6 @@ function SentenceNoteModalInner({
               rows={3}
               value={translation}
               onChange={(e) => setTranslation(e.target.value)}
-              placeholder="暂无译文，可手动填写或等待 AI 补全。"
             />
           </div>
           {sentence.sourceTitle ? (
@@ -656,9 +625,7 @@ function SentenceNoteModalInner({
               </div>
             ) : (
               <div className="small muted sentence-child-empty">
-                {onAnalyzeSegmentation
-                  ? '还没有断句，点击「断句分析」生成 / 切分位置。'
-                  : '还没有断句分析。'}
+                暂无
               </div>
             )}
           </div>

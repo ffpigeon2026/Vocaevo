@@ -23,7 +23,6 @@ export default async function HomePage() {
         <div>
           <div className="eyebrow">今日 · Reading first</div>
           <h1>你好，{user.name}。今天也留下一点积累。</h1>
-          <p className="lede">读一篇短文、查几个词，再让 FSRS 决定什么时候该复习；所有标签与原始材料都留在你自己的学习空间里。</p>
         </div>
         <Link className="btn btn-primary" href={due.length ? '/review' : '/library'}>
           {due.length ? `开始复习（${due.length} 张）` : '去内容库读一篇'}
@@ -35,7 +34,6 @@ export default async function HomePage() {
         <div className="stat">
           <div className="label">文章</div>
           <div className="value">{overview.contents} <small>篇</small></div>
-          <div className="delta">内容库中的原始材料</div>
         </div>
         <div className="stat">
           <div className="label">词条</div>
@@ -45,7 +43,6 @@ export default async function HomePage() {
         <div className="stat">
           <div className="label">今日待复习</div>
           <div className="value">{overview.dueCards} <small>张</small></div>
-          <div className="delta">可直接评分，无需先看释义</div>
         </div>
         <div className="stat">
           <div className="label">累计复习</div>
@@ -88,9 +85,7 @@ export default async function HomePage() {
               </div>
             </div>
           ) : (
-            <div className="lib-empty">
-              还没有文章。去 <Link className="link" href="/library">内容库</Link> 导入第一篇吧。
-            </div>
+            <div className="lib-empty">暂无文章</div>
           )}
         </section>
 

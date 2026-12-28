@@ -15,16 +15,15 @@ export default async function StatsPage() {
         <div>
           <div className="eyebrow">统计 · Stats</div>
           <h1>看见自己的积累。</h1>
-          <p className="lede">统计按本地数据库实时汇总；多维度标签分析基于统一标签树与四类原始材料的标签分配。</p>
         </div>
         <Link className="btn btn-ghost" href="/tags">去标签管理</Link>
       </div>
 
       <div className="stat-row mb-16" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
-        <div className="stat"><div className="label">累计文章</div><div className="value">{overview.contents} <small>篇</small></div><div className="delta">内容库中的原始材料</div></div>
+        <div className="stat"><div className="label">累计文章</div><div className="value">{overview.contents} <small>篇</small></div></div>
         <div className="stat"><div className="label">累计词条</div><div className="value">{overview.words} <small>条</small></div><div className="delta">已掌握 {overview.masteredWords} 条</div></div>
         <div className="stat"><div className="label">累计复习</div><div className="value">{overview.reviewsCompleted} <small>次</small></div><div className="delta">已复习 {overview.reviewedCards} 张卡</div></div>
-        <div className="stat"><div className="label">标签总数</div><div className="value">{overview.tags} <small>个</small></div><div className="delta">统一标签树</div></div>
+        <div className="stat"><div className="label">标签总数</div><div className="value">{overview.tags} <small>个</small></div></div>
       </div>
 
       <div className="grid grid-2" style={{ gap: 18, alignItems: 'start' }}>
@@ -56,9 +55,7 @@ export default async function StatsPage() {
               </div>
             ))}
           </div>
-          <div className="small muted mt-12" style={{ lineHeight: 1.7 }}>
-            今日待复习 {overview.dueCards} 张。复习页可直接评分，不强制先显示释义。
-          </div>
+          <div className="small muted mt-12">今日待复习 {overview.dueCards} 张</div>
         </section>
       </div>
 
@@ -66,7 +63,6 @@ export default async function StatsPage() {
         <div className="section-head">
           <div>
             <h2>多维度标签分析</h2>
-            <div className="card-sub">按统一标签汇总文章 / 词条 / 句子 / 小知识的标签引用次数</div>
           </div>
           <span className="badge badge-outline">SQL 实时聚合</span>
         </div>
@@ -81,9 +77,6 @@ export default async function StatsPage() {
           ) : (
             <span className="small muted">暂无标签数据</span>
           )}
-        </div>
-        <div className="xsmall muted mt-12" style={{ lineHeight: 1.7 }}>
-          当前为本地演示数据；后续可继续按标签、材料类型与时间窗口做交叉分析，并增加物化视图与内部看板。
         </div>
       </section>
     </>

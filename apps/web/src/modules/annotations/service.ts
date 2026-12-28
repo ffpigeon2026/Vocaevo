@@ -22,6 +22,8 @@ import {
   segmentSentenceDetailed,
   translateSentenceDetailed,
   type GeneratedKnowledge,
+  type LlmFailure,
+  type WordLookup,
 } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
 import {
@@ -37,7 +39,7 @@ import {
   suggestSentenceTagPaths,
   suggestWordTagPaths,
 } from '@/modules/tags/suggest';
-import type { ReaderAnnotationDto } from '@/shared/dto';
+import type { ReaderAnnotationDto, ReaderWordDto } from '@/shared/dto';
 import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
 
 export const KNOWLEDGE_OPTIONS = ['文化背景', '词汇延伸', '历史常识', '科学常识', '语言表达'] as const;
@@ -112,6 +114,103 @@ async function findContent(tx: Tx, userId: string, id: string) {
   return row ?? null;
 }
 
+const previewLookupCache = new Map<string, { lookup: WordLookup; expiresAt: number }>();
+const PREVIEW_LOOKUP_TTL_MS = 10 * 60 * 1000;
+
+function previewCacheKey(userId: string, contentId: string, word: string, context: string): string {
+  return `${userId}|${contentId}|${word.toLowerCase()}|${context}`;
+}
+
+function cacheWordPreview(key: string, lookup: WordLookup): void {
+  if (previewLookupCache.size >= 300) {
+    const oldest = previewLookupCache.keys().next().value;
+    if (oldest) previewLookupCache.delete(oldest);
+  }
+  previewLookupCache.set(key, { lookup, expiresAt: Date.now() + PREVIEW_LOOKUP_TTL_MS });
+}
+
+export type WordPreviewResult = {
+  word: string;
+  context: string;
+  existing: ReaderWordDto | null;
+  lookup: WordLookup | null;
+};
+
+/**
+ * Looks up a word/phrase for preview without writing to the lexicon or
+ * creating review cards. The lookup is cached briefly so clicking 加入词条
+ * right after viewing reuses the same result instead of calling the LLM twice.
+ */
+export async function previewWord(
+  userId: string,
+  input: { contentId: string; word: string; context?: string },
+): Promise<WordPreviewResult> {
+  const clean = input.word.replace(/\s+/g, ' ').trim();
+  if (!clean) throw new Error('请选择要查看的单词或短语');
+  if (clean.length > 100) throw new Error('词条太长，最多 100 个字符');
+  const found = await withUserTx(userId, async (tx) => {
+    const content = await findContent(tx, userId, input.contentId);
+    if (!content) throw new Error('文章不存在');
+    const [existing] = await tx
+      .select()
+      .from(lexiconItems)
+      .where(
+        and(
+          eq(lexiconItems.userId, userId),
+          eq(lexiconItems.contentId, input.contentId),
+          sql`lower(${lexiconItems.lemma}) = lower(${clean})`,
+        ),
+      )
+      .limit(1);
+    return { content, existing: existing ?? null };
+  });
+  const context = input.context?.trim() || found.content.body.slice(0, 200);
+  if (found.existing) {
+    const row = found.existing;
+    return {
+      word: clean,
+      context,
+      existing: {
+        id: row.id,
+        lemma: row.lemma,
+        definition: row.definition,
+        phonetic: row.phonetic,
+        pos: row.pos,
+        status: row.status,
+        level: row.level,
+        userDefinition: row.userDefinition,
+        note: row.note,
+        encounterCount: row.encounterCount,
+      },
+      lookup: null,
+    };
+  }
+
+  const key = previewCacheKey(userId, input.contentId, clean, context);
+  const cached = previewLookupCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { word: clean, context, existing: null, lookup: cached.lookup };
+  }
+  const { lookup, failure } = await lookupWordDetailed(clean, context);
+  if (failure && failure.code !== 'missing_api_key') {
+    await writeRuntimeLog(userId, {
+      level: 'warn',
+      category: 'ai',
+      event: 'word_lookup_failed',
+      message: `词条「${clean}」AI 查词失败，已使用本地回退：${failure.message}`,
+      details: {
+        word: clean,
+        contentId: input.contentId,
+        reasonCode: failure.code,
+        reasonMessage: failure.message,
+        httpStatus: failure.status ?? null,
+      },
+    });
+  }
+  cacheWordPreview(key, lookup);
+  return { word: clean, context, existing: null, lookup };
+}
+
 export async function addWord(
   userId: string,
   input: { contentId: string; word: string; context?: string },
@@ -150,7 +249,18 @@ export async function addWord(
   });
   if (!content) throw new Error('文章不存在');
   const context = input.context?.trim() || content.body.slice(0, 200);
-  const { lookup: lookedUp, failure: lookupFailure } = await lookupWordDetailed(clean, context);
+  const cacheKey = previewCacheKey(userId, input.contentId, clean, context);
+  const cachedPreview = previewLookupCache.get(cacheKey);
+  let lookedUp: WordLookup;
+  let lookupFailure: LlmFailure | null = null;
+  if (cachedPreview && cachedPreview.expiresAt > Date.now()) {
+    lookedUp = cachedPreview.lookup;
+    previewLookupCache.delete(cacheKey);
+  } else {
+    const result = await lookupWordDetailed(clean, context);
+    lookedUp = result.lookup;
+    lookupFailure = result.failure;
+  }
   if (lookupFailure && lookupFailure.code !== 'missing_api_key') {
     await writeRuntimeLog(userId, {
       level: 'warn',
