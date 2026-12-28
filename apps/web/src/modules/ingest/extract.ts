@@ -2,17 +2,14 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { getSiteAdapters } from './adapters';
 import { buildArticle } from './article';
+import { fetchPageHtml } from './fetch';
 import type { ExtractedArticle } from './types';
 
 export type { ExtractedArticle } from './types';
 
+// 前缀规则不带 $ 锚点：localhost、回环、私有网段与链路本地地址都要阻止。
 const BLOCKED_HOST =
-  /^(localhost|127\.|0\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|\[::1\]|::1)$/i;
-
-const DEFAULT_HEADERS = {
-  'User-Agent': 'VocaevoBot/0.1 (+https://vocaevo.local; reading prototype)',
-  Accept: 'text/html,application/xhtml+xml',
-};
+  /^(?:localhost|127\.|0\.|10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.)/i;
 
 export function countWords(text: string): number {
   const matches = text.match(/[A-Za-z][A-Za-z'’-]*/g);
@@ -27,7 +24,7 @@ function parseSafeUrl(urlInput: string): URL {
     throw new Error('URL 格式不正确');
   }
   if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('只支持 http / https 链接');
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
   if (
     BLOCKED_HOST.test(hostname) ||
     /\.(local|internal|localhost)$/i.test(hostname) ||
@@ -36,20 +33,6 @@ function parseSafeUrl(urlInput: string): URL {
     throw new Error('出于安全考虑，不能抓取本地或内网地址；请改用手动粘贴');
   }
   return parsed;
-}
-
-async function fetchHtml(url: URL, headers: Record<string, string>): Promise<string> {
-  const response = await fetch(url.toString(), {
-    headers,
-    redirect: 'follow',
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`抓取失败（HTTP ${response.status}），请改用手动粘贴`);
-  const contentType = response.headers.get('content-type') ?? '';
-  if (!contentType.includes('html') && !contentType.includes('text')) {
-    throw new Error('该链接不是可提取的网页内容，请改用手动粘贴');
-  }
-  return (await response.text()).slice(0, 2_500_000);
 }
 
 function extractWithReadability(html: string, url: URL): ExtractedArticle {
@@ -86,6 +69,7 @@ export async function extractArticleFromUrl(urlInput: string): Promise<Extracted
     }
   }
 
-  const html = await fetchHtml(url, DEFAULT_HEADERS);
+  // 抓取层负责直连抓取与反爬挑战兜底，这里只做通用正文提取。
+  const html = await fetchPageHtml(url);
   return extractWithReadability(html, url);
 }
