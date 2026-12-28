@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CheckCircle2, MessageSquareText, Plus, Save, Trash2 } from 'lucide-react';
+import { CheckCircle2, MessageSquareText, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import { toast } from '@/components/toast';
 import type { PromptKey } from '@/modules/prompts/defaults';
@@ -24,6 +24,15 @@ function versionContent(
   };
 }
 
+function formatTestResult(data: unknown): string {
+  if (typeof data === 'string') return data;
+  try {
+    return JSON.stringify(data, null, 2);
+  } catch {
+    return String(data);
+  }
+}
+
 export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTemplateDto[] }) {
   const initialPrompt = initialPrompts[0]!;
   const [prompts, setPrompts] = useState(initialPrompts);
@@ -33,6 +42,12 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
   );
   const [systemDraft, setSystemDraft] = useState(initialPrompt.effective.systemPrompt);
   const [userDraft, setUserDraft] = useState(initialPrompt.effective.userPrompt);
+  const [testValues, setTestValues] = useState<Record<string, string>>({
+    ...initialPrompt.sampleValues,
+  });
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState('');
+  const [testResult, setTestResult] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -78,11 +93,16 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
     if (busy || item.key === selected.key) return;
     setSelectedKey(item.key);
     applyVersion(item, item.activeVersionId ?? 'default');
+    setTestValues({ ...item.sampleValues });
+    setTestError('');
+    setTestResult(null);
   }
 
   function selectVersion(prompt: PromptTemplateDto, versionId: string) {
     if (busy) return;
     applyVersion(prompt, versionId);
+    setTestError('');
+    setTestResult(null);
   }
 
   function startNewVersion() {
@@ -92,6 +112,8 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
     setSystemDraft(source?.systemPrompt ?? selected.defaultSystemPrompt);
     setUserDraft(source?.userPrompt ?? selected.defaultUserPrompt);
     setError('');
+    setTestError('');
+    setTestResult(null);
   }
 
   async function savePrompt() {
@@ -205,6 +227,43 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
   function cancelNewVersion() {
     if (busy) return;
     applyVersion(selected, selected.activeVersionId ?? 'default');
+    setTestError('');
+    setTestResult(null);
+  }
+
+  async function runTest() {
+    if (testing) return;
+    const systemPrompt = systemDraft.trim();
+    const userPrompt = userDraft.trim();
+    if (!systemPrompt || !userPrompt) {
+      setTestError('请先填写系统提示词和用户提示词');
+      return;
+    }
+    setTesting(true);
+    setTestError('');
+    setTestResult(null);
+    try {
+      const variables = Object.fromEntries(
+        selected.variables.map((variable) => [
+          variable.name,
+          testValues[variable.name] ?? '',
+        ]),
+      );
+      const result = await clientFetch<{ data: unknown }>('/api/prompts/test', {
+        method: 'POST',
+        body: JSON.stringify({
+          key: selected.key,
+          systemPrompt,
+          userPrompt,
+          variables,
+        }),
+      });
+      setTestResult(result.data);
+    } catch (err) {
+      setTestError(err instanceof Error ? err.message : '测试提示词失败');
+    } finally {
+      setTesting(false);
+    }
   }
 
   const canSave = !busy && (isNew || dirty);
@@ -416,6 +475,61 @@ export function PromptsClient({ initialPrompts }: { initialPrompts: PromptTempla
                 </button>
               </div>
             </div>
+          </section>
+
+          <section className="card card-pad mt-16" aria-label="提示词测试">
+            <div className="section-head">
+              <h2 style={{ fontSize: 16 }}>测试提示词效果</h2>
+              <span className="small muted">使用编辑器当前内容测试，无需先保存</span>
+            </div>
+            <div className="prompt-test-grid">
+              {selected.variables.map((variable) => (
+                <div className="field" key={variable.name}>
+                  <label htmlFor={`prompt-test-var-${variable.name}`}>
+                    {`{{${variable.name}}}`} · {variable.description}
+                  </label>
+                  <textarea
+                    id={`prompt-test-var-${variable.name}`}
+                    className="textarea"
+                    rows={variable.name === 'paragraphs' || variable.name === 'context' ? 3 : 2}
+                    value={testValues[variable.name] ?? ''}
+                    onChange={(event) =>
+                      setTestValues((current) => ({
+                        ...current,
+                        [variable.name]: event.target.value,
+                      }))
+                    }
+                    spellCheck={false}
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="row wrap gap-8 mt-12" style={{ alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={testing || !systemDraft.trim() || !userDraft.trim()}
+                onClick={() => void runTest()}
+              >
+                <Sparkles size={14} /> {testing ? '测试中…' : '测试当前提示词'}
+              </button>
+              <span className="small muted" style={{ lineHeight: 1.6 }}>
+                将使用当前编辑器中的内容
+                {isNew ? '（新版本尚未保存）' : dirty ? '（有未保存修改）' : ''}
+                调用 AI 进行测试，不会自动保存或启用。
+              </span>
+            </div>
+            {testError ? (
+              <div className="field-error mt-10" role="alert">
+                {testError}
+              </div>
+            ) : null}
+            {testResult !== null ? (
+              <div className="prompt-test-result mt-12">
+                <div className="field-label">测试结果</div>
+                <pre>{formatTestResult(testResult)}</pre>
+              </div>
+            ) : null}
           </section>
 
           <section className="card card-pad mt-16">

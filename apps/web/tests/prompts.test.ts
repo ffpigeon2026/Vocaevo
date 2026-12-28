@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as schema from '@/db/schema';
 import { contents, users } from '@/db/schema';
 import { explainSentence } from '@/modules/annotations/service';
+import { testPromptTemplate } from '@/modules/llm/gateway';
 import {
   PROMPT_DEFINITIONS,
   isPromptKey,
@@ -182,7 +183,7 @@ describe('prompt version management service (DB + RLS)', () => {
     expect(afterDeleteLast.versions).toEqual([]);
   });
 
-  it('uses the enabled version and supports testing an explicit inactive version', async () => {
+  it('uses the enabled version and can test an unsaved prompt draft', async () => {
     const created = await createPromptVersion(userA, 'sentence_explain', {
       systemPrompt: 'ACTIVE SYSTEM for {{sentence}}',
       userPrompt: 'ACTIVE USER: {{sentence}} || {{context}}',
@@ -210,24 +211,29 @@ describe('prompt version management service (DB + RLS)', () => {
       'ACTIVE SYSTEM for The company said its systems were breached.',
     );
 
-    const draft = await createPromptVersion(userA, 'sentence_explain', {
-      systemPrompt: 'CANDIDATE SYSTEM for {{sentence}}',
-      userPrompt: 'CANDIDATE USER: {{sentence}} || {{context}}',
-    });
-    const candidate = draft.versions.find((item) => item.version === 2)!;
-    expect(candidate.enabled).toBe(false);
-
-    await explainSentence(userA, {
-      contentId: contentA,
-      sentence: 'The company said its systems were breached.',
-      context: 'The company said its systems were breached in an incident.',
-      promptVersionId: candidate.id,
-    });
+    const testResult = await testPromptTemplate(
+      'sentence_explain',
+      {
+        systemPrompt: 'CANDIDATE SYSTEM for {{sentence}}',
+        userPrompt: 'CANDIDATE USER: {{sentence}} || {{context}}',
+      },
+      {
+        sentence: 'The company said its systems were breached.',
+        context: 'The company said its systems were breached in an incident.',
+      },
+    );
+    expect(testResult.ok).toBe(true);
     expect(calls[1]?.[0]?.content).toBe(
       'CANDIDATE SYSTEM for The company said its systems were breached.',
     );
+    expect(calls[1]?.[1]?.content).toBe(
+      'CANDIDATE USER: The company said its systems were breached. || The company said its systems were breached in an incident.',
+    );
+    const afterTest = await listPrompts(userA);
+    expect(
+      afterTest.find((item) => item.key === 'sentence_explain')?.versions,
+    ).toHaveLength(1);
 
     await deletePromptVersion(userA, 'sentence_explain', activeVersion.id);
-    await deletePromptVersion(userA, 'sentence_explain', candidate.id);
   });
 });

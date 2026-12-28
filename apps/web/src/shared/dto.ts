@@ -153,7 +153,6 @@ export type ReaderDataDto = {
 
 export type NotebookWordDto = {
   id: string;
-  contentId: string | null;
   lemma: string;
   phonetic: string | null;
   pos: string | null;

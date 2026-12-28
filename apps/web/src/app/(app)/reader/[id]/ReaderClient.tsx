@@ -33,7 +33,6 @@ import {
 import { clientFetch } from '@/components/client-fetch';
 import { CategoryMultiSelect } from '@/components/CategoryMultiSelect';
 import { Markdown } from '@/components/Markdown';
-import { PromptTestPanel } from '@/components/PromptTestPanel';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
   ChildNoteModal,
@@ -529,7 +528,6 @@ export function ReaderClient({
   const [wordPopover, setWordPopover] = useState<WordPopoverState | null>(null);
   const wordPopoverRef = useRef<HTMLDivElement>(null);
   const [wordPreview, setWordPreview] = useState<WordPreviewState | null>(null);
-  const [wordPromptVersionId, setWordPromptVersionId] = useState<string | null>(null);
   const [sentenceExplanation, setSentenceExplanation] = useState<SentenceExplanationState | null>(null);
   const sentenceExplanationRequestRef = useRef(0);
   const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
@@ -553,7 +551,6 @@ export function ReaderClient({
   const [openTranslations, setOpenTranslations] = useState<Record<number, boolean>>({});
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [knowledgePromptVersionId, setKnowledgePromptVersionId] = useState<string | null>(null);
   const [quote, setQuote] = useState('');
   const [selectedOptions, setSelectedOptions] = useState<Record<string, boolean>>({ 文化背景: true });
   const [blocks, setBlocks] = useState<KnowledgeBlock[]>([]);
@@ -1210,7 +1207,6 @@ export function ReaderClient({
     const word = popup.text;
     const context = popup.context;
     clearSelection();
-    setWordPromptVersionId(null);
     setWordPreview({
       word,
       context,
@@ -1245,32 +1241,6 @@ export function ReaderClient({
           : current,
       );
     }
-  }
-
-  async function testWordLookup(promptVersionId: string) {
-    if (!wordPreview) throw new Error('缺少查词内容');
-    const data = await clientFetch<WordPreviewDto>('/api/words/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        contentId: content.id,
-        word: wordPreview.word,
-        context: wordPreview.context,
-        promptVersionId,
-        forceLookup: true,
-      }),
-    });
-    setWordPreview((current) =>
-      current
-        ? {
-            ...current,
-            loading: false,
-            saving: false,
-            error: '',
-            existing: data.existing,
-            lookup: data.lookup,
-          }
-        : current,
-    );
   }
 
   async function requestSentenceExplanation(sentence: string, context: string) {
@@ -1356,23 +1326,6 @@ export function ReaderClient({
     } catch (err) {
       throw err instanceof Error ? err : new Error('加入笔记失败');
     }
-  }
-
-  async function testSentenceExplanation(promptVersionId: string): Promise<SentenceUnderstandingDraft> {
-    if (!sentenceExplanation) throw new Error('缺少要理解的句子');
-    const result = await clientFetch<SentenceExplanationDto>('/api/sentences/explain', {
-      method: 'POST',
-      body: JSON.stringify({
-        contentId: content.id,
-        sentence: sentenceExplanation.sentence,
-        context: sentenceExplanation.context,
-        promptVersionId,
-      }),
-    });
-    return {
-      translation: result.translation,
-      explanation: result.explanation,
-    };
   }
 
   async function addWordFromPreview() {
@@ -1478,24 +1431,7 @@ export function ReaderClient({
     setSegmentationPreview(null);
   }
 
-  async function testSegmentationPreview(promptVersionId: string): Promise<{ parts: string[] }> {
-    if (!segmentationPreview) throw new Error('缺少要断句的句子');
-    const result = await clientFetch<{ sentence: string; parts: string[] }>(
-      '/api/segmentations/preview',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          contentId: content.id,
-          text: segmentationPreview.text,
-          context: segmentationPreview.context,
-          promptVersionId,
-        }),
-      },
-    );
-    return { parts: result.parts };
-  }
-
-  async function addSegmentationToNotebook(promptVersionId?: string) {
+  async function addSegmentationToNotebook() {
     if (!segmentationPreview) return;
     const { text, context, sentenceText } = segmentationPreview;
     try {
@@ -1506,7 +1442,6 @@ export function ReaderClient({
           text,
           context,
           sentenceText,
-          ...(promptVersionId !== undefined ? { promptVersionId } : {}),
         }),
       });
       toast(
@@ -1526,49 +1461,29 @@ export function ReaderClient({
     setBlocks([]);
     setSupplement('');
     setModalError('');
-    setKnowledgePromptVersionId(null);
     setKnowledgeOpen(true);
     clearSelection();
   }
 
-  async function requestKnowledgeDraft(promptVersionId?: string) {
+  async function generateKnowledge() {
     const options = Object.keys(selectedOptions).filter((k) => selectedOptions[k]);
     if (!options.length) {
-      const message = '请至少选择一个 AI 要点';
-      setModalError(message);
-      throw new Error(message);
+      setModalError('请至少选择一个 AI 要点');
+      return;
     }
     setGenerating(true);
     setModalError('');
     try {
       const result = await clientFetch<{ blocks: KnowledgeBlock[] }>('/api/knowledge/generate', {
         method: 'POST',
-        body: JSON.stringify({
-          options,
-          context: quote.trim() || content.title,
-          ...(promptVersionId !== undefined ? { promptVersionId } : {}),
-        }),
+        body: JSON.stringify({ options, context: quote.trim() || content.title }),
       });
       setBlocks(result.blocks);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'AI 生成失败';
-      setModalError(message);
-      throw err instanceof Error ? err : new Error(message);
+      setModalError(err instanceof Error ? err.message : 'AI 生成失败');
     } finally {
       setGenerating(false);
     }
-  }
-
-  async function generateKnowledge() {
-    try {
-      await requestKnowledgeDraft();
-    } catch {
-      // The error is shown in the modal's error area.
-    }
-  }
-
-  async function testKnowledgePrompt(promptVersionId: string) {
-    await requestKnowledgeDraft(promptVersionId);
   }
 
   async function saveKnowledge() {
@@ -1973,10 +1888,7 @@ export function ReaderClient({
             if (e.target === e.currentTarget && !wordPreview.saving) setWordPreview(null);
           }}
         >
-          <div
-            className="modal medium"
-            style={{ maxWidth: 980, width: 'min(980px, calc(100vw - 48px))' }}
-          >
+          <div className="modal medium" style={{ maxWidth: 580 }}>
             <div className="modal-head">
               <div>
                 <h3 id="word-preview-title">
@@ -1994,8 +1906,6 @@ export function ReaderClient({
               </button>
             </div>
             <div className="modal-body">
-              <div className="note-modal-split">
-              <div>
               {wordPreview.loading ? (
                 <div className="word-preview-loading">
                   <span className="spinner" /> 正在查词…
@@ -2115,16 +2025,6 @@ export function ReaderClient({
                       ? '加入中…'
                       : '加入笔记'}
                 </button>
-              </div>
-              </div>
-              <PromptTestPanel
-                promptKey="word_lookup"
-                selectedVersionId={wordPromptVersionId}
-                onSelectVersion={setWordPromptVersionId}
-                onTest={testWordLookup}
-                testLabel="重新调用 AI 测试"
-                disabled={wordPreview.loading || wordPreview.saving}
-              />
               </div>
             </div>
           </div>
@@ -2368,21 +2268,6 @@ export function ReaderClient({
           onDelete={async () => {
             await deleteSentenceNote(activeSentence.id);
           }}
-          onTestPrompt={async (promptVersionId) => {
-            const result = await clientFetch<SentenceExplanationDto>('/api/sentences/explain', {
-              method: 'POST',
-              body: JSON.stringify({
-                contentId: activeSentence.contentId ?? content.id,
-                sentence: activeSentence.text,
-                context: activeSentence.context ?? activeSentence.text,
-                promptVersionId,
-              }),
-            });
-            return {
-              translation: result.translation,
-              explanation: result.explanation,
-            };
-          }}
           onClose={() => setSentenceModalId(null)}
         />
       ) : null}
@@ -2514,10 +2399,7 @@ export function ReaderClient({
             if (e.target === e.currentTarget) setKnowledgeOpen(false);
           }}
         >
-          <div
-            className="modal medium"
-            style={{ maxWidth: 980, width: 'min(980px, calc(100vw - 48px))' }}
-          >
+          <div className="modal medium">
             <div className="modal-head">
               <div>
                 <h3 id="kb-modal-title">记一条小知识</h3>
@@ -2527,8 +2409,6 @@ export function ReaderClient({
               </button>
             </div>
             <div className="modal-body">
-              <div className="note-modal-split">
-              <div>
               <div className="field">
                 <label htmlFor="kb-quote">原文摘录 / 主题</label>
                 <textarea
@@ -2589,16 +2469,6 @@ export function ReaderClient({
                   {savingKnowledge ? '加入中…' : '加入笔记'}
                 </button>
               </div>
-              </div>
-              <PromptTestPanel
-                promptKey="knowledge_generate"
-                selectedVersionId={knowledgePromptVersionId}
-                onSelectVersion={setKnowledgePromptVersionId}
-                onTest={testKnowledgePrompt}
-                testLabel="重新调用 AI 测试"
-                disabled={generating || savingKnowledge}
-              />
-              </div>
             </div>
           </div>
         </div>
@@ -2614,7 +2484,6 @@ export function ReaderClient({
           error={sentenceExplanation.error}
           onRetry={retrySentenceExplanation}
           onAdd={saveSentenceExplanationToNotebook}
-          onTestPrompt={testSentenceExplanation}
           onClose={closeSentenceExplanation}
         />
       ) : null}
@@ -2628,7 +2497,6 @@ export function ReaderClient({
           error={segmentationPreview.error}
           onRetry={retrySegmentationPreview}
           onAdd={addSegmentationToNotebook}
-          onTestPrompt={testSegmentationPreview}
           onClose={closeSegmentationPreview}
         />
       ) : null}

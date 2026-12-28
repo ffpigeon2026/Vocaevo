@@ -13,19 +13,15 @@ import {
   type SentenceChildKind,
 } from '@/components/SentenceNotes';
 import { Markdown } from '@/components/Markdown';
-import { PromptTestPanel } from '@/components/PromptTestPanel';
 import { TagPicker } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import type {
-  AiBlockDto,
   NotebookChunkDto,
   NotebookCohesionDto,
   NotebookDataDto,
   NotebookSegmentationDto,
   SentenceNoteDto,
   TagItemDto,
-  WordLookupDto,
-  WordPreviewDto,
 } from '@/shared/dto';
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
@@ -77,14 +73,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
-  const [wordPromptVersionId, setWordPromptVersionId] = useState<string | null>(null);
-  const [wordAiLookup, setWordAiLookup] = useState<WordLookupDto | null>(null);
-  const [wordAiSaving, setWordAiSaving] = useState(false);
   const [sentenceId, setSentenceId] = useState<string | null>(null);
   const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
-  const [knowledgePromptVersionId, setKnowledgePromptVersionId] = useState<string | null>(null);
-  const [knowledgeTestBlocks, setKnowledgeTestBlocks] = useState<AiBlockDto[] | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
   const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
@@ -208,82 +199,19 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   }
 
   function openWord(id: string) {
-    setWordPromptVersionId(null);
-    setWordAiLookup(null);
     setWordId(id);
   }
 
   function closeWord() {
     setWordId(null);
-    setWordAiLookup(null);
-    setWordPromptVersionId(null);
-  }
-
-  async function testWordLookup(promptVersionId: string) {
-    if (!word) throw new Error('缺少词条');
-    if (!word.contentId) throw new Error('该词条缺少所属文章，无法重新调用 AI');
-    const data = await clientFetch<WordPreviewDto>('/api/words/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        contentId: word.contentId,
-        word: word.lemma,
-        context: word.context ?? word.sourceTitle ?? word.lemma,
-        promptVersionId,
-        forceLookup: true,
-      }),
-    });
-    if (!data.lookup) throw new Error('AI 未返回查词结果');
-    setWordAiLookup(data.lookup);
-  }
-
-  async function saveWordAiLookup() {
-    if (!word || !wordAiLookup) return;
-    setWordAiSaving(true);
-    try {
-      await clientFetch(`/api/words/${word.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          phonetic: wordAiLookup.phonetic || null,
-          pos: wordAiLookup.pos || null,
-          definition: wordAiLookup.definition,
-          level: wordAiLookup.level || null,
-          userDefinition: wordAiLookup.definition,
-        }),
-      });
-      toast('已保存 AI 查词结果到词条');
-      setWordAiLookup(null);
-      router.refresh();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : '保存 AI 查词结果失败', 'warn');
-    } finally {
-      setWordAiSaving(false);
-    }
   }
 
   function openKnowledgeItem(id: string) {
-    setKnowledgePromptVersionId(null);
-    setKnowledgeTestBlocks(null);
     setKnowledgeId(id);
   }
 
   function closeKnowledgeItem() {
     setKnowledgeId(null);
-    setKnowledgeTestBlocks(null);
-    setKnowledgePromptVersionId(null);
-  }
-
-  async function testKnowledgePrompt(promptVersionId: string) {
-    if (!knowledge) throw new Error('缺少小知识');
-    const options = knowledge.aiOptions.length ? knowledge.aiOptions : ['文化背景'];
-    const result = await clientFetch<{ blocks: AiBlockDto[] }>('/api/knowledge/generate', {
-      method: 'POST',
-      body: JSON.stringify({
-        options,
-        context: knowledge.quote?.trim() || knowledge.content || knowledge.source,
-        promptVersionId,
-      }),
-    });
-    setKnowledgeTestBlocks(result.blocks);
   }
 
   function openChildEdit(
@@ -743,10 +671,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             if (e.target === e.currentTarget) closeWord();
           }}
         >
-          <div
-            className="modal wide word-modal"
-            style={{ maxWidth: 980, width: 'min(980px, calc(100vw - 48px))' }}
-          >
+          <div className="modal wide word-modal">
             <div className="modal-head">
               <div>
                 <h3>词条详情</h3>
@@ -754,8 +679,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               <button type="button" className="icon-btn" onClick={closeWord} aria-label="关闭"><X size={16} /></button>
             </div>
             <div className="modal-body">
-              <div className="note-modal-split">
-              <div>
               <div className="word-modal-head">
                 <div className="grow">
                   <div className="word-title-row">
@@ -802,58 +725,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                   ))}
                 </div>
               </div>
-              {wordAiLookup ? (
-                <div className="modal-section">
-                  <div className="modal-section-title">
-                    AI 查词测试结果
-                    <span className="badge badge-ai">
-                      {wordAiLookup.source === 'ai' ? 'AI' : '本地回退'}
-                    </span>
-                  </div>
-                  <div className="word-preview-head">
-                    <div>
-                      <div className="word-modal-word">{wordAiLookup.word}</div>
-                      <div className="word-modal-phon">
-                        {wordAiLookup.phonetic || '暂无音标'}
-                        {wordAiLookup.pos ? ` · ${wordAiLookup.pos}` : ''}
-                      </div>
-                    </div>
-                    {wordAiLookup.level ? (
-                      <span className="badge badge-outline">{wordAiLookup.level}</span>
-                    ) : null}
-                  </div>
-                  <div className="modal-def mt-8">{wordAiLookup.definition}</div>
-                  {wordAiLookup.sense ? (
-                    <div className="word-preview-text">{wordAiLookup.sense}</div>
-                  ) : null}
-                  {wordAiLookup.example ? (
-                    <div className="word-preview-text">例句：{wordAiLookup.example}</div>
-                  ) : null}
-                  {wordAiLookup.collocations ? (
-                    <div className="word-preview-text">搭配：{wordAiLookup.collocations}</div>
-                  ) : null}
-                  <div className="row gap-8 mt-12">
-                    <button
-                      type="button"
-                      className="btn btn-soft btn-sm"
-                      disabled={wordAiSaving}
-                      onClick={() => void saveWordAiLookup()}
-                    >
-                      {wordAiSaving ? '保存中…' : '保存为词条释义'}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              </div>
-              <PromptTestPanel
-                promptKey="word_lookup"
-                selectedVersionId={wordPromptVersionId}
-                onSelectVersion={setWordPromptVersionId}
-                onTest={testWordLookup}
-                testLabel="重新调用 AI 测试"
-                disabled={wordAiSaving}
-              />
-              </div>
             </div>
           </div>
         </div>
@@ -876,27 +747,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           onDelete={async () => {
             await deleteSentenceNote(sentence.id);
           }}
-          onTestPrompt={async (promptVersionId) => {
-            if (!sentence.contentId) {
-              throw new Error('该句子缺少所属文章，无法重新调用 AI');
-            }
-            const result = await clientFetch<{
-              translation: string;
-              explanation: string;
-            }>('/api/sentences/explain', {
-              method: 'POST',
-              body: JSON.stringify({
-                contentId: sentence.contentId,
-                sentence: sentence.text,
-                context: sentence.context ?? sentence.text,
-                promptVersionId,
-              }),
-            });
-            return {
-              translation: result.translation,
-              explanation: result.explanation,
-            };
-          }}
           onClose={() => setSentenceId(null)}
         />
       ) : null}
@@ -909,26 +759,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           onDelete={async () => {
             await deleteSegmentationForSentence(segmentationView.segmentation);
             setSegmentationViewId(null);
-          }}
-          onTestPrompt={async (promptVersionId) => {
-            if (!segmentationView.segmentation.contentId) {
-              throw new Error('该断句缺少所属文章，无法重新调用 AI');
-            }
-            const result = await clientFetch<{ sentence: string; parts: string[] }>(
-              '/api/segmentations/preview',
-              {
-                method: 'POST',
-                body: JSON.stringify({
-                  contentId: segmentationView.segmentation.contentId,
-                  text: segmentationView.segmentation.text,
-                  context:
-                    segmentationView.segmentation.context ??
-                    segmentationView.parent.text,
-                  promptVersionId,
-                }),
-              },
-            );
-            return { parts: result.parts };
           }}
           onClose={() => setSegmentationViewId(null)}
         />
@@ -944,10 +774,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             if (e.target === e.currentTarget) closeKnowledgeItem();
           }}
         >
-          <div
-            className="modal medium"
-            style={{ maxWidth: 980, width: 'min(980px, calc(100vw - 48px))' }}
-          >
+          <div className="modal medium">
             <div className="modal-head">
               <div>
                 <h3>小知识</h3>
@@ -955,8 +782,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               <button type="button" className="icon-btn" onClick={closeKnowledgeItem} aria-label="关闭"><X size={16} /></button>
             </div>
             <div className="modal-body">
-              <div className="note-modal-split">
-              <div>
               <div className="row wrap gap-6" style={{ marginBottom: 10 }}>
                 {knowledge.aiOptions.map((opt) => (
                   <span className="badge badge-outline" key={opt}>{opt}</span>
@@ -988,28 +813,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                   <div className="k">原文摘录</div>“{knowledge.quote}”
                 </div>
               ) : null}
-              {knowledgeTestBlocks ? (
-                <div className="modal-section">
-                  <div className="modal-section-title">AI 测试结果（未保存）</div>
-                  {knowledgeTestBlocks.map((block, idx) => (
-                    <div className="kb-view-block" key={`${block.type}-${idx}`}>
-                      <div className="k">
-                        {block.type} <span className="badge badge-ai">AI</span>
-                      </div>
-                      <div>{block.text}</div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-              </div>
-              <PromptTestPanel
-                promptKey="knowledge_generate"
-                selectedVersionId={knowledgePromptVersionId}
-                onSelectVersion={setKnowledgePromptVersionId}
-                onTest={testKnowledgePrompt}
-                testLabel="重新调用 AI 测试"
-              />
-              </div>
             </div>
           </div>
         </div>

@@ -34,6 +34,7 @@ export type PromptTemplateDto = {
   group: string;
   description: string;
   variables: PromptVariable[];
+  sampleValues: Record<string, string>;
   defaultSystemPrompt: string;
   defaultUserPrompt: string;
   versions: PromptVersionDto[];
@@ -89,6 +90,7 @@ function buildPromptDto(
     group: definition.group,
     description: definition.description,
     variables: definition.variables.map((variable) => ({ ...variable })),
+    sampleValues: { ...definition.sampleValues },
     defaultSystemPrompt: definition.defaultSystemPrompt,
     defaultUserPrompt: definition.defaultUserPrompt,
     versions,

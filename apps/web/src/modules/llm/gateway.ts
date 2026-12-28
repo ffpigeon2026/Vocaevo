@@ -401,6 +401,46 @@ function buildPromptMessages(
   };
 }
 
+const PROMPT_TEST_SCHEMAS: Record<PromptKey, z.ZodTypeAny> = {
+  word_lookup: lookupSchema,
+  sentence_explain: sentenceExplanationSchema,
+  paragraph_translate: translateParagraphsSchema,
+  sentence_translate: translateSchema,
+  sentence_segmentation: segmentationSchema,
+  knowledge_generate: knowledgeSchema,
+};
+
+export type PromptTemplateTestResult =
+  | { ok: true; data: unknown }
+  | { ok: false; failure: LlmFailure };
+
+/**
+ * Tests an arbitrary (including unsaved) prompt template for a task by
+ * rendering its variables and asking the model for the task's expected JSON
+ * shape. It does not persist or enable anything.
+ */
+export async function testPromptTemplate(
+  key: PromptKey,
+  config: { systemPrompt: string; userPrompt: string },
+  variables: Record<string, string>,
+): Promise<PromptTemplateTestResult> {
+  const definition = getPromptDefinition(key);
+  const systemTemplate = config.systemPrompt.trim()
+    ? config.systemPrompt
+    : definition.defaultSystemPrompt;
+  const userTemplate = config.userPrompt.trim()
+    ? config.userPrompt
+    : definition.defaultUserPrompt;
+  const result = await callChatJson(
+    renderPromptTemplate(systemTemplate, variables),
+    renderPromptTemplate(userTemplate, variables),
+    PROMPT_TEST_SCHEMAS[key],
+    30_000,
+  );
+  if (!result.ok) return { ok: false, failure: result.failure };
+  return { ok: true, data: result.data };
+}
+
 export type LookupWordDetailedResult = {
   lookup: WordLookup;
   failure: LlmFailure | null;

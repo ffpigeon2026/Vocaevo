@@ -164,13 +164,7 @@ export type WordPreviewResult = {
  */
 export async function previewWord(
   userId: string,
-  input: {
-    contentId: string;
-    word: string;
-    context?: string;
-    promptVersionId?: string;
-    forceLookup?: boolean;
-  },
+  input: { contentId: string; word: string; context?: string },
 ): Promise<WordPreviewResult> {
   const clean = input.word.replace(/\s+/g, ' ').trim();
   if (!clean) throw new Error('请选择要查看的单词或短语');
@@ -192,29 +186,32 @@ export async function previewWord(
     return { content, existing: existing ?? null };
   });
   const context = input.context?.trim() || found.content.body.slice(0, 200);
-  const existingDto = found.existing
-    ? {
-        id: found.existing.id,
-        lemma: found.existing.lemma,
-        definition: found.existing.definition,
-        phonetic: found.existing.phonetic,
-        pos: found.existing.pos,
-        status: found.existing.status,
-        level: found.existing.level,
-        userDefinition: found.existing.userDefinition,
-        note: found.existing.note,
-        encounterCount: found.existing.encounterCount,
-      }
-    : null;
-  if (existingDto && !input.forceLookup) {
-    return { word: clean, context, existing: existingDto, lookup: null };
+  if (found.existing) {
+    const row = found.existing;
+    return {
+      word: clean,
+      context,
+      existing: {
+        id: row.id,
+        lemma: row.lemma,
+        definition: row.definition,
+        phonetic: row.phonetic,
+        pos: row.pos,
+        status: row.status,
+        level: row.level,
+        userDefinition: row.userDefinition,
+        note: row.note,
+        encounterCount: row.encounterCount,
+      },
+      lookup: null,
+    };
   }
 
-  const prompt = await resolvePrompt(userId, 'word_lookup', input.promptVersionId);
+  const prompt = await resolvePrompt(userId, 'word_lookup');
   const key = previewCacheKey(userId, input.contentId, clean, context, prompt.version);
   const cached = previewLookupCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
-    return { word: clean, context, existing: existingDto, lookup: cached.lookup };
+    return { word: clean, context, existing: null, lookup: cached.lookup };
   }
   const { lookup, failure } = await lookupWordDetailed(clean, context, prompt);
   if (failure && failure.code !== 'missing_api_key') {
@@ -233,7 +230,7 @@ export async function previewWord(
     });
   }
   cacheWordPreview(key, lookup);
-  return { word: clean, context, existing: existingDto, lookup };
+  return { word: clean, context, existing: null, lookup };
 }
 
 export async function addWord(
@@ -945,7 +942,7 @@ function cacheSegmentationPreview(key: string, parts: string[]): void {
  */
 export async function previewSentenceSegmentation(
   userId: string,
-  input: { contentId: string; text: string; context?: string; promptVersionId?: string },
+  input: { contentId: string; text: string; context?: string },
 ): Promise<{ sentence: string; parts: string[] }> {
   const text = normalizeSegmentationText(input.text);
   if (!text) throw new Error('请选择要断句的句子');
@@ -953,7 +950,7 @@ export async function previewSentenceSegmentation(
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
 
-  const prompt = await resolvePrompt(userId, 'sentence_segmentation', input.promptVersionId);
+  const prompt = await resolvePrompt(userId, 'sentence_segmentation');
   const cacheKey = segmentationPreviewCacheKey(prompt.version, userId, input.contentId, text);
   const cached = segmentationPreviewCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
@@ -997,7 +994,6 @@ export async function analyzeSentenceSegmentation(
     context?: string;
     sentenceId?: string;
     sentenceText?: string;
-    promptVersionId?: string;
   },
 ): Promise<{
   id: string;
@@ -1033,7 +1029,7 @@ export async function analyzeSentenceSegmentation(
     return { ...found.existing, existed: true };
   }
 
-  const prompt = await resolvePrompt(userId, 'sentence_segmentation', input.promptVersionId);
+  const prompt = await resolvePrompt(userId, 'sentence_segmentation');
   const previewKey = segmentationPreviewCacheKey(prompt.version, userId, input.contentId, text);
   const cachedPreview = segmentationPreviewCache.get(previewKey);
   let analyzedParts: string[];
@@ -1114,13 +1110,12 @@ export async function generateKnowledgeDraft(
   userId: string,
   options: string[],
   context: string,
-  promptVersionId?: string,
 ): Promise<{ blocks: GeneratedKnowledge; suggestedTagIds: string[] }> {
   const selected = options.filter((o) => (KNOWLEDGE_OPTIONS as readonly string[]).includes(o));
   if (!selected.length) throw new Error('请至少选择一个 AI 生成选项');
   const ctx = context.trim().slice(0, 800);
   if (!ctx) throw new Error('请填写原文摘录或主题');
-  const prompt = await resolvePrompt(userId, 'knowledge_generate', promptVersionId);
+  const prompt = await resolvePrompt(userId, 'knowledge_generate');
   const blocks = await generateKnowledge(selected, ctx, prompt);
   const suggestedTagIds = await withUserTx(userId, async (tx) => {
     const paths = suggestKnowledgeTagPaths(selected, ctx);
@@ -1136,7 +1131,7 @@ export async function generateKnowledgeDraft(
  */
 export async function explainSentence(
   userId: string,
-  input: { contentId: string; sentence: string; context?: string; promptVersionId?: string },
+  input: { contentId: string; sentence: string; context?: string },
 ): Promise<SentenceExplanationDto> {
   const sentence = input.sentence.replace(/\s+/g, ' ').trim();
   if (!sentence) throw new Error('请选择要理解的句子');
@@ -1144,7 +1139,7 @@ export async function explainSentence(
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
-  const prompt = await resolvePrompt(userId, 'sentence_explain', input.promptVersionId);
+  const prompt = await resolvePrompt(userId, 'sentence_explain');
   const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}`;
   const cached = sentenceExplanationCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.result;
@@ -1238,15 +1233,7 @@ export async function saveKnowledge(
 export async function updateWord(
   userId: string,
   id: string,
-  input: {
-    status?: LexiconStatus;
-    phonetic?: string | null;
-    pos?: string | null;
-    definition?: string | null;
-    level?: string | null;
-    userDefinition?: string;
-    note?: string;
-  },
+  input: { status?: LexiconStatus; userDefinition?: string; note?: string },
 ): Promise<void> {
   const status = input.status;
   if (status && !['new', 'learning', 'mastered', 'ignored'].includes(status)) throw new Error('无效的词条状态');
@@ -1261,10 +1248,6 @@ export async function updateWord(
       .update(lexiconItems)
       .set({
         ...(status ? { status } : {}),
-        ...(input.phonetic !== undefined ? { phonetic: input.phonetic } : {}),
-        ...(input.pos !== undefined ? { pos: input.pos } : {}),
-        ...(input.definition !== undefined ? { definition: input.definition } : {}),
-        ...(input.level !== undefined ? { level: input.level } : {}),
         ...(input.userDefinition !== undefined ? { userDefinition: input.userDefinition } : {}),
         ...(input.note !== undefined ? { note: input.note } : {}),
         updatedAt: new Date(),

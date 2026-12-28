@@ -5,10 +5,6 @@ import { updateWord } from '@/modules/annotations/service';
 
 const schema = z.object({
   status: z.enum(['new', 'learning', 'mastered', 'ignored']).optional(),
-  phonetic: z.string().max(200).nullable().optional(),
-  pos: z.string().max(100).nullable().optional(),
-  definition: z.string().max(2000).nullable().optional(),
-  level: z.string().max(200).nullable().optional(),
   userDefinition: z.string().max(1000).optional(),
   note: z.string().max(1000).optional(),
 });
