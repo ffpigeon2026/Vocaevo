@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { io } from 'next/cache';
 import { cookies } from 'next/headers';
 import { and, count, eq, gt } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
@@ -41,6 +42,10 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE)?.value;
   if (!token) return null;
+  // 开启 Partial Prefetching 后 cookies() 可能在运行时预渲染阶段就解析完成，
+  // 而下面的查询要读取当前时间（会话是否过期）。用 io() 明确这部分必须等到
+  // 真实请求时才执行，避免预渲染阶段报 unstable value（new Date()）错误。
+  await io();
   const tokenHash = hashSessionToken(token);
   const rows = await db
     .select({

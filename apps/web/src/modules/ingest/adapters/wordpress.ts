@@ -1,4 +1,5 @@
 import { buildArticle, htmlToText } from '../article';
+import { ingestFetch } from '../http';
 import type { ExtractedArticle } from '../types';
 import type { SiteAdapter } from './types';
 
@@ -87,7 +88,7 @@ function parseWordPressRoot(value: unknown): { siteName: string | null } | null 
 }
 
 async function fetchJson(url: URL, timeoutMs: number): Promise<unknown | null> {
-  const response = await fetch(url, {
+  const response = await ingestFetch(url, {
     headers: REQUEST_HEADERS,
     redirect: 'follow',
     signal: AbortSignal.timeout(timeoutMs),

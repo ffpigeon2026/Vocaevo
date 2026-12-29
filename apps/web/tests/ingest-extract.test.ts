@@ -34,7 +34,7 @@ describe('URL safety in extractArticleFromUrl', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     await expect(extractArticleFromUrl('https://example.com/article')).rejects.toThrow(
-      'stop-at-fetch',
+      /网络连接失败.*手动粘贴/,
     );
     expect(fetchMock).toHaveBeenCalled();
   });
