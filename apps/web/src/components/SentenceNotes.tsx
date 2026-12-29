@@ -48,7 +48,7 @@ const CHILD_META: Record<
 > = {
   cohesion: {
     label: '语篇衔接',
-    textLabel: '衔接词',
+    textLabel: '衔接焦点',
     descriptionLabel: '衔接解释',
     addTitle: '添加语篇衔接',
     editTitle: '编辑语篇衔接',
@@ -154,7 +154,7 @@ function ChildNoteModalInner({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="modal" style={{ maxWidth: 920 }}>
+      <div className="modal medium" style={{ maxWidth: 640 }}>
         <div className="modal-head">
           <div>
             <h3 id={titleId}>{isEdit ? meta.editTitle : meta.addTitle}</h3>
@@ -176,52 +176,38 @@ function ChildNoteModalInner({
               <span>{modal.sentenceText || context}</span>
             </div>
           ) : null}
-          <div className="note-editor-grid">
-            <div className="note-editor-col">
-              <div className="field">
-                <label htmlFor={`${modal.kind}-note-text`}>{meta.textLabel}</label>
-                <textarea
-                  id={`${modal.kind}-note-text`}
-                  className="textarea"
-                  rows={3}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label htmlFor={`${modal.kind}-note-description`}>
-                  {meta.descriptionLabel}
-                </label>
-                <textarea
-                  id={`${modal.kind}-note-description`}
-                  className="textarea"
-                  rows={10}
-                  autoFocus
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  onKeyDown={(e) => {
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                      e.preventDefault();
-                      void submit();
-                    }
-                  }}
-                />
-              </div>
-            </div>
-            <div className="note-editor-col">
-              <div className="field">
-                <label htmlFor={`${modal.kind}-note-example`}>
-                  例句
-                </label>
-                <textarea
-                  id={`${modal.kind}-note-example`}
-                  className="textarea"
-                  rows={14}
-                  value={example}
-                  onChange={(e) => setExample(e.target.value)}
-                />
-              </div>
-            </div>
+          <div className="field">
+            <label htmlFor={`${modal.kind}-note-text`}>{meta.textLabel}</label>
+            <input
+              id={`${modal.kind}-note-text`}
+              className="input"
+              value={text}
+              maxLength={500}
+              autoFocus
+              onChange={(e) => setText(e.target.value)}
+              placeholder="想聚焦的衔接词或结构，例如：before / however"
+            />
+            <div className="hint">阅读器中会在所属句子里高亮这个衔接焦点。</div>
+          </div>
+          <MarkdownExplanationField
+            id={`${modal.kind}-note-description`}
+            label={meta.descriptionLabel}
+            value={description}
+            onChange={setDescription}
+            rows={8}
+            placeholder="衔接解释，支持 Markdown…"
+            emptyText="暂无衔接解释"
+          />
+          <div className="field mt-12">
+            <label htmlFor={`${modal.kind}-note-example`}>例句</label>
+            <textarea
+              id={`${modal.kind}-note-example`}
+              className="textarea"
+              rows={3}
+              value={example}
+              onChange={(e) => setExample(e.target.value)}
+              placeholder="可选，用于补充例句或用法…"
+            />
           </div>
           {isEdit && modal.tags && onEditTags ? (
             <div className="modal-section">

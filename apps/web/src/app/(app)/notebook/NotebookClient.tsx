@@ -487,7 +487,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                   sentenceCategory === 'sentences'
                     ? '搜索句子理解、译文或解析…'
                     : sentenceCategory === 'cohesions'
-                      ? '搜索语篇衔接、解释或所属句子…'
+                      ? '搜索语篇衔接焦点、解释或所属句子…'
                       : sentenceCategory === 'tense'
                         ? '搜索时态分析、焦点、原句或解析…'
                         : sentenceCategory === 'pattern'

@@ -4,6 +4,7 @@ export type CohesionHighlightInput = {
   id: string;
   text: string;
   context?: string | null;
+  sentenceId?: string;
 };
 
 export type CohesionMatchRange = {
@@ -14,14 +15,14 @@ export type CohesionMatchRange = {
 
 /**
  * Returns where saved 语篇衔接 (discourse connectors) should be highlighted in
- * one paragraph. Matching follows whole-word, whitespace-flexible rules, and
- * when a saved context is present the connector is only highlighted inside
- * that original paragraph/sentence context, so a common word like "before" is
- * not marked everywhere in the article.
+ * one paragraph. The connector is highlighted inside its owning sentence (when
+ * sentence ranges are provided) and inside its saved context, so a common word
+ * like "before" is not marked everywhere in the article.
  */
 export function findCohesionMatchRanges(
   text: string,
   cohesions: readonly CohesionHighlightInput[],
+  sentenceRanges?: ReadonlyMap<string, { start: number; end: number }>,
 ): CohesionMatchRange[] {
   if (!text || !cohesions.length) return [];
   const ranges: CohesionMatchRange[] = [];
@@ -30,15 +31,29 @@ export function findCohesionMatchRanges(
       ? resolvePhraseContextRange(text, cohesion.context)
       : null;
     if (cohesion.context && !contextRange) continue;
-    const matches = findPhraseMatchRanges(text, [{ id: cohesion.id, text: cohesion.text }]);
+    const ownerRange =
+      cohesion.sentenceId && sentenceRanges
+        ? sentenceRanges.get(cohesion.sentenceId) ?? null
+        : null;
+    let searchStart = 0;
+    let searchEnd = text.length;
+    if (ownerRange) {
+      searchStart = Math.max(searchStart, ownerRange.start);
+      searchEnd = Math.min(searchEnd, ownerRange.end);
+    }
+    if (contextRange) {
+      searchStart = Math.max(searchStart, contextRange.start);
+      searchEnd = Math.min(searchEnd, contextRange.end);
+    }
+    if (searchEnd <= searchStart) continue;
+    const slice = text.slice(searchStart, searchEnd);
+    const matches = findPhraseMatchRanges(slice, [{ id: cohesion.id, text: cohesion.text }]);
     for (const match of matches) {
-      if (
-        contextRange &&
-        (match.start < contextRange.start || match.end > contextRange.end)
-      ) {
-        continue;
-      }
-      ranges.push(match);
+      ranges.push({
+        id: cohesion.id,
+        start: searchStart + match.start,
+        end: searchStart + match.end,
+      });
     }
   }
   return ranges.sort(

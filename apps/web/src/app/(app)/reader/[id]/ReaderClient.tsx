@@ -206,7 +206,7 @@ function ParagraphText({
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
-  cohesions?: Array<{ id: string; text: string; context?: string | null }>;
+  cohesions?: Array<{ id: string; sentenceId?: string; text: string; context?: string | null }>;
   segmentations?: Array<{ id: string; text: string; parts: string[] }>;
   annotations?: ResolvedAnnotation[];
   focusHighlights?: FocusHighlightInput[];
@@ -245,8 +245,13 @@ function ParagraphText({
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
   const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
   const cohesionSpans = useMemo(
-    () => findCohesionMatchRanges(text, cohesions),
-    [text, cohesions],
+    () =>
+      findCohesionMatchRanges(
+        text,
+        cohesions,
+        new Map(sentenceSpans.map((span) => [span.id, { start: span.start, end: span.end }])),
+      ),
+    [text, cohesions, sentenceSpans],
   );
   const segmentationSpans = useMemo(
     () => findSegmentationMatchRanges(text, segmentations),
@@ -391,7 +396,7 @@ function ParagraphText({
               key={`${cohesion.id}-${start}`}
               className={`cohesion-mark${cohesion.id === activeCohesionId ? ' active' : ''}`}
               data-cohesion-mark={cohesion.id}
-              title="语篇衔接：点击查看衔接解释并高亮原文语境"
+              title="语篇衔接焦点：点击查看衔接解释并高亮原文语境"
               onClick={(event) => {
                 if (window.getSelection()?.toString().trim()) return;
                 event.stopPropagation();

@@ -803,8 +803,8 @@ function normalizeExample(raw: string | null | undefined): string | null {
 
 function normalizeCohesionText(raw: string): string {
   const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) throw new Error('请填写语篇衔接');
-  if (text.length > 500) throw new Error('语篇衔接太长，最多 500 个字符');
+  if (!text) throw new Error('请填写衔接焦点');
+  if (text.length > 500) throw new Error('衔接焦点太长，最多 500 个字符');
   return text;
 }
 

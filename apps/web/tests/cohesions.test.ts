@@ -82,6 +82,18 @@ describe('reader discourse cohesion highlighting', () => {
     ).toEqual([]);
   });
 
+  it('restricts highlighting to the owning sentence range when provided', () => {
+    const text = 'Before lunch, the team reviewed the report before anyone else arrived.';
+    const sentenceStart = text.indexOf('before anyone');
+    const ranges = findCohesionMatchRanges(
+      text,
+      [{ id: 'cohesion-1', text: 'before', sentenceId: 's2' }],
+      new Map([['s2', { start: sentenceStart, end: text.length }]]),
+    );
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]).toMatchObject({ id: 'cohesion-1', start: sentenceStart });
+  });
+
   it('resolves the original context back to its paragraph range', () => {
     expect(resolveCohesionContextRange(SENTENCE, ` ${SENTENCE} `)).toEqual({
       start: 0,
@@ -218,11 +230,11 @@ describe('notebook discourse cohesion (service + RLS)', () => {
     expect(materialTags.tags.map((t) => t.id)).toEqual([target.id]);
 
     await expect(updateCohesion(userA, created.id, {})).rejects.toThrow('没有可保存的修改');
-    await expect(updateCohesion(userA, created.id, { text: '   ' })).rejects.toThrow('请填写语篇衔接');
+    await expect(updateCohesion(userA, created.id, { text: '   ' })).rejects.toThrow('请填写衔接焦点');
     await expect(updateCohesion(userA, created.id, { description: '   ' })).rejects.toThrow('请填写衔接解释');
     await expect(
       addCohesion(userA, { contentId: contentA, text: 'x'.repeat(501), description: '解释' }),
-    ).rejects.toThrow('语篇衔接太长');
+    ).rejects.toThrow('衔接焦点太长');
     await expect(
       addCohesion(userA, { contentId: contentA, text: 'before', description: 'x'.repeat(5001) }),
     ).rejects.toThrow('衔接解释太长');
