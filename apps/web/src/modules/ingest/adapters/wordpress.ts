@@ -1,5 +1,7 @@
 import { buildArticle, htmlToText } from '../article';
+import { extractArticleBlocks } from '../article-blocks';
 import { ingestFetch } from '../http';
+import type { ContentImage } from '@/shared/types';
 import type { ExtractedArticle } from '../types';
 import type { SiteAdapter } from './types';
 
@@ -149,7 +151,14 @@ function buildPostsUrl(origin: string, mode: RestMode, slug: string): URL {
   return url;
 }
 
-function featuredImageHtml(post: WpPost): string | null {
+type FeaturedImage = {
+  html: string;
+  src: string;
+  alt: string | null;
+  caption: string | null;
+};
+
+function featuredImage(post: WpPost): FeaturedImage | null {
   const media = post._embedded?.['wp:featuredmedia']?.[0];
   const src = media?.source_url?.trim();
   if (!src) return null;
@@ -159,16 +168,27 @@ function featuredImageHtml(post: WpPost): string | null {
   } catch {
     return null;
   }
-  const alt = escapeAttribute(media?.alt_text?.trim() ?? '');
-  const caption = media?.caption?.rendered?.trim();
-  return `<figure><img src="${escapeAttribute(src)}" alt="${alt}">${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`;
+  const alt = media?.alt_text?.trim() ?? '';
+  const captionHtml = media?.caption?.rendered?.trim() ?? '';
+  const html = `<figure><img src="${escapeAttribute(src)}" alt="${escapeAttribute(alt)}">${captionHtml ? `<figcaption>${captionHtml}</figcaption>` : ''}</figure>`;
+  return {
+    html,
+    src,
+    alt: alt || null,
+    caption: captionHtml ? htmlToText(captionHtml).trim() || null : null,
+  };
 }
 
 async function fetchPostBySlug(
   origin: string,
   mode: RestMode,
   slug: string,
-): Promise<{ title: string; excerptHtml: string; html: string; imageHtml: string | null } | null> {
+): Promise<{
+  title: string;
+  excerptHtml: string;
+  html: string;
+  image: FeaturedImage | null;
+} | null> {
   const payload = await fetchJson(buildPostsUrl(origin, mode, slug), POST_TIMEOUT_MS);
   if (!Array.isArray(payload) || payload.length === 0) return null;
 
@@ -181,7 +201,7 @@ async function fetchPostBySlug(
     title: htmlToText(titleHtml).trim() || titleHtml,
     excerptHtml: post?.excerpt?.rendered?.trim() ?? '',
     html,
-    imageHtml: post ? featuredImageHtml(post) : null,
+    image: post ? featuredImage(post) : null,
   };
 }
 
@@ -199,11 +219,28 @@ export const wordpressAdapter: SiteAdapter = {
     const post = await fetchPostBySlug(url.origin, detection.mode, slug);
     if (!post) return null;
 
-    const excerptText = post.excerptHtml ? htmlToText(post.excerptHtml).trim() : '';
-    const contentText = htmlToText(post.html);
-    const bodyText = [excerptText, contentText].filter(Boolean).join('\n\n');
+    const excerptParagraphs = post.excerptHtml
+      ? extractArticleBlocks(post.excerptHtml, url.toString()).paragraphs
+      : [];
+    const contentBlocks = extractArticleBlocks(post.html, url.toString());
+    const paragraphs = [...excerptParagraphs, ...contentBlocks.paragraphs];
+    const bodyText = paragraphs.join('\n\n');
     if (bodyText.trim().length < 100) return null;
-    const articleHtml = [post.excerptHtml, post.imageHtml ?? '', post.html].filter(Boolean).join('\n');
+
+    const images: ContentImage[] = [];
+    if (post.image) {
+      images.push({
+        src: post.image.src,
+        alt: post.image.alt,
+        caption: post.image.caption,
+        afterParagraph: excerptParagraphs.length,
+      });
+    }
+    for (const image of contentBlocks.images) {
+      images.push({ ...image, afterParagraph: excerptParagraphs.length + image.afterParagraph });
+    }
+
+    const articleHtml = [post.excerptHtml, post.image?.html ?? '', post.html].filter(Boolean).join('\n');
 
     return buildArticle({
       title: post.title,
@@ -211,6 +248,7 @@ export const wordpressAdapter: SiteAdapter = {
       bodyText,
       articleHtml,
       sourceUrl: url.toString(),
+      images,
     });
   },
 };

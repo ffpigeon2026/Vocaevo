@@ -11,6 +11,13 @@ export type TagItemDto = {
 
 export type AiBlockDto = { type: string; text: string };
 
+export type ContentImageDto = {
+  src: string;
+  alt: string | null;
+  caption: string | null;
+  afterParagraph: number;
+};
+
 export type ContentDto = {
   id: string;
   title: string;
@@ -22,6 +29,7 @@ export type ContentDto = {
   snapshotKey: string | null;
   body: string;
   paragraphTranslations: Array<string | null>;
+  images: ContentImageDto[];
   tags: TagItemDto[];
   tagSource: TagSource;
   topic: string | null;

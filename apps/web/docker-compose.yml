@@ -20,6 +20,22 @@ services:
       timeout: 3s
       retries: 10
 
+  # Optional: solves Cloudflare JS challenges for URL imports on machines
+  # without a desktop browser. Start it with:
+  #   docker compose --profile ingest up -d flaresolverr
+  # then set INGEST_FLARESOLVERR_URL=http://127.0.0.1:8191 in .env.local.
+  flaresolverr:
+    image: ${FLARESOLVERR_IMAGE:-ghcr.io/flaresolverr/flaresolverr:latest}
+    container_name: vocaevo-flaresolverr
+    restart: unless-stopped
+    profiles: ["ingest"]
+    environment:
+      LOG_LEVEL: ${FLARESOLVERR_LOG_LEVEL:-info}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:8191:8191"
+    shm_size: 1gb
+
   # Local S3-compatible object storage (Silo). Production replaces this with
   # Cloudflare R2 by changing S3_* environment variables, not application code.
   silo:

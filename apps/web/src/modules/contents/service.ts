@@ -25,12 +25,14 @@ import {
 import { ensureContentClassificationTree, ensureDimensionTag } from '@/modules/tags/init';
 import { suggestArticleTagPaths, suggestContentCategoryPath } from '@/modules/tags/suggest';
 import { countWords, extractArticleFromUrl } from '@/modules/ingest/extract';
+import { localizeContentImages } from '@/modules/ingest/images';
 import { translateParagraphsDetailed } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
 import { resolvePrompt } from '@/modules/prompts/service';
 import { getStorage } from '@/modules/storage';
 import { splitParagraphs } from './paragraphs';
-import type { TagSource } from '@/shared/types';
+import type { ContentImageDto } from '@/shared/dto';
+import type { ContentImage, TagSource } from '@/shared/types';
 
 export type ContentTagDto = {
   id: string;
@@ -41,7 +43,8 @@ export type ContentTagDto = {
   source: TagSource;
 };
 
-export type ContentListItem = typeof contents.$inferSelect & {
+export type ContentListItem = Omit<typeof contents.$inferSelect, 'images'> & {
+  images: ContentImageDto[];
   tags: ContentTagDto[];
   tagSource: TagSource;
   topic: string | null;
@@ -125,6 +128,18 @@ function toIdList(value: string | string[] | null | undefined): string[] {
   return Array.from(new Set(list.filter((item): item is string => Boolean(item))));
 }
 
+function publicContentImages(
+  contentId: string,
+  images: ContentImage[] | null | undefined,
+): ContentImageDto[] {
+  return (images ?? []).map((image, index) => ({
+    src: image.storageKey ? `/api/contents/${contentId}/images/${index}` : image.src,
+    alt: image.alt,
+    caption: image.caption,
+    afterParagraph: image.afterParagraph,
+  }));
+}
+
 async function tagsForContents(userId: string, contentIds: string[]) {
   if (!contentIds.length) return new Map<string, { tags: ContentTagDto[]; source: TagSource }>();
   return withUserTx(userId, async (tx) => {
@@ -193,6 +208,7 @@ export async function listContents(userId: string): Promise<ContentListItem[]> {
     const category = pickCategory(info.tags.filter((t) => t.rootKey === CONTENT_CATEGORY_ROOT_KEY));
     return {
       ...row,
+      images: publicContentImages(row.id, row.images),
       tags: info.tags,
       tagSource: info.source,
       topic,
@@ -220,6 +236,7 @@ export async function createContent(
     categoryIds?: string[] | null;
     sourceTagId?: string | null;
     sourceTagIds?: string[] | null;
+    images?: ContentImage[];
   },
 ): Promise<string> {
   const title = input.title.trim();
@@ -268,6 +285,7 @@ export async function createContent(
         publishedDate,
         wordCount: countWords(body),
         body,
+        images: input.images ?? [],
         cefr: input.cefr ?? 'B2',
       })
       .returning({ id: contents.id });
@@ -328,9 +346,29 @@ export async function importContentFromUrl(
     source: article.site,
     sourceUrl: article.sourceUrl,
     body: article.body,
+    images: article.images,
     categoryIds: toIdList(categoryIds),
     sourceTagIds: toIdList(sourceTagIds),
   });
+  if (article.images.length) {
+    try {
+      // 图片本地化到对象存储（失败的单张保留原始 URL），不阻塞文章入库。
+      const images = await localizeContentImages(userId, id, article.images);
+      if (images.some((image) => image.storageKey)) {
+        await withUserTx(userId, async (tx) => {
+          await tx
+            .update(contents)
+            .set({ images, updatedAt: new Date() })
+            .where(and(eq(contents.id, id), eq(contents.userId, userId)));
+        });
+      }
+    } catch (error) {
+      console.warn(
+        '[ingest] image localization failed; images keep remote urls:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
   if (article.snapshotHtml) {
     const key = `users/${userId}/contents/${id}/snapshot.html`;
     try {

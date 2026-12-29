@@ -13,6 +13,7 @@ import {
   uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
+import type { ContentImage } from '@/shared/types';
 
 export type AiBlock = { type: string; text: string };
 
@@ -55,6 +56,7 @@ export const contents = pgTable(
       .$type<Array<string | null>>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    images: jsonb('images').$type<ContentImage[]>().notNull().default(sql`'[]'::jsonb`),
     snapshotKey: text('snapshot_key'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),

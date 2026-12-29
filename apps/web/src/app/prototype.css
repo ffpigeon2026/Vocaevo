@@ -1456,6 +1456,9 @@ h1, h2, h3, h4, p { margin: 0; }
 
 .reader-paragraph { margin-bottom: 20px; }
 .reader-paper .article-body .reader-paragraph > p { margin-bottom: 0; }
+.reader-figure { margin: 22px 0; }
+.reader-figure img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 8px; }
+.reader-figure figcaption { margin-top: 8px; font-family: var(--font-ui); font-size: 12px; line-height: 1.55; color: var(--ink-3); text-align: center; }
 .para-translate-btn {
   display: inline-flex;
   align-items: center;

@@ -1,4 +1,5 @@
 import { fetchHtmlWithBrowser } from '../browser-fetch';
+import { flaresolverrEnabled, solveWithFlareSolverr } from './flaresolverr';
 import type { ChallengeAdapter } from './types';
 
 // Cloudflare 等站点人机验证页的典型特征。
@@ -18,11 +19,19 @@ export const cloudflareChallengeAdapter: ChallengeAdapter = {
     return looksLikeCloudflareChallengePage(html);
   },
   async solve(url) {
-    const result = await fetchHtmlWithBrowser(url);
-    if (!result.ok) return result;
-    if (looksLikeCloudflareChallengePage(result.html)) {
-      return { ok: false, reason: '浏览器仍停留在人机验证页' };
+    const reasons: string[] = [];
+
+    // 1) 配置了 FlareSolverr 时优先使用独立服务（适合无桌面的服务器环境）。
+    if (flaresolverrEnabled()) {
+      const result = await solveWithFlareSolverr(url);
+      if (result.ok && !looksLikeCloudflareChallengePage(result.html)) return result;
+      reasons.push(result.ok ? 'FlareSolverr 仍停留在人机验证页' : result.reason);
     }
-    return result;
+
+    // 2) 退回本机已安装的 Edge / Chrome，用真实浏览器通过验证后取回 HTML。
+    const browser = await fetchHtmlWithBrowser(url);
+    if (browser.ok && !looksLikeCloudflareChallengePage(browser.html)) return browser;
+    reasons.push(browser.ok ? '浏览器仍停留在人机验证页' : browser.reason);
+    return { ok: false, reason: reasons.join('；') };
   },
 };

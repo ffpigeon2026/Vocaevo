@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearWordPressDetectionCache } from '@/modules/ingest/adapters/wordpress';
 import { fetchHtmlWithBrowser } from '@/modules/ingest/browser-fetch';
 import { findChallengeAdapter } from '@/modules/ingest/challenges';
+import { solveWithFlareSolverr } from '@/modules/ingest/challenges/flaresolverr';
 import { extractArticleFromUrl } from '@/modules/ingest/extract';
 
 vi.mock('@/modules/ingest/browser-fetch', () => ({
@@ -61,11 +62,24 @@ function fetchMockReturningArticle(result: () => Response) {
 beforeEach(() => {
   clearWordPressDetectionCache();
   vi.mocked(fetchHtmlWithBrowser).mockReset();
+  vi.stubEnv('INGEST_FLARESOLVERR_URL', '');
+  vi.stubEnv('INGEST_FLARESOLVERR_TIMEOUT_MS', '');
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
+
+const FLARESOLVERR_URL = 'http://127.0.0.1:8191/v1';
+
+function flaresolverrOk(body: string, solutionStatus = 200, message = 'Challenge solved!'): Response {
+  return jsonResponse({
+    status: 'ok',
+    message,
+    solution: { url: ARTICLE_URL, status: solutionStatus, response: body },
+  });
+}
 
 describe('Cloudflare challenge fallback', () => {
   it('routes challenge responses to the Cloudflare challenge adapter only', () => {
@@ -143,5 +157,97 @@ describe('Cloudflare challenge fallback', () => {
 
     await expect(extractArticleFromUrl(ARTICLE_URL)).rejects.toThrow('抓取失败（HTTP 404）');
     expect(fetchHtmlWithBrowser).not.toHaveBeenCalled();
+  });
+});
+
+describe('FlareSolverr fallback', () => {
+  function fetchMockRouting(flareResponse: () => Response) {
+    return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      void init;
+      const url = requestUrl(input);
+      if (url.pathname === '/wp-json/' || url.searchParams.has('rest_route')) {
+        return jsonResponse({}, 404);
+      }
+      if (url.toString() === FLARESOLVERR_URL) return flareResponse();
+      return challengeResponse();
+    });
+  }
+
+  it('is tried before the local browser when INGEST_FLARESOLVERR_URL is configured', async () => {
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'http://127.0.0.1:8191');
+    const fetchMock = fetchMockRouting(() => flaresolverrOk(ARTICLE_HTML));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const article = await extractArticleFromUrl(ARTICLE_URL);
+
+    expect(article.title).toContain('Huawei employee in China');
+    expect(article.body).toContain('A 22-year-old employee');
+    expect(fetchHtmlWithBrowser).not.toHaveBeenCalled();
+
+    const flareCall = fetchMock.mock.calls.find(
+      ([input]) => requestUrl(input).toString() === FLARESOLVERR_URL,
+    );
+    expect(flareCall).toBeDefined();
+    expect(JSON.parse(String(flareCall?.[1]?.body))).toMatchObject({
+      cmd: 'request.get',
+      url: ARTICLE_URL,
+      maxTimeout: 60_000,
+    });
+  });
+
+  it('falls back to the local browser when FlareSolverr still returns the challenge page', async () => {
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'http://127.0.0.1:8191');
+    vi.stubGlobal(
+      'fetch',
+      fetchMockRouting(() => flaresolverrOk(CHALLENGE_HTML, 200, 'Challenge not detected!')),
+    );
+    vi.mocked(fetchHtmlWithBrowser).mockResolvedValue({ ok: true, html: ARTICLE_HTML });
+
+    const article = await extractArticleFromUrl(ARTICLE_URL);
+
+    expect(fetchHtmlWithBrowser).toHaveBeenCalledTimes(1);
+    expect(article.title).toContain('Huawei employee in China');
+  });
+
+  it('falls back to the local browser when FlareSolverr reports an error', async () => {
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'http://127.0.0.1:8191');
+    vi.stubGlobal(
+      'fetch',
+      fetchMockRouting(() => jsonResponse({ status: 'error', message: 'Challenge not solved' }, 500)),
+    );
+    vi.mocked(fetchHtmlWithBrowser).mockResolvedValue({ ok: true, html: ARTICLE_HTML });
+
+    const article = await extractArticleFromUrl(ARTICLE_URL);
+
+    expect(fetchHtmlWithBrowser).toHaveBeenCalledTimes(1);
+    expect(article.title).toContain('Huawei employee in China');
+  });
+
+  it('includes both fallback reasons when neither FlareSolverr nor the browser passes', async () => {
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'http://127.0.0.1:8191');
+    vi.stubGlobal(
+      'fetch',
+      fetchMockRouting(() => jsonResponse({ status: 'error', message: 'Challenge not solved' }, 500)),
+    );
+    vi.mocked(fetchHtmlWithBrowser).mockResolvedValue({ ok: false, reason: '等待人机验证通过超时' });
+
+    await expect(extractArticleFromUrl(ARTICLE_URL)).rejects.toThrow(
+      /FlareSolverr 失败：Challenge not solved；等待人机验证通过超时/,
+    );
+  });
+
+  it('explains a connection failure and an invalid configured URL', async () => {
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'http://127.0.0.1:8191');
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    await expect(solveWithFlareSolverr(new URL(ARTICLE_URL))).resolves.toEqual({
+      ok: false,
+      reason: '无法连接 FlareSolverr 服务',
+    });
+
+    vi.stubEnv('INGEST_FLARESOLVERR_URL', 'not a url');
+    await expect(solveWithFlareSolverr(new URL(ARTICLE_URL))).resolves.toEqual({
+      ok: false,
+      reason: 'FlareSolverr 地址（INGEST_FLARESOLVERR_URL）配置无效',
+    });
   });
 });

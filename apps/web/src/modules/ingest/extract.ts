@@ -2,6 +2,7 @@ import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import { getSiteAdapters } from './adapters';
 import { buildArticle } from './article';
+import { extractArticleBlocks } from './article-blocks';
 import { fetchPageHtml } from './fetch';
 import type { ExtractedArticle } from './types';
 
@@ -41,17 +42,27 @@ function extractWithReadability(html: string, url: URL): ExtractedArticle {
     charThreshold: 200,
   });
   const article = reader.parse();
-  if (!article || !article.textContent || article.textContent.trim().length < 100) {
+  if (!article || !article.content) {
     throw new Error('没有提取到足够的正文，请改用手动粘贴');
   }
   const site = article.siteName || url.hostname.replace(/^www\./, '');
   const title = (article.title || url.hostname).trim();
+  // 按块解析 Readability 清洗后的文章 HTML：保留段落分隔，同时取出正文插图与图注。
+  const blocks = extractArticleBlocks(article.content, url.toString(), {
+    byline: article.byline,
+    title,
+  });
+  const bodyText = blocks.paragraphs.join('\n\n');
+  if (bodyText.length < 100) {
+    throw new Error('没有提取到足够的正文，请改用手动粘贴');
+  }
   return buildArticle({
     title,
     site,
-    bodyText: article.textContent,
-    articleHtml: article.content || '',
+    bodyText,
+    articleHtml: article.content,
     sourceUrl: url.toString(),
+    images: blocks.images,
   });
 }
 

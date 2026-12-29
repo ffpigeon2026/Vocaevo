@@ -58,6 +58,7 @@ import {
 } from '@/modules/tags/default-tree';
 import type { DimensionTagGroup } from '@/modules/tags/dimensions';
 import type {
+  ContentImageDto,
   ReaderAnnotationDto,
   ReaderDataDto,
   ReaderWordDto,
@@ -511,6 +512,21 @@ function ParagraphText({
   );
 }
 
+function ArticleImages({ images }: { images?: ContentImageDto[] }) {
+  if (!images?.length) return null;
+  return (
+    <>
+      {images.map((image, index) => (
+        <figure className="reader-figure" key={`${image.src}-${index}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- 抓取到的文章图片（外链或本地存储），无固定尺寸 */}
+          <img src={image.src} alt={image.alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />
+          {image.caption ? <figcaption>{image.caption}</figcaption> : null}
+        </figure>
+      ))}
+    </>
+  );
+}
+
 export function ReaderClient({
   data,
   dimensionTags,
@@ -577,6 +593,17 @@ export function ReaderClient({
 
   const annotations = useMemo(() => data.annotations ?? [], [data.annotations]);
   const paragraphs = useMemo(() => splitParagraphs(content.body), [content.body]);
+  const imagesByParagraph = useMemo(() => {
+    const map = new Map<number, ContentImageDto[]>();
+    const max = paragraphs.length;
+    for (const image of content.images ?? []) {
+      const position = Math.max(0, Math.min(max, image.afterParagraph));
+      const list = map.get(position) ?? [];
+      list.push(image);
+      map.set(position, list);
+    }
+    return map;
+  }, [content.images, paragraphs.length]);
   const activeSentence = sentenceModalId
     ? (sentences.find((sentence) => sentence.id === sentenceModalId) ?? null)
     : null;
@@ -1583,54 +1610,58 @@ export function ReaderClient({
             <span className="badge badge-ai">AI 难度 {content.cefr ?? 'B2'}</span>
           </div>
           <div className="article-body" onContextMenu={handleContextMenu}>
+            <ArticleImages images={imagesByParagraph.get(0)} />
             {paragraphs.map((p, i) => {
               const translation = content.paragraphTranslations?.[i]?.trim() || null;
               const translationOpen = Boolean(openTranslations[i]);
               return (
-                <div className="reader-paragraph" key={i}>
-                  <p data-paragraph-index={i}>
-                    <ParagraphText
-                      text={p}
-                      sentences={sentences}
-                      words={words}
-                      chunks={chunks}
-                      cohesions={cohesions}
-                      segmentations={segmentations}
-                      annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
-                      activeChunkId={activeChunk?.id ?? null}
-                      activeCohesionId={activeCohesion?.id ?? null}
-                      activeAnnotationId={activeAnnotationId}
-                      hoveredAnnotationId={hoveredAnnotationId}
-                      revealedSegmentationIds={revealedSegmentations}
-                      onChunkClick={handleChunkClick}
-                      onCohesionClick={handleCohesionClick}
-                      onSentenceClick={handleSentenceClick}
-                      onAnnotationClick={handleAnnotationMarkClick}
-                      onWordClick={handleWordClick}
-                      onToggleSegmentation={toggleSegmentation}
-                    />
-                    {hasTranslationTools ? (
-                      <button
-                        type="button"
-                        className="para-translate-btn"
-                        aria-expanded={translationOpen}
-                        onClick={() => setOpenTranslations((prev) => ({ ...prev, [i]: !prev[i] }))}
-                      >
-                        {translationOpen ? '收起翻译' : '查看翻译'}
-                      </button>
+                <Fragment key={i}>
+                  <div className="reader-paragraph">
+                    <p data-paragraph-index={i}>
+                      <ParagraphText
+                        text={p}
+                        sentences={sentences}
+                        words={words}
+                        chunks={chunks}
+                        cohesions={cohesions}
+                        segmentations={segmentations}
+                        annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
+                        activeChunkId={activeChunk?.id ?? null}
+                        activeCohesionId={activeCohesion?.id ?? null}
+                        activeAnnotationId={activeAnnotationId}
+                        hoveredAnnotationId={hoveredAnnotationId}
+                        revealedSegmentationIds={revealedSegmentations}
+                        onChunkClick={handleChunkClick}
+                        onCohesionClick={handleCohesionClick}
+                        onSentenceClick={handleSentenceClick}
+                        onAnnotationClick={handleAnnotationMarkClick}
+                        onWordClick={handleWordClick}
+                        onToggleSegmentation={toggleSegmentation}
+                      />
+                      {hasTranslationTools ? (
+                        <button
+                          type="button"
+                          className="para-translate-btn"
+                          aria-expanded={translationOpen}
+                          onClick={() => setOpenTranslations((prev) => ({ ...prev, [i]: !prev[i] }))}
+                        >
+                          {translationOpen ? '收起翻译' : '查看翻译'}
+                        </button>
+                      ) : null}
+                    </p>
+                    {translationOpen && translation ? (
+                      <div className="para-translation" lang="zh-CN">
+                        {translation}
+                      </div>
                     ) : null}
-                  </p>
-                  {translationOpen && translation ? (
-                    <div className="para-translation" lang="zh-CN">
-                      {translation}
-                    </div>
-                  ) : null}
-                  {translationOpen && !translation ? (
-                    <div className="para-translation para-translation-empty" lang="zh-CN">
-                      本段暂无 AI 译文
-                    </div>
-                  ) : null}
-                </div>
+                    {translationOpen && !translation ? (
+                      <div className="para-translation para-translation-empty" lang="zh-CN">
+                        本段暂无 AI 译文
+                      </div>
+                    ) : null}
+                  </div>
+                  <ArticleImages images={imagesByParagraph.get(i + 1)} />
+                </Fragment>
               );
             })}
           </div>

@@ -1,5 +1,6 @@
 import { parseHTML } from 'linkedom';
 import { buildSnapshotHtml } from './snapshot';
+import type { ContentImage } from '@/shared/types';
 import type { ExtractedArticle } from './types';
 
 const BLOCK_SELECTOR =
@@ -39,12 +40,14 @@ export function buildArticle(input: {
   bodyText: string;
   articleHtml: string;
   sourceUrl: string;
+  images?: ContentImage[];
 }): ExtractedArticle {
   return {
     title: input.title.trim(),
     site: input.site,
     body: normalizeBody(input.bodyText),
     sourceUrl: input.sourceUrl,
+    images: input.images ?? [],
     snapshotHtml: buildSnapshotHtml({
       title: input.title.trim(),
       source: input.site,

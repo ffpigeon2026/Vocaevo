@@ -1,4 +1,5 @@
 import { parseHTML } from 'linkedom';
+import { pickImageSrc } from './article-blocks';
 
 const DROP_TAGS = new Set([
   'script',
@@ -117,7 +118,7 @@ function cleanNode(node: Node, baseUrl: URL, doc: Document): Node | null {
   }
 
   if (tag === 'img') {
-    const src = resolveSafeUrl(source.getAttribute('src'), baseUrl, ['http:', 'https:']);
+    const src = pickImageSrc(source, baseUrl);
     if (!src) return null;
     const img = doc.createElement('img');
     img.setAttribute('src', src);

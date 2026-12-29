@@ -42,6 +42,7 @@ const EXPECTED_MIGRATIONS = [
   '0011_sentence_explanation.sql',
   '0012_prompt_versions.sql',
   '0013_drop_content_progress.sql',
+  '0014_content_images.sql',
 ];
 
 describe('cloud-migrate helpers', () => {
