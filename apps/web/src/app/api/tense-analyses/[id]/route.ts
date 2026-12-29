@@ -7,14 +7,12 @@ const updateSchema = z
   .object({
     focus: z.string().max(200).optional(),
     focusText: z.string().max(2000).nullable().optional(),
-    translation: z.string().max(5000).nullable().optional(),
     analysis: z.string().trim().min(1).max(10000).optional(),
   })
   .refine(
     (value) =>
       value.focus !== undefined ||
       value.focusText !== undefined ||
-      value.translation !== undefined ||
       value.analysis !== undefined,
     { message: '没有可保存的修改' },
   );

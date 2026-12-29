@@ -8,7 +8,6 @@ const schema = z.object({
   text: z.string().trim().min(1).max(2000),
   focus: z.string().max(200).optional(),
   focusText: z.string().max(2000).nullable().optional(),
-  translation: z.string().max(5000).nullable().optional(),
   analysis: z.string().trim().min(1).max(10000),
   context: z.string().max(20000).optional(),
 });

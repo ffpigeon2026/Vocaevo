@@ -982,7 +982,6 @@ function SentenceUnderstandingModalInner({
 }
 
 export type TenseAnalysisDraft = {
-  translation: string;
   analysis: string;
   focusText: string | null;
 };
@@ -991,7 +990,6 @@ type TenseAnalysisModalProps = {
   sentence: string;
   initialFocus: string;
   initialFocusText: string;
-  initialTranslation: string;
   initialAnalysis: string;
   loading?: boolean;
   error?: string;
@@ -1001,7 +999,7 @@ type TenseAnalysisModalProps = {
 };
 
 export function TenseAnalysisModal(props: TenseAnalysisModalProps) {
-  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialTranslation}|${props.initialAnalysis}`;
+  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialAnalysis}`;
   return <TenseAnalysisModalInner key={key} {...props} />;
 }
 
@@ -1009,7 +1007,6 @@ function TenseAnalysisModalInner({
   sentence,
   initialFocus,
   initialFocusText,
-  initialTranslation,
   initialAnalysis,
   loading = false,
   error,
@@ -1019,12 +1016,11 @@ function TenseAnalysisModalInner({
 }: TenseAnalysisModalProps) {
   const [focusInput, setFocusInput] = useState(initialFocus);
   const [focusText, setFocusText] = useState(initialFocusText);
-  const [translation, setTranslation] = useState(initialTranslation);
   const [analysis, setAnalysis] = useState(initialAnalysis);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [localError, setLocalError] = useState('');
-  const hasResult = !loading && (initialAnalysis.trim() !== '' || initialTranslation.trim() !== '');
+  const hasResult = !loading && initialAnalysis.trim() !== '';
 
   function startAnalysis() {
     if (loading || busy) return;
@@ -1035,17 +1031,15 @@ function TenseAnalysisModalInner({
 
   async function submit() {
     if (busy || loading || done || !hasResult) return;
-    const cleanTranslation = translation.trim();
     const cleanAnalysis = analysis.trim();
-    if (!cleanTranslation && !cleanAnalysis) {
-      setLocalError('缺少参考翻译或时态分析');
+    if (!cleanAnalysis) {
+      setLocalError('请填写时态分析');
       return;
     }
     setBusy(true);
     setLocalError('');
     try {
       await onAdd({
-        translation: cleanTranslation,
         analysis: cleanAnalysis,
         focusText: focusText.trim() || null,
       });
@@ -1148,17 +1142,6 @@ function TenseAnalysisModalInner({
                 />
                 <div className="hint">阅读器中会在原句里高亮这段文字，可手动修改或清空。</div>
               </div>
-              <div className="field mt-12">
-                <label htmlFor="tense-analysis-translation">参考翻译</label>
-                <textarea
-                  id="tense-analysis-translation"
-                  className="textarea"
-                  rows={3}
-                  value={translation}
-                  onChange={(e) => setTranslation(e.target.value)}
-                  placeholder="参考翻译…"
-                />
-              </div>
               <MarkdownExplanationField
                 id="tense-analysis-explanation"
                 label="时态分析"
@@ -1210,7 +1193,6 @@ type TenseAnalysisNoteModalProps = {
   onSave: (input: {
     focus: string;
     focusText: string | null;
-    translation: string | null;
     analysis: string;
   }) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -1231,7 +1213,6 @@ export function TenseAnalysisNoteModal({
 }: TenseAnalysisNoteModalProps) {
   const [focus, setFocus] = useState(item.focus);
   const [focusText, setFocusText] = useState(item.focusText ?? '');
-  const [translation, setTranslation] = useState(item.translation ?? '');
   const [analysis, setAnalysis] = useState(item.analysis);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1250,7 +1231,6 @@ export function TenseAnalysisNoteModal({
       await onSave({
         focus: focus.trim(),
         focusText: focusText.trim() || null,
-        translation: translation.trim() || null,
         analysis: cleanAnalysis,
       });
       onClose();
@@ -1356,17 +1336,6 @@ export function TenseAnalysisNoteModal({
               placeholder="原句中被高亮的片段；留空则不高亮"
             />
           </div>
-          <div className="field mt-12">
-            <label htmlFor="tense-analysis-note-translation">参考翻译</label>
-            <textarea
-              id="tense-analysis-note-translation"
-              className="textarea"
-              rows={3}
-              value={translation}
-              onChange={(e) => setTranslation(e.target.value)}
-              placeholder="参考翻译…"
-            />
-          </div>
           <MarkdownExplanationField
             id="tense-analysis-note-analysis"
             label="分析内容"
@@ -1428,7 +1397,6 @@ export function TenseAnalysisNoteModal({
 }
 
 export type PatternAnalysisDraft = {
-  translation: string;
   analysis: string;
   focusText: string | null;
 };
@@ -1437,7 +1405,6 @@ type PatternAnalysisModalProps = {
   sentence: string;
   initialFocus: string;
   initialFocusText: string;
-  initialTranslation: string;
   initialAnalysis: string;
   loading?: boolean;
   error?: string;
@@ -1447,7 +1414,7 @@ type PatternAnalysisModalProps = {
 };
 
 export function PatternAnalysisModal(props: PatternAnalysisModalProps) {
-  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialTranslation}|${props.initialAnalysis}`;
+  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialAnalysis}`;
   return <PatternAnalysisModalInner key={key} {...props} />;
 }
 
@@ -1455,7 +1422,6 @@ function PatternAnalysisModalInner({
   sentence,
   initialFocus,
   initialFocusText,
-  initialTranslation,
   initialAnalysis,
   loading = false,
   error,
@@ -1465,12 +1431,11 @@ function PatternAnalysisModalInner({
 }: PatternAnalysisModalProps) {
   const [focusInput, setFocusInput] = useState(initialFocus);
   const [focusText, setFocusText] = useState(initialFocusText);
-  const [translation, setTranslation] = useState(initialTranslation);
   const [analysis, setAnalysis] = useState(initialAnalysis);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [localError, setLocalError] = useState('');
-  const hasResult = !loading && (initialAnalysis.trim() !== '' || initialTranslation.trim() !== '');
+  const hasResult = !loading && initialAnalysis.trim() !== '';
 
   function startAnalysis() {
     if (loading || busy) return;
@@ -1481,17 +1446,15 @@ function PatternAnalysisModalInner({
 
   async function submit() {
     if (busy || loading || done || !hasResult) return;
-    const cleanTranslation = translation.trim();
     const cleanAnalysis = analysis.trim();
-    if (!cleanTranslation && !cleanAnalysis) {
-      setLocalError('缺少参考翻译或句式框架分析');
+    if (!cleanAnalysis) {
+      setLocalError('请填写句式框架分析');
       return;
     }
     setBusy(true);
     setLocalError('');
     try {
       await onAdd({
-        translation: cleanTranslation,
         analysis: cleanAnalysis,
         focusText: focusText.trim() || null,
       });
@@ -1594,17 +1557,6 @@ function PatternAnalysisModalInner({
                 />
                 <div className="hint">阅读器中会在原句里高亮这段文字，可手动修改或清空。</div>
               </div>
-              <div className="field mt-12">
-                <label htmlFor="pattern-analysis-translation">参考翻译</label>
-                <textarea
-                  id="pattern-analysis-translation"
-                  className="textarea"
-                  rows={3}
-                  value={translation}
-                  onChange={(e) => setTranslation(e.target.value)}
-                  placeholder="参考翻译…"
-                />
-              </div>
               <MarkdownExplanationField
                 id="pattern-analysis-explanation"
                 label="句式框架分析"
@@ -1655,7 +1607,6 @@ type PatternAnalysisNoteModalProps = {
   onSave: (input: {
     focus: string;
     focusText: string | null;
-    translation: string | null;
     analysis: string;
   }) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -1676,7 +1627,6 @@ export function PatternAnalysisNoteModal({
 }: PatternAnalysisNoteModalProps) {
   const [focus, setFocus] = useState(item.focus);
   const [focusText, setFocusText] = useState(item.focusText ?? '');
-  const [translation, setTranslation] = useState(item.translation ?? '');
   const [analysis, setAnalysis] = useState(item.analysis);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1695,7 +1645,6 @@ export function PatternAnalysisNoteModal({
       await onSave({
         focus: focus.trim(),
         focusText: focusText.trim() || null,
-        translation: translation.trim() || null,
         analysis: cleanAnalysis,
       });
       onClose();
@@ -1799,17 +1748,6 @@ export function PatternAnalysisNoteModal({
               maxLength={2000}
               onChange={(e) => setFocusText(e.target.value)}
               placeholder="原句中被高亮的片段；留空则不高亮"
-            />
-          </div>
-          <div className="field mt-12">
-            <label htmlFor="pattern-analysis-note-translation">参考翻译</label>
-            <textarea
-              id="pattern-analysis-note-translation"
-              className="textarea"
-              rows={3}
-              value={translation}
-              onChange={(e) => setTranslation(e.target.value)}
-              placeholder="参考翻译…"
             />
           </div>
           <MarkdownExplanationField

@@ -306,14 +306,12 @@ describe('sentence notes with second-level cohesions', () => {
 
   it('stores focused tense analyses as independent notebook entries', async () => {
     const text = 'The company said its systems were breached in an incident.';
-    const translation = '公司说其系统在一次事件中遭到入侵。';
     const analysis = '**为什么要用：一般过去时**\n- said 是过去式，were breached 是被动语态。';
 
     const created = await saveTenseAnalysis(userA, {
       contentId: contentA,
       text,
       focus: '一般过去时',
-      translation,
       analysis,
       context: `Context for ${text}`,
     });
@@ -326,7 +324,6 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '一般过去时',
-      translation,
       analysis: `${analysis}\n- 补充说明`,
     });
     expect(again.id).toBe(created.id);
@@ -338,7 +335,6 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '被动语态',
-      translation,
       analysis: '**为什么要用：被动语态**\n- 系统是动作的承受者。',
     });
     expect(passive.id).not.toBe(created.id);
@@ -390,14 +386,12 @@ describe('sentence notes with second-level cohesions', () => {
 
   it('stores focused sentence pattern analyses as independent notebook entries', async () => {
     const text = 'The company said its systems were breached in an incident.';
-    const translation = '公司说其系统在一次事件中遭到入侵。';
     const analysis = '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause';
 
     const created = await savePatternAnalysis(userA, {
       contentId: contentA,
       text,
       focus: '定语从句',
-      translation,
       analysis,
       context: `Context for ${text}`,
     });
@@ -410,7 +404,6 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '定语从句',
-      translation,
       analysis: `${analysis}\n- 补充说明`,
     });
     expect(again.id).toBe(created.id);
@@ -422,7 +415,6 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '强调句',
-      translation,
       analysis: '**句式框架：强调句**\n- It is/was ... that ...',
     });
     expect(emphatic.id).not.toBe(created.id);
@@ -452,7 +444,6 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '一般过去时',
-      translation,
       analysis: '**为什么要用：一般过去时**\n- said / were breached',
     });
     const notebookAfter = await listNotebook(userA);

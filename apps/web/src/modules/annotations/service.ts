@@ -1252,7 +1252,6 @@ export async function analyzeSentenceTense(
     sentence,
     focus,
     focusText: tense.focusText,
-    translation: tense.translation,
     analysis: tense.analysis,
   };
   cacheSentenceTense(cacheKey, result);
@@ -1305,7 +1304,6 @@ export async function analyzeSentencePattern(
     sentence,
     focus,
     focusText: pattern.focusText,
-    translation: pattern.translation,
     analysis: pattern.analysis,
   };
   cacheSentencePattern(cacheKey, result);
@@ -1319,7 +1317,6 @@ const tenseItemSelect = {
   text: tenseItems.text,
   focus: tenseItems.focus,
   focusText: tenseItems.focusText,
-  translation: tenseItems.translation,
   analysis: tenseItems.analysis,
   context: tenseItems.context,
   sourceTitle: tenseItems.sourceTitle,
@@ -1338,13 +1335,6 @@ function normalizeTenseAnalysis(raw: string): string {
   return clean;
 }
 
-function normalizeTenseTranslation(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const clean = raw.replace(/\r\n/g, '\n').trim();
-  if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
-  return clean || null;
-}
-
 /**
  * Saves a focused tense analysis as an independent notebook entry. Repeating
  * the same sentence + focus updates the existing entry instead of duplicating.
@@ -1356,7 +1346,6 @@ export async function saveTenseAnalysis(
     text: string;
     focus?: string;
     focusText?: string | null;
-    translation?: string | null;
     analysis: string;
     context?: string;
   },
@@ -1367,7 +1356,6 @@ export async function saveTenseAnalysis(
   const focus = normalizeTenseFocus(input.focus);
   const focusText = normalizeFocusText(input.focusText, text);
   const analysis = normalizeTenseAnalysis(input.analysis);
-  const translation = normalizeTenseTranslation(input.translation);
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
@@ -1388,16 +1376,15 @@ export async function saveTenseAnalysis(
     if (existing) {
       if (
         existing.analysis !== analysis ||
-        existing.translation !== translation ||
         existing.focusText !== focusText ||
         (existing.context ?? '') !== context
       ) {
         await tx
           .update(tenseItems)
-          .set({ analysis, translation, focusText, context, updatedAt: new Date() })
+          .set({ analysis, focusText, context, updatedAt: new Date() })
           .where(and(eq(tenseItems.id, existing.id), eq(tenseItems.userId, userId)));
       }
-      return { ...existing, analysis, translation, focusText, context, existed: true };
+      return { ...existing, analysis, focusText, context, existed: true };
     }
 
     const sentence = await ensureParentSentence(tx, userId, content, {
@@ -1414,7 +1401,6 @@ export async function saveTenseAnalysis(
         text,
         focus,
         focusText,
-        translation,
         analysis,
         context,
         sourceTitle: content.title,
@@ -1433,12 +1419,11 @@ export async function saveTenseAnalysis(
 export async function updateTenseAnalysis(
   userId: string,
   id: string,
-  input: { focus?: string; focusText?: string | null; translation?: string | null; analysis?: string },
+  input: { focus?: string; focusText?: string | null; analysis?: string },
 ) {
   if (
     input.focus === undefined &&
     input.focusText === undefined &&
-    input.translation === undefined &&
     input.analysis === undefined
   ) {
     throw new Error('没有可保存的修改');
@@ -1446,8 +1431,6 @@ export async function updateTenseAnalysis(
   const focus = input.focus === undefined ? undefined : normalizeTenseFocus(input.focus);
   const analysis =
     input.analysis === undefined ? undefined : normalizeTenseAnalysis(input.analysis);
-  const translation =
-    input.translation === undefined ? undefined : normalizeTenseTranslation(input.translation);
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
       .select({ id: tenseItems.id, text: tenseItems.text })
@@ -1462,7 +1445,6 @@ export async function updateTenseAnalysis(
       .set({
         ...(focus !== undefined ? { focus } : {}),
         ...(focusText !== undefined ? { focusText } : {}),
-        ...(translation !== undefined ? { translation } : {}),
         ...(analysis !== undefined ? { analysis } : {}),
         updatedAt: new Date(),
       })
@@ -1491,7 +1473,6 @@ const patternItemSelect = {
   text: patternItems.text,
   focus: patternItems.focus,
   focusText: patternItems.focusText,
-  translation: patternItems.translation,
   analysis: patternItems.analysis,
   context: patternItems.context,
   sourceTitle: patternItems.sourceTitle,
@@ -1510,13 +1491,6 @@ function normalizePatternAnalysis(raw: string): string {
   return clean;
 }
 
-function normalizePatternTranslation(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const clean = raw.replace(/\r\n/g, '\n').trim();
-  if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
-  return clean || null;
-}
-
 /**
  * Saves a focused sentence-pattern analysis as an independent notebook entry.
  * Repeating the same sentence + focus updates the existing entry instead of
@@ -1529,7 +1503,6 @@ export async function savePatternAnalysis(
     text: string;
     focus?: string;
     focusText?: string | null;
-    translation?: string | null;
     analysis: string;
     context?: string;
   },
@@ -1540,7 +1513,6 @@ export async function savePatternAnalysis(
   const focus = normalizePatternFocus(input.focus);
   const focusText = normalizeFocusText(input.focusText, text);
   const analysis = normalizePatternAnalysis(input.analysis);
-  const translation = normalizePatternTranslation(input.translation);
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
@@ -1561,16 +1533,15 @@ export async function savePatternAnalysis(
     if (existing) {
       if (
         existing.analysis !== analysis ||
-        existing.translation !== translation ||
         existing.focusText !== focusText ||
         (existing.context ?? '') !== context
       ) {
         await tx
           .update(patternItems)
-          .set({ analysis, translation, focusText, context, updatedAt: new Date() })
+          .set({ analysis, focusText, context, updatedAt: new Date() })
           .where(and(eq(patternItems.id, existing.id), eq(patternItems.userId, userId)));
       }
-      return { ...existing, analysis, translation, focusText, context, existed: true };
+      return { ...existing, analysis, focusText, context, existed: true };
     }
 
     const sentence = await ensureParentSentence(tx, userId, content, {
@@ -1587,7 +1558,6 @@ export async function savePatternAnalysis(
         text,
         focus,
         focusText,
-        translation,
         analysis,
         context,
         sourceTitle: content.title,
@@ -1606,12 +1576,11 @@ export async function savePatternAnalysis(
 export async function updatePatternAnalysis(
   userId: string,
   id: string,
-  input: { focus?: string; focusText?: string | null; translation?: string | null; analysis?: string },
+  input: { focus?: string; focusText?: string | null; analysis?: string },
 ) {
   if (
     input.focus === undefined &&
     input.focusText === undefined &&
-    input.translation === undefined &&
     input.analysis === undefined
   ) {
     throw new Error('没有可保存的修改');
@@ -1619,8 +1588,6 @@ export async function updatePatternAnalysis(
   const focus = input.focus === undefined ? undefined : normalizePatternFocus(input.focus);
   const analysis =
     input.analysis === undefined ? undefined : normalizePatternAnalysis(input.analysis);
-  const translation =
-    input.translation === undefined ? undefined : normalizePatternTranslation(input.translation);
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
       .select({ id: patternItems.id, text: patternItems.text })
@@ -1635,7 +1602,6 @@ export async function updatePatternAnalysis(
       .set({
         ...(focus !== undefined ? { focus } : {}),
         ...(focusText !== undefined ? { focusText } : {}),
-        ...(translation !== undefined ? { translation } : {}),
         ...(analysis !== undefined ? { analysis } : {}),
         updatedAt: new Date(),
       })

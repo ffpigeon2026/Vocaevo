@@ -157,7 +157,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     const q = sentenceQuery.trim().toLowerCase();
     if (!q) return data.tenseAnalyses;
     return data.tenseAnalyses.filter((item) =>
-      `${item.text} ${item.focus} ${item.translation ?? ''} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
+      `${item.text} ${item.focus} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
@@ -167,7 +167,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     const q = sentenceQuery.trim().toLowerCase();
     if (!q) return data.patternAnalyses;
     return data.patternAnalyses.filter((item) =>
-      `${item.text} ${item.focus} ${item.translation ?? ''} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
+      `${item.text} ${item.focus} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
@@ -315,7 +315,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function saveTenseNote(
     id: string,
-    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; analysis: string },
   ) {
     await clientFetch(`/api/tense-analyses/${id}`, {
       method: 'PATCH',
@@ -334,7 +334,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function savePatternNote(
     id: string,
-    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; analysis: string },
   ) {
     await clientFetch(`/api/pattern-analyses/${id}`, {
       method: 'PATCH',
@@ -653,12 +653,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                         <div>为什么要用：{item.focus}</div>
                       </div>
                     ) : null}
-                    {item.translation ? (
-                      <div className="sentence-note-trans">
-                        <div className="k">译文</div>
-                        {item.translation}
-                      </div>
-                    ) : null}
                     <div className="sentence-note-explain">
                       <div className="k">时态分析</div>
                       <Markdown text={item.analysis} />
@@ -691,12 +685,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     <div className="sentence-note-explain">
                       <div className="k">句式焦点</div>
                       <div>句式框架：{item.focus}</div>
-                    </div>
-                  ) : null}
-                  {item.translation ? (
-                    <div className="sentence-note-trans">
-                      <div className="k">译文</div>
-                      {item.translation}
                     </div>
                   ) : null}
                   <div className="sentence-note-explain">

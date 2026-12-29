@@ -72,13 +72,11 @@ const sentenceExplanationSchema = z.object({
 });
 
 const tenseAnalysisSchema = z.object({
-  translation: flexibleText('\n', true),
   analysis: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
 
 const patternAnalysisSchema = z.object({
-  translation: flexibleText('\n', true),
   analysis: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
@@ -557,7 +555,6 @@ export async function explainSentenceDetailed(
 }
 
 export type SentenceTenseAnalysis = {
-  translation: string;
   analysis: string;
   focusText: string | null;
 };
@@ -596,7 +593,6 @@ export async function analyzeSentenceTenseDetailed(
   if (!result.ok) return { tense: null, failure: result.failure };
   return {
     tense: {
-      translation: result.data.translation,
       analysis: result.data.analysis,
       focusText: normalizeFocusText(result.data.focusText, sentence),
     },
@@ -605,7 +601,6 @@ export async function analyzeSentenceTenseDetailed(
 }
 
 export type SentencePatternAnalysis = {
-  translation: string;
   analysis: string;
   focusText: string | null;
 };
@@ -644,7 +639,6 @@ export async function analyzeSentencePatternDetailed(
   if (!result.ok) return { pattern: null, failure: result.failure };
   return {
     pattern: {
-      translation: result.data.translation,
       analysis: result.data.analysis,
       focusText: normalizeFocusText(result.data.focusText, sentence),
     },

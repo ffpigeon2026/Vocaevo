@@ -122,7 +122,6 @@ type TenseAnalysisState = {
   focusText: string;
   loading: boolean;
   error: string;
-  translation: string;
   analysis: string;
 };
 type PatternAnalysisState = {
@@ -132,7 +131,6 @@ type PatternAnalysisState = {
   focusText: string;
   loading: boolean;
   error: string;
-  translation: string;
   analysis: string;
 };
 type CohesionPopoverState = {
@@ -1128,7 +1126,7 @@ export function ReaderClient({
 
   async function saveTenseNote(
     id: string,
-    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; analysis: string },
   ) {
     await clientFetch(`/api/tense-analyses/${id}`, {
       method: 'PATCH',
@@ -1368,7 +1366,6 @@ export function ReaderClient({
         focusText: result.focusText ?? '',
         loading: false,
         error: '',
-        translation: result.translation,
         analysis: result.analysis,
       });
     } catch (err) {
@@ -1397,7 +1394,6 @@ export function ReaderClient({
       focusText: '',
       loading: false,
       error: '',
-      translation: '',
       analysis: '',
     });
   }
@@ -1411,7 +1407,6 @@ export function ReaderClient({
       focusText: '',
       loading: true,
       error: '',
-      translation: '',
       analysis: '',
     });
     void requestTenseAnalysis(sentence, context, focus);
@@ -1434,7 +1429,6 @@ export function ReaderClient({
           context,
           focus,
           focusText: draft.focusText,
-          translation: draft.translation,
           analysis: draft.analysis,
         }),
       });
@@ -1460,7 +1454,6 @@ export function ReaderClient({
         focusText: result.focusText ?? '',
         loading: false,
         error: '',
-        translation: result.translation,
         analysis: result.analysis,
       });
     } catch (err) {
@@ -1489,7 +1482,6 @@ export function ReaderClient({
       focusText: '',
       loading: false,
       error: '',
-      translation: '',
       analysis: '',
     });
   }
@@ -1503,7 +1495,6 @@ export function ReaderClient({
       focusText: '',
       loading: true,
       error: '',
-      translation: '',
       analysis: '',
     });
     void requestPatternAnalysis(sentence, context, focus);
@@ -1526,7 +1517,6 @@ export function ReaderClient({
           context,
           focus,
           focusText: draft.focusText,
-          translation: draft.translation,
           analysis: draft.analysis,
         }),
       });
@@ -1539,7 +1529,7 @@ export function ReaderClient({
 
   async function savePatternNote(
     id: string,
-    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; analysis: string },
   ) {
     await clientFetch(`/api/pattern-analyses/${id}`, {
       method: 'PATCH',
@@ -2788,7 +2778,6 @@ export function ReaderClient({
           sentence={tenseAnalysis.sentence}
           initialFocus={tenseAnalysis.focus}
           initialFocusText={tenseAnalysis.focusText}
-          initialTranslation={tenseAnalysis.translation}
           initialAnalysis={tenseAnalysis.analysis}
           loading={tenseAnalysis.loading}
           error={tenseAnalysis.error}
@@ -2803,7 +2792,6 @@ export function ReaderClient({
           sentence={patternAnalysis.sentence}
           initialFocus={patternAnalysis.focus}
           initialFocusText={patternAnalysis.focusText}
-          initialTranslation={patternAnalysis.translation}
           initialAnalysis={patternAnalysis.analysis}
           loading={patternAnalysis.loading}
           error={patternAnalysis.error}

@@ -25,7 +25,6 @@ describe('sentence tense analysis via LLM', () => {
       };
       sentMessages = body.messages;
       return llmResponse({
-        translation: '公司说其系统在一次事件中遭到入侵。',
         analysis: '**一般过去时**：said 表示过去的陈述。\n- were breached 是被动语态。',
         focusText: 'were breached',
       });
@@ -41,7 +40,6 @@ describe('sentence tense analysis via LLM', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.failure).toBeNull();
     expect(result.tense).toEqual({
-      translation: '公司说其系统在一次事件中遭到入侵。',
       analysis: '**一般过去时**：said 表示过去的陈述。\n- were breached 是被动语态。',
       focusText: 'were breached',
     });
@@ -63,7 +61,7 @@ describe('sentence tense analysis via LLM', () => {
         messages: Array<{ role: string; content: string }>;
       };
       sentMessages = body.messages;
-      return llmResponse({ translation: '译文', analysis: '**为什么要用：这句话中的时态结构**' });
+      return llmResponse({ analysis: '**为什么要用：这句话中的时态结构**' });
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -87,7 +85,7 @@ describe('sentence tense analysis via LLM', () => {
 
   it('reports unusable model JSON as a failure', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
-    const fetchMock = vi.fn(async () => llmResponse({ translation: '', analysis: '' }));
+    const fetchMock = vi.fn(async () => llmResponse({ analysis: '' }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await analyzeSentenceTenseDetailed(

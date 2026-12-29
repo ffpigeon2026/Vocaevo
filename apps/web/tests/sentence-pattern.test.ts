@@ -25,7 +25,6 @@ describe('sentence pattern analysis via LLM', () => {
       };
       sentMessages = body.messages;
       return llmResponse({
-        translation: '公司说其系统在一次事件中遭到入侵。',
         analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
         focusText: 'its systems were breached',
       });
@@ -41,7 +40,6 @@ describe('sentence pattern analysis via LLM', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.failure).toBeNull();
     expect(result.pattern).toEqual({
-      translation: '公司说其系统在一次事件中遭到入侵。',
       analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
       focusText: 'its systems were breached',
     });
@@ -59,7 +57,7 @@ describe('sentence pattern analysis via LLM', () => {
         messages: Array<{ role: string; content: string }>;
       };
       sentMessages = body.messages;
-      return llmResponse({ translation: '译文', analysis: '**句式框架：这句话的句式框架**' });
+      return llmResponse({ analysis: '**句式框架：这句话的句式框架**' });
     });
     vi.stubGlobal('fetch', fetchMock);
 
@@ -83,7 +81,7 @@ describe('sentence pattern analysis via LLM', () => {
 
   it('reports unusable model JSON as a failure', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
-    const fetchMock = vi.fn(async () => llmResponse({ translation: '', analysis: '' }));
+    const fetchMock = vi.fn(async () => llmResponse({ analysis: '' }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await analyzeSentencePatternDetailed(

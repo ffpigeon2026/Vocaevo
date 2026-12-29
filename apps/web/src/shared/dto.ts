@@ -99,7 +99,6 @@ export type SentenceTenseAnalysisDto = {
   sentence: string;
   focus: string;
   focusText: string | null;
-  translation: string;
   analysis: string;
 };
 
@@ -107,7 +106,6 @@ export type SentencePatternAnalysisDto = {
   sentence: string;
   focus: string;
   focusText: string | null;
-  translation: string;
   analysis: string;
 };
 
@@ -231,7 +229,6 @@ export type NotebookTenseAnalysisDto = {
   text: string;
   focus: string;
   focusText: string | null;
-  translation: string | null;
   analysis: string;
   context: string | null;
   sourceTitle: string | null;
@@ -246,7 +243,6 @@ export type NotebookPatternAnalysisDto = {
   text: string;
   focus: string;
   focusText: string | null;
-  translation: string | null;
   analysis: string;
   context: string | null;
   sourceTitle: string | null;
