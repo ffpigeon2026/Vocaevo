@@ -15,6 +15,7 @@ import {
   type SentenceChildKind,
 } from '@/components/SentenceNotes';
 import { Markdown } from '@/components/Markdown';
+import { hasSentenceUnderstanding } from '@/shared/sentence-understanding';
 import { TagPicker } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import type {
@@ -117,15 +118,20 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     });
   }, [data.words, statusFilter, wordQuery]);
 
+  const sentenceUnderstandings = useMemo(
+    () => data.sentences.filter(hasSentenceUnderstanding),
+    [data.sentences],
+  );
+
   const filteredSentences = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return data.sentences;
-    return data.sentences.filter((sentence) =>
+    if (!q) return sentenceUnderstandings;
+    return sentenceUnderstandings.filter((sentence) =>
       `${sentence.text} ${sentence.translation ?? ''} ${sentence.explanation ?? ''} ${sentence.sourceTitle ?? ''} ${sentence.tags.map((tag) => tag.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
-  }, [data.sentences, sentenceQuery]);
+  }, [sentenceUnderstandings, sentenceQuery]);
 
   const filteredCohesionEntries = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
@@ -441,7 +447,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 className={`tab${sentenceCategory === 'sentences' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('sentences')}
               >
-                句子理解 <span className="badge">{data.sentences.length}</span>
+                句子理解 <span className="badge">{sentenceUnderstandings.length}</span>
               </button>
               <button
                 type="button"
@@ -495,7 +501,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           </div>
 
           {sentenceCategory === 'sentences' ? (
-            data.sentences.length === 0 ? (
+            sentenceUnderstandings.length === 0 ? (
               <div className="card card-pad lib-empty">暂无内容</div>
             ) : filteredSentences.length === 0 ? (
               <div className="card card-pad lib-empty">没有符合条件的内容</div>

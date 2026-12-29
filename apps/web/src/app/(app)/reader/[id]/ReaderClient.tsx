@@ -1556,6 +1556,35 @@ export function ReaderClient({
     router.refresh();
   }
 
+  async function refreshExistingWord() {
+    if (!wordPreview?.existing || wordPreview.saving) return;
+    const wordId = wordPreview.existing.id;
+    setWordPreview({ ...wordPreview, saving: true, error: '' });
+    try {
+      const updated = await clientFetch<NonNullable<WordPreviewDto['existing']>>(
+        `/api/words/${wordId}/refresh`,
+        { method: 'POST' },
+      );
+      setWordPreview((current) =>
+        current && current.existing
+          ? { ...current, saving: false, existing: updated, error: '' }
+          : current,
+      );
+      toast('已用 AI 更新词条释义');
+      router.refresh();
+    } catch (err) {
+      setWordPreview((current) =>
+        current
+          ? {
+              ...current,
+              saving: false,
+              error: err instanceof Error ? err.message : '重新查词失败',
+            }
+          : current,
+      );
+    }
+  }
+
   async function addWordFromPreview() {
     if (!wordPreview || wordPreview.existing || wordPreview.loading || wordPreview.saving) return;
     setWordPreview((current) =>
@@ -2230,6 +2259,16 @@ export function ReaderClient({
               ) : null}
               <div className="modal-foot" style={{ padding: '16px 0 0' }}>
                 <span style={{ marginRight: 'auto' }} />
+                {wordPreview.existing ? (
+                  <button
+                    type="button"
+                    className="btn btn-soft"
+                    disabled={wordPreview.saving}
+                    onClick={() => void refreshExistingWord()}
+                  >
+                    {wordPreview.saving ? '查询中…' : '重新 AI 查词'}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-ghost"

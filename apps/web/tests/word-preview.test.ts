@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import postgres from 'postgres';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as schema from '@/db/schema';
 import { cards, contents, lexiconItems, reviews, users } from '@/db/schema';
-import { addWord, previewWord } from '@/modules/annotations/service';
+import { addWord, previewWord, refreshWord } from '@/modules/annotations/service';
 
 const ownerSql = postgres(
   process.env.MIGRATION_DATABASE_URL ?? 'postgres://vocaevo:vocaevo_owner_pass@localhost:5432/vocaevo',
@@ -44,7 +44,7 @@ describe('word preview before adding to lexicon', () => {
     await ownerSql.end();
   });
 
-  it('returns lookup data without saving a lexicon item or review cards, then reuses it when added', async () => {
+  it('returns lookup data without saving a lexicon item or review cards, then reuses the saved word when added', async () => {
     const preview = await previewWord(userA, {
       contentId: contentA,
       word: '  plateau ',
@@ -98,5 +98,99 @@ describe('word preview before adding to lexicon', () => {
     await expect(
       previewWord(userB, { contentId: contentA, word: 'plateau' }),
     ).rejects.toThrow('文章不存在');
+  });
+
+  it('does not cache fallback lookups, retries AI next time, and can refresh a saved fallback word', async () => {
+    const previousApiKey = process.env.DEEPSEEK_API_KEY;
+    process.env.DEEPSEEK_API_KEY = 'test-key';
+    let mode: 'fail' | 'ok' = 'fail';
+    const aiLookup = {
+      word: 'probe',
+      phonetic: '/prəʊb/',
+      pos: 'n.',
+      definition: 'AI 探测；探针',
+      level: 'CET6',
+      sense: '语境中的探测',
+      example: 'The probe recovered.',
+      collocations: 'space probe',
+    };
+    const fetchMock = vi.fn(async () => {
+      if (mode === 'fail') {
+        return new Response(JSON.stringify({ error: { message: 'temporary outage' } }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: JSON.stringify(aiLookup) } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const extraContentId = randomUUID();
+    try {
+      await ownerDb.insert(contents).values({
+        id: extraContentId,
+        userId: userA,
+        title: 'Cache article',
+        publishedDate: '2026-12-28',
+        body: 'A probe failed then recovered.',
+      });
+
+      // AI failure returns the local fallback but must not be cached.
+      const first = await previewWord(userA, {
+        contentId: extraContentId,
+        word: 'probe',
+        context: 'A probe failed then recovered.',
+      });
+      expect(first.lookup).toMatchObject({ source: 'demo' });
+      expect(first.lookup?.definition).toContain('本地演示释义');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      mode = 'ok';
+      const second = await previewWord(userA, {
+        contentId: extraContentId,
+        word: 'probe',
+        context: 'A probe failed then recovered.',
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(second.lookup).toMatchObject({
+        source: 'ai',
+        definition: 'AI 探测；探针',
+        level: 'CET6',
+      });
+
+      // Saving while AI is down marks the word pending instead of locking in
+      // the fallback definition, and refreshWord repairs it later.
+      mode = 'fail';
+      const savedDuringOutage = await addWord(userA, {
+        contentId: extraContentId,
+        word: 'probe outage',
+        context: 'A probe outage happened.',
+      });
+      const [pendingRow] = await ownerDb
+        .select()
+        .from(lexiconItems)
+        .where(eq(lexiconItems.id, savedDuringOutage.id));
+      expect(pendingRow?.level).toBe('待 AI 标注');
+      expect(pendingRow?.definition).toContain('本地演示释义');
+
+      mode = 'ok';
+      const refreshed = await refreshWord(userA, savedDuringOutage.id);
+      expect(refreshed).toMatchObject({
+        id: savedDuringOutage.id,
+        lemma: 'probe outage',
+        definition: 'AI 探测；探针',
+        level: 'CET6',
+        status: 'learning',
+      });
+      await expect(refreshWord(userB, savedDuringOutage.id)).rejects.toThrow('词条不存在');
+    } finally {
+      vi.unstubAllGlobals();
+      if (previousApiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+      else process.env.DEEPSEEK_API_KEY = previousApiKey;
+    }
   });
 });

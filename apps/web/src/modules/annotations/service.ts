@@ -30,6 +30,9 @@ import {
   type WordLookup,
 } from '@/modules/llm/gateway';
 import { writeRuntimeLog } from '@/modules/logs/service';
+
+const WORD_PENDING_LEVEL = '待 AI 标注';
+const WORD_LOCAL_FALLBACK_MARKER = '本地演示释义';
 import { resolvePrompt } from '@/modules/prompts/service';
 import {
   isValidSegmentation,
@@ -185,6 +188,32 @@ function cacheWordPreview(key: string, lookup: WordLookup): void {
   previewLookupCache.set(key, { lookup, expiresAt: Date.now() + PREVIEW_LOOKUP_TTL_MS });
 }
 
+function isPendingLexiconWord(row: {
+  level: string | null;
+  definition: string | null;
+}): boolean {
+  return (
+    row.level === WORD_PENDING_LEVEL ||
+    !row.definition ||
+    row.definition.includes(WORD_LOCAL_FALLBACK_MARKER)
+  );
+}
+
+function toReaderWord(row: typeof lexiconItems.$inferSelect): ReaderWordDto {
+  return {
+    id: row.id,
+    lemma: row.lemma,
+    definition: row.definition,
+    phonetic: row.phonetic,
+    pos: row.pos,
+    status: row.status,
+    level: row.level,
+    userDefinition: row.userDefinition,
+    note: row.note,
+    encounterCount: row.encounterCount,
+  };
+}
+
 export type WordPreviewResult = {
   word: string;
   context: string;
@@ -222,22 +251,34 @@ export async function previewWord(
   });
   const context = input.context?.trim() || found.content.body.slice(0, 200);
   if (found.existing) {
-    const row = found.existing;
+    let row = found.existing;
+    // A word saved while the AI API was failing may still carry the local
+    // fallback definition. Retry it transparently now that the API is back.
+    if (isPendingLexiconWord(row)) {
+      const prompt = await resolvePrompt(userId, 'word_lookup');
+      const { lookup, failure } = await lookupWordDetailed(clean, context, prompt);
+      if (!failure && lookup.source === 'ai') {
+        const updated = await withUserTx(userId, async (tx) => {
+          const [next] = await tx
+            .update(lexiconItems)
+            .set({
+              phonetic: lookup.phonetic || row.phonetic,
+              pos: lookup.pos || row.pos,
+              definition: lookup.definition,
+              level: lookup.level || '通用',
+              updatedAt: new Date(),
+            })
+            .where(and(eq(lexiconItems.id, row.id), eq(lexiconItems.userId, userId)))
+            .returning();
+          return next ?? null;
+        });
+        if (updated) row = updated;
+      }
+    }
     return {
       word: clean,
       context,
-      existing: {
-        id: row.id,
-        lemma: row.lemma,
-        definition: row.definition,
-        phonetic: row.phonetic,
-        pos: row.pos,
-        status: row.status,
-        level: row.level,
-        userDefinition: row.userDefinition,
-        note: row.note,
-        encounterCount: row.encounterCount,
-      },
+      existing: toReaderWord(row),
       lookup: null,
     };
   }
@@ -245,7 +286,7 @@ export async function previewWord(
   const prompt = await resolvePrompt(userId, 'word_lookup');
   const key = previewCacheKey(userId, input.contentId, clean, context, prompt.version);
   const cached = previewLookupCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > Date.now() && cached.lookup.source === 'ai') {
     return { word: clean, context, existing: null, lookup: cached.lookup };
   }
   const { lookup, failure } = await lookupWordDetailed(clean, context, prompt);
@@ -264,7 +305,11 @@ export async function previewWord(
       },
     });
   }
-  cacheWordPreview(key, lookup);
+  // Only cache successful AI lookups. Fallback/demo results must be retried
+  // on the next lookup so a transient AI outage never sticks.
+  if (!failure && lookup.source === 'ai') {
+    cacheWordPreview(key, lookup);
+  }
   return { word: clean, context, existing: null, lookup };
 }
 
@@ -311,7 +356,11 @@ export async function addWord(
   const cachedPreview = previewLookupCache.get(cacheKey);
   let lookedUp: WordLookup;
   let lookupFailure: LlmFailure | null = null;
-  if (cachedPreview && cachedPreview.expiresAt > Date.now()) {
+  if (
+    cachedPreview &&
+    cachedPreview.expiresAt > Date.now() &&
+    cachedPreview.lookup.source === 'ai'
+  ) {
     lookedUp = cachedPreview.lookup;
     previewLookupCache.delete(cacheKey);
   } else {
@@ -335,6 +384,12 @@ export async function addWord(
     });
   }
   const now = new Date();
+  // When an API key is configured but the lookup degraded to a fallback
+  // definition, mark the word as pending so AI backfill (or opening it again)
+  // refreshes it once the API recovers. Missing-key demo mode keeps fallback.
+  const pendingFallback =
+    lookedUp.source !== 'ai' &&
+    (!lookupFailure || lookupFailure.code !== 'missing_api_key');
   return withUserTx(userId, async (tx) => {
     const [item] = await tx
       .insert(lexiconItems)
@@ -345,7 +400,7 @@ export async function addWord(
         phonetic: lookedUp.phonetic,
         pos: lookedUp.pos,
         definition: lookedUp.definition,
-        level: lookedUp.level,
+        level: pendingFallback ? WORD_PENDING_LEVEL : lookedUp.level,
         status: 'learning',
         context,
         sourceTitle: content.title,
@@ -377,6 +432,74 @@ export async function addWord(
     }
     return { id: item.id, existed: false };
   });
+}
+
+/**
+ * Re-runs the AI lookup for an already saved word and updates its generated
+ * fields (keeping user notes and status untouched). Used by the "重新 AI 查词"
+ * action so a word saved during an AI outage can be repaired.
+ */
+export async function refreshWord(userId: string, id: string): Promise<ReaderWordDto> {
+  const row = await withUserTx(userId, async (tx) => {
+    const [found] = await tx
+      .select()
+      .from(lexiconItems)
+      .where(and(eq(lexiconItems.id, id), eq(lexiconItems.userId, userId)))
+      .limit(1);
+    return found ?? null;
+  });
+  if (!row) throw new Error('词条不存在');
+  const prompt = await resolvePrompt(userId, 'word_lookup');
+  const context = row.context?.trim() || row.sourceTitle?.trim() || row.lemma;
+  const { lookup, failure } = await lookupWordDetailed(row.lemma, context, prompt);
+  if (failure || lookup.source !== 'ai') {
+    if (failure && failure.code !== 'missing_api_key') {
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ai',
+        event: 'word_refresh_failed',
+        message: `词条「${row.lemma}」重新查询 AI 释义失败：${failure.message}`,
+        details: {
+          wordId: row.id,
+          word: row.lemma,
+          reasonCode: failure.code,
+          reasonMessage: failure.message,
+          httpStatus: failure.status ?? null,
+        },
+      });
+    }
+    throw new Error(
+      failure
+        ? `AI 查词失败：${failure.message}`
+        : 'AI 未返回有效释义，请稍后重试',
+    );
+  }
+  const updated = await withUserTx(userId, async (tx) => {
+    const [next] = await tx
+      .update(lexiconItems)
+      .set({
+        phonetic: lookup.phonetic || row.phonetic,
+        pos: lookup.pos || row.pos,
+        definition: lookup.definition,
+        level: lookup.level || row.level || '通用',
+        updatedAt: new Date(),
+      })
+      .where(and(eq(lexiconItems.id, id), eq(lexiconItems.userId, userId)))
+      .returning();
+    return next ?? null;
+  });
+  if (!updated) throw new Error('词条不存在');
+  if (row.contentId) {
+    const key = previewCacheKey(
+      userId,
+      row.contentId,
+      row.lemma,
+      context,
+      prompt.version,
+    );
+    previewLookupCache.delete(key);
+  }
+  return toReaderWord(updated);
 }
 
 export async function addSentence(
