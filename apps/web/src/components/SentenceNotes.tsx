@@ -7,6 +7,7 @@ import type {
   NotebookChunkDto,
   NotebookCohesionDto,
   NotebookSegmentationDto,
+  NotebookTenseAnalysisDto,
   SentenceNoteDto,
   TagItemDto,
 } from '@/shared/dto';
@@ -289,7 +290,7 @@ function NoteTagRow({
 }: {
   tags: TagItemDto[];
   source: TagSource;
-  onEdit: () => void;
+  onEdit?: () => void;
 }) {
   return (
     <div className="row wrap gap-8" style={{ alignItems: 'center' }}>
@@ -308,9 +309,11 @@ function NoteTagRow({
           <span className="small muted">未选择标签</span>
         )}
       </div>
-      <button type="button" className="btn btn-ghost btn-sm" onClick={onEdit}>
-        调整标签
-      </button>
+      {onEdit ? (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onEdit}>
+          调整标签
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -509,17 +512,14 @@ function SentenceNoteModalInner({
               onChange={(e) => setTranslation(e.target.value)}
             />
           </div>
-          <div className="field mt-12">
-            <label htmlFor="sentence-note-explanation">句子理解（AI 解析）</label>
-            <textarea
-              id="sentence-note-explanation"
-              className="textarea"
-              rows={6}
-              value={explanation}
-              onChange={(e) => setExplanation(e.target.value)}
-              placeholder="保存到笔记本的句子理解内容会显示在这里…"
-            />
-          </div>
+          <MarkdownExplanationField
+            id="sentence-note-explanation"
+            label="句子理解（AI 解析）"
+            value={explanation}
+            onChange={setExplanation}
+            rows={6}
+            placeholder="保存到笔记本的句子理解内容会显示在这里…"
+          />
           {sentence.sourceTitle ? (
             <div className="small muted mt-8">来源：{sentence.sourceTitle}</div>
           ) : null}
@@ -712,6 +712,81 @@ function SentenceNoteModalInner({
   );
 }
 
+/**
+ * 句子理解 / 句子解析字段：内容按 Markdown 渲染（支持编辑与预览切换）。
+ * 有内容时默认显示渲染后的 Markdown，空内容时直接进入编辑。
+ */
+function MarkdownExplanationField({
+  id,
+  label,
+  value,
+  onChange,
+  rows = 6,
+  placeholder = 'AI 句子解析，支持 Markdown…',
+  emptyText = '暂无句子解析',
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  rows?: number;
+  placeholder?: string;
+  emptyText?: string;
+}) {
+  const [mode, setMode] = useState<'edit' | 'preview'>(() => (value.trim() ? 'preview' : 'edit'));
+  const editing = mode === 'edit';
+  return (
+    <div className="field mt-12">
+      <div className="field-head">
+        <label className="field-label" htmlFor={editing ? id : undefined}>
+          {label}
+        </label>
+        <div className="md-mode-toggle" role="tablist" aria-label={`${label}编辑或预览`}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={editing}
+            className={editing ? 'active' : undefined}
+            onClick={() => setMode('edit')}
+          >
+            编辑
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!editing}
+            className={!editing ? 'active' : undefined}
+            onClick={() => setMode('preview')}
+          >
+            Markdown 预览
+          </button>
+        </div>
+      </div>
+      {editing ? (
+        <textarea
+          id={id}
+          className="textarea"
+          rows={rows}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+        />
+      ) : (
+        <div className="md-preview-panel" role="tabpanel" aria-label={`${label} Markdown 预览`}>
+          {value.trim() ? (
+            <Markdown text={value} />
+          ) : (
+            <span className="md-preview-empty">{emptyText}</span>
+          )}
+        </div>
+      )}
+      <div className="hint">
+        支持 Markdown：**加粗**、*斜体*、- 列表、## 标题、`代码`、[链接](url)；可切换「编辑」修改。
+      </div>
+    </div>
+  );
+}
+
 export type SentenceUnderstandingDraft = {
   translation: string;
   explanation: string;
@@ -854,17 +929,13 @@ function SentenceUnderstandingModalInner({
                   placeholder="参考翻译…"
                 />
               </div>
-              <div className="field mt-12">
-                <label htmlFor="sentence-understanding-explanation">句子解析</label>
-                <textarea
-                  id="sentence-understanding-explanation"
-                  className="textarea"
-                  rows={7}
-                  value={explanation}
-                  onChange={(e) => setExplanation(e.target.value)}
-                  placeholder="AI 句子解析，支持 Markdown…"
-                />
-              </div>
+              <MarkdownExplanationField
+                id="sentence-understanding-explanation"
+                label="句子解析"
+                value={explanation}
+                onChange={setExplanation}
+                rows={7}
+              />
             </>
           ) : null}
           {localError ? (
@@ -917,6 +988,401 @@ function SentenceUnderstandingModalInner({
                 {busy ? '保存中…' : '保存修改'}
               </button>
             )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export type TenseAnalysisDraft = {
+  translation: string;
+  analysis: string;
+};
+
+type TenseAnalysisModalProps = {
+  sentence: string;
+  initialFocus: string;
+  initialTranslation: string;
+  initialAnalysis: string;
+  loading?: boolean;
+  error?: string;
+  onAnalyze: (focus: string) => void;
+  onAdd: (draft: TenseAnalysisDraft) => Promise<void>;
+  onClose: () => void;
+};
+
+export function TenseAnalysisModal(props: TenseAnalysisModalProps) {
+  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialTranslation}|${props.initialAnalysis}`;
+  return <TenseAnalysisModalInner key={key} {...props} />;
+}
+
+function TenseAnalysisModalInner({
+  sentence,
+  initialFocus,
+  initialTranslation,
+  initialAnalysis,
+  loading = false,
+  error,
+  onAnalyze,
+  onAdd,
+  onClose,
+}: TenseAnalysisModalProps) {
+  const [focusInput, setFocusInput] = useState(initialFocus);
+  const [translation, setTranslation] = useState(initialTranslation);
+  const [analysis, setAnalysis] = useState(initialAnalysis);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [localError, setLocalError] = useState('');
+  const hasResult = !loading && (initialAnalysis.trim() !== '' || initialTranslation.trim() !== '');
+
+  function startAnalysis() {
+    if (loading || busy) return;
+    setLocalError('');
+    setDone(false);
+    onAnalyze(focusInput.trim());
+  }
+
+  async function submit() {
+    if (busy || loading || done || !hasResult) return;
+    const cleanTranslation = translation.trim();
+    const cleanAnalysis = analysis.trim();
+    if (!cleanTranslation && !cleanAnalysis) {
+      setLocalError('缺少参考翻译或时态分析');
+      return;
+    }
+    setBusy(true);
+    setLocalError('');
+    try {
+      await onAdd({ translation: cleanTranslation, analysis: cleanAnalysis });
+      setDone(true);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : '加入笔记失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tense-analysis-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div className="modal medium" style={{ maxWidth: 640 }}>
+        <div className="modal-head">
+          <div>
+            <h3 id="tense-analysis-modal-title">
+              时态分析 <span className="badge badge-ai">AI</span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="modal-section" style={{ marginTop: 0 }}>
+            <div className="modal-section-title">原句</div>
+            <div className="sentence-explain-quote" lang="en">
+              {sentence}
+            </div>
+          </div>
+          <div className="field mt-12">
+            <label htmlFor="tense-analysis-focus">时态焦点</label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                id="tense-analysis-focus"
+                className="input"
+                value={focusInput}
+                maxLength={200}
+                disabled={loading || busy}
+                onChange={(e) => setFocusInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    startAnalysis();
+                  }
+                }}
+                placeholder="想聚焦的时态或结构，例如：现在完成时 / has been doing"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                disabled={loading || busy}
+                onClick={startAnalysis}
+                style={{ flex: 'none' }}
+              >
+                {loading ? '分析中…' : hasResult ? '重新分析' : '开始分析'}
+              </button>
+            </div>
+            <div className="hint">
+              将向 AI 提问「为什么要用：{focusInput.trim() || '这句话中的时态结构'}」，只聚焦分析该时态在句中的用法。
+            </div>
+          </div>
+          {loading ? (
+            <div className="word-preview-loading">
+              <span className="spinner" /> 正在分析句子时态…
+            </div>
+          ) : null}
+          {error ? (
+            <div className="field-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          {hasResult ? (
+            <>
+              <div className="field mt-12">
+                <label htmlFor="tense-analysis-translation">参考翻译</label>
+                <textarea
+                  id="tense-analysis-translation"
+                  className="textarea"
+                  rows={3}
+                  value={translation}
+                  onChange={(e) => setTranslation(e.target.value)}
+                  placeholder="参考翻译…"
+                />
+              </div>
+              <MarkdownExplanationField
+                id="tense-analysis-explanation"
+                label="时态分析"
+                value={analysis}
+                onChange={setAnalysis}
+                rows={8}
+                placeholder="AI 时态分析，支持 Markdown…"
+                emptyText="暂无时态分析"
+              />
+            </>
+          ) : null}
+          {localError ? (
+            <div className="field-error" role="alert">
+              {localError}
+            </div>
+          ) : null}
+          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+            <span style={{ marginRight: 'auto' }} />
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={onClose}
+            >
+              {done ? '关闭' : hasResult ? '取消' : '关闭'}
+            </button>
+            {hasResult ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={loading || busy || done}
+                onClick={() => void submit()}
+              >
+                {done ? '已加入笔记' : busy ? '加入中…' : '加入笔记'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type TenseAnalysisNoteModalProps = {
+  item: NotebookTenseAnalysisDto;
+  /** 同一句子的全部时态分析；多于一条时在弹窗顶部显示焦点切换。 */
+  items?: NotebookTenseAnalysisDto[];
+  onSelect?: (id: string) => void;
+  onSave: (input: { focus: string; translation: string | null; analysis: string }) => Promise<void>;
+  onDelete?: () => Promise<void>;
+  onEditTags?: () => void;
+  onClose: () => void;
+};
+
+export function TenseAnalysisNoteModal({
+  item,
+  items,
+  onSelect,
+  onSave,
+  onDelete,
+  onEditTags,
+  onClose,
+}: TenseAnalysisNoteModalProps) {
+  const [focus, setFocus] = useState(item.focus);
+  const [translation, setTranslation] = useState(item.translation ?? '');
+  const [analysis, setAnalysis] = useState(item.analysis);
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  async function save() {
+    if (busy || deleting) return;
+    const cleanAnalysis = analysis.trim();
+    if (!cleanAnalysis) {
+      setError('请填写时态分析');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await onSave({
+        focus: focus.trim(),
+        translation: translation.trim() || null,
+        analysis: cleanAnalysis,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!onDelete || busy || deleting) return;
+    if (!window.confirm('确定删除这条时态分析吗？')) return;
+    setDeleting(true);
+    setError('');
+    try {
+      await onDelete();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除失败');
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="tense-analysis-note-modal-title"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy && !deleting) onClose();
+      }}
+    >
+      <div className="modal medium" style={{ maxWidth: 640 }}>
+        <div className="modal-head">
+          <div>
+            <h3 id="tense-analysis-note-modal-title">
+              时态分析 <span className="badge badge-ai">AI</span>
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            disabled={busy || deleting}
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <div className="modal-section" style={{ marginTop: 0 }}>
+            <div className="modal-section-title">原句</div>
+            <div className="sentence-explain-quote" lang="en">
+              {item.text}
+            </div>
+            {items && items.length > 1 && onSelect ? (
+              <div className="row wrap gap-6" style={{ marginTop: 10 }}>
+                {items.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`chip${entry.id === item.id ? ' active' : ''}`}
+                    onClick={() => onSelect(entry.id)}
+                  >
+                    {entry.focus || '未指定焦点'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          <div className="field mt-12">
+            <label htmlFor="tense-analysis-note-focus">时态焦点</label>
+            <input
+              id="tense-analysis-note-focus"
+              className="input"
+              value={focus}
+              maxLength={200}
+              onChange={(e) => setFocus(e.target.value)}
+              placeholder="时态/结构焦点…"
+            />
+          </div>
+          <div className="field mt-12">
+            <label htmlFor="tense-analysis-note-translation">参考翻译</label>
+            <textarea
+              id="tense-analysis-note-translation"
+              className="textarea"
+              rows={3}
+              value={translation}
+              onChange={(e) => setTranslation(e.target.value)}
+              placeholder="参考翻译…"
+            />
+          </div>
+          <MarkdownExplanationField
+            id="tense-analysis-note-analysis"
+            label="分析内容"
+            value={analysis}
+            onChange={setAnalysis}
+            rows={8}
+            placeholder="时态分析，支持 Markdown…"
+            emptyText="暂无时态分析"
+          />
+          <div className="modal-section">
+            <NoteTagRow
+              tags={item.tags}
+              source={item.tagSource}
+              onEdit={onEditTags ? () => onEditTags() : undefined}
+            />
+          </div>
+          {item.sourceTitle ? (
+            <div className="small muted mt-8">来源：{item.sourceTitle}</div>
+          ) : null}
+          {error ? (
+            <div className="field-error" role="alert">
+              {error}
+            </div>
+          ) : null}
+          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
+            {onDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ color: 'var(--red)' }}
+                disabled={busy || deleting}
+                onClick={() => void remove()}
+              >
+                {deleting ? '删除中…' : '删除时态分析'}
+              </button>
+            ) : null}
+            <span style={{ marginRight: 'auto' }} />
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy || deleting}
+              onClick={onClose}
+            >
+              关闭
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy || deleting}
+              onClick={() => void save()}
+            >
+              {busy ? '保存中…' : '保存修改'}
+            </button>
           </div>
         </div>
       </div>

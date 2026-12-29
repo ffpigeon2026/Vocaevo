@@ -5,7 +5,8 @@ export type MaterialType =
   | 'knowledge'
   | 'chunk'
   | 'cohesion'
-  | 'segmentation';
+  | 'segmentation'
+  | 'tense';
 
 export type TagSource = 'ai' | 'user';
 

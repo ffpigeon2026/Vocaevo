@@ -9,6 +9,7 @@ import {
   segmentationItems,
   sentenceItems,
   tags,
+  tenseItems,
 } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
 import type { MaterialType, TagSource } from '@/shared/types';
@@ -372,6 +373,14 @@ export async function materialSubject(
       .select({ id: segmentationItems.id })
       .from(segmentationItems)
       .where(and(eq(segmentationItems.id, materialId), eq(segmentationItems.userId, userId)))
+      .limit(1);
+    return row ?? null;
+  }
+  if (materialType === 'tense') {
+    const [row] = await tx
+      .select({ id: tenseItems.id })
+      .from(tenseItems)
+      .where(and(eq(tenseItems.id, materialId), eq(tenseItems.userId, userId)))
       .limit(1);
     return row ?? null;
   }

@@ -12,9 +12,12 @@ import {
   addSentence,
   analyzeSentenceSegmentation,
   deleteSentence,
+  deleteTenseAnalysis,
   listNotebook,
   listSentenceNotesForContent,
+  saveTenseAnalysis,
   updateSentence,
+  updateTenseAnalysis,
 } from '@/modules/annotations/service';
 import { getReaderData } from '@/modules/contents/service';
 import {
@@ -321,5 +324,89 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     ).rejects.toThrow('句子理解太长');
 
     await deleteSentence(userA, created.id);
+  });
+
+  it('stores focused tense analyses as independent notebook entries', async () => {
+    const text = 'The company said its systems were breached in an incident.';
+    const translation = '公司说其系统在一次事件中遭到入侵。';
+    const analysis = '**为什么要用：一般过去时**\n- said 是过去式，were breached 是被动语态。';
+
+    const created = await saveTenseAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '一般过去时',
+      translation,
+      analysis,
+      context: `Context for ${text}`,
+    });
+    expect(created.existed).toBe(false);
+    expect(created.focus).toBe('一般过去时');
+    expect(created.analysis).toBe(analysis);
+
+    // 同一文章 + 同一句 + 同一焦点重复保存时更新而不是新增
+    const again = await saveTenseAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '一般过去时',
+      translation,
+      analysis: `${analysis}\n- 补充说明`,
+    });
+    expect(again.id).toBe(created.id);
+    expect(again.existed).toBe(true);
+    expect(again.analysis).toContain('补充说明');
+
+    // 同一句换一个焦点会生成独立的时态分析条目
+    const passive = await saveTenseAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '被动语态',
+      translation,
+      analysis: '**为什么要用：被动语态**\n- 系统是动作的承受者。',
+    });
+    expect(passive.id).not.toBe(created.id);
+    expect(passive.existed).toBe(false);
+
+    const notebook = await listNotebook(userA);
+    const entries = notebook.tenseAnalyses.filter((item) => item.text === text);
+    expect(entries).toHaveLength(2);
+    expect(entries.map((item) => item.focus).sort()).toEqual(['一般过去时', '被动语态']);
+
+    // 阅读器加载句子时也应带出该句已保存的时态分析，供点击句子弹窗使用
+    const contentSentences = await listSentenceNotesForContent(userA, contentA);
+    const readerSentence = contentSentences.find((item) => item.text === text);
+    expect(readerSentence?.tenseAnalyses.map((item) => item.focus).sort()).toEqual([
+      '一般过去时',
+      '被动语态',
+    ]);
+
+    // 时态分析拥有独立的所属句子；保存句子理解不会影响独立的时态分析条目
+    const sentence = await addSentence(userA, {
+      contentId: contentA,
+      text,
+      explanation: '句子理解解析',
+    });
+    expect(sentence.existed).toBe(true);
+    expect(sentence.explanation).toBe('句子理解解析');
+    const notebookAfter = await listNotebook(userA);
+    expect(notebookAfter.sentences.some((item) => item.id === sentence.id)).toBe(true);
+    expect(notebookAfter.tenseAnalyses.filter((item) => item.text === text)).toHaveLength(2);
+
+    const updated = await updateTenseAnalysis(userA, created.id, {
+      focus: '一般过去时（更新）',
+      analysis: '更新后的时态分析',
+    });
+    expect(updated.focus).toBe('一般过去时（更新）');
+    expect(updated.analysis).toBe('更新后的时态分析');
+    await expect(
+      updateTenseAnalysis(userA, created.id, { analysis: 'x'.repeat(10001) }),
+    ).rejects.toThrow('时态分析太长');
+
+    await deleteTenseAnalysis(userA, created.id);
+    await deleteTenseAnalysis(userA, passive.id);
+    const after = await listNotebook(userA);
+    expect(
+      after.tenseAnalyses.some((item) => item.id === created.id || item.id === passive.id),
+    ).toBe(false);
+    await deleteSentence(userA, sentence.id);
   });
 });

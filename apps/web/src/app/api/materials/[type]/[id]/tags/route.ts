@@ -12,6 +12,7 @@ const MATERIAL_TYPES: MaterialType[] = [
   'chunk',
   'cohesion',
   'segmentation',
+  'tense',
 ];
 const schema = z.object({ tagIds: z.array(z.string().uuid()) });
 type RouteContext = { params: Promise<{ type: string; id: string }> };

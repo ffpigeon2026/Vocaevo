@@ -17,6 +17,7 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   BookOpen,
+  Clock,
   ExternalLink,
   Eye,
   EyeOff,
@@ -38,10 +39,13 @@ import {
   ChildNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
+  TenseAnalysisModal,
+  TenseAnalysisNoteModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
   type SentenceUnderstandingDraft,
   type SentenceChildKind,
+  type TenseAnalysisDraft,
 } from '@/components/SentenceNotes';
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange } from '@/modules/reader/annotations';
@@ -63,6 +67,7 @@ import type {
   ReaderDataDto,
   ReaderWordDto,
   SentenceExplanationDto,
+  SentenceTenseAnalysisDto,
   WordPreviewDto,
 } from '@/shared/dto';
 
@@ -105,6 +110,15 @@ type SegmentationPreviewState = {
   loading: boolean;
   error: string;
   parts: string[];
+};
+type TenseAnalysisState = {
+  sentence: string;
+  context: string;
+  focus: string;
+  loading: boolean;
+  error: string;
+  translation: string;
+  analysis: string;
 };
 type ChunkPopoverState = {
   chunkId: string;
@@ -561,6 +575,8 @@ export function ReaderClient({
   const [segmentationPreview, setSegmentationPreview] =
     useState<SegmentationPreviewState | null>(null);
   const segmentationPreviewRequestRef = useRef(0);
+  const [tenseAnalysis, setTenseAnalysis] = useState<TenseAnalysisState | null>(null);
+  const tenseAnalysisRequestRef = useRef(0);
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -584,6 +600,7 @@ export function ReaderClient({
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
   const [sentenceModalId, setSentenceModalId] = useState<string | null>(null);
+  const [tenseModal, setTenseModal] = useState<{ sentenceId: string; itemId: string } | null>(null);
   const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
   const [childModalContext, setChildModalContext] = useState<string | null>(null);
   const [notePicker, setNotePicker] = useState<NoteTagTarget>(null);
@@ -606,6 +623,15 @@ export function ReaderClient({
   }, [content.images, paragraphs.length]);
   const activeSentence = sentenceModalId
     ? (sentences.find((sentence) => sentence.id === sentenceModalId) ?? null)
+    : null;
+  const tenseModalSentence = tenseModal
+    ? (sentences.find((sentence) => sentence.id === tenseModal.sentenceId) ?? null)
+    : null;
+  const tenseModalItems = tenseModalSentence?.tenseAnalyses ?? [];
+  const tenseModalItem = tenseModal
+    ? (tenseModalItems.find((item) => item.id === tenseModal.itemId) ??
+      tenseModalItems[0] ??
+      null)
     : null;
   const showAnnotations = annotationsVisible && annotations.length > 0;
   const annotationsByParagraph = useMemo(() => {
@@ -846,11 +872,19 @@ export function ReaderClient({
 
   const handleSentenceClick = useCallback(
     (sentenceId: string) => {
-      if (!sentences.some((sentence) => sentence.id === sentenceId)) return;
+      const sentence = sentences.find((item) => item.id === sentenceId);
+      if (!sentence) return;
       setPopup(null);
       setWordPopover(null);
       setChunkPopover(null);
       setCohesionPopover(null);
+      // 已保存时态分析的句子：点击后打开对应的时态分析弹窗。
+      if (sentence.tenseAnalyses.length > 0) {
+        setSentenceModalId(null);
+        setTenseModal({ sentenceId: sentence.id, itemId: sentence.tenseAnalyses[0]!.id });
+        return;
+      }
+      setTenseModal(null);
       setSentenceModalId(sentenceId);
     },
     [sentences],
@@ -1147,6 +1181,25 @@ export function ReaderClient({
     router.refresh();
   }
 
+  async function saveTenseNote(
+    id: string,
+    input: { focus: string; translation: string | null; analysis: string },
+  ) {
+    await clientFetch(`/api/tense-analyses/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    toast('已保存时态分析');
+    router.refresh();
+  }
+
+  async function deleteTenseNote(id: string) {
+    await clientFetch(`/api/tense-analyses/${id}`, { method: 'DELETE' });
+    setTenseModal(null);
+    toast('已删除时态分析');
+    router.refresh();
+  }
+
   async function saveNoteTags(ids: string[]) {
     if (!notePicker) return;
     await clientFetch(`/api/materials/${notePicker.kind}/${notePicker.id}/tags`, {
@@ -1349,6 +1402,94 @@ export function ReaderClient({
         }),
       });
       toast(result.existed ? '已更新笔记中的句子' : '已加入笔记');
+      router.refresh();
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('加入笔记失败');
+    }
+  }
+
+  async function requestTenseAnalysis(sentence: string, context: string, focus: string) {
+    const requestId = ++tenseAnalysisRequestRef.current;
+    try {
+      const result = await clientFetch<SentenceTenseAnalysisDto>('/api/sentences/tense', {
+        method: 'POST',
+        body: JSON.stringify({ contentId: content.id, sentence, context, focus }),
+      });
+      if (requestId !== tenseAnalysisRequestRef.current) return;
+      setTenseAnalysis({
+        sentence: result.sentence || sentence,
+        context,
+        focus: result.focus || focus,
+        loading: false,
+        error: '',
+        translation: result.translation,
+        analysis: result.analysis,
+      });
+    } catch (err) {
+      if (requestId !== tenseAnalysisRequestRef.current) return;
+      setTenseAnalysis((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: err instanceof Error ? err.message : '时态分析失败',
+            }
+          : current,
+      );
+    }
+  }
+
+  function openTenseAnalysis() {
+    if (!popup) return;
+    const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
+    const context = popup.context?.trim() || sentence;
+    clearSelection();
+    setTenseAnalysis({
+      sentence,
+      context,
+      focus: '',
+      loading: false,
+      error: '',
+      translation: '',
+      analysis: '',
+    });
+  }
+
+  function analyzeTense(focus: string) {
+    if (!tenseAnalysis || tenseAnalysis.loading) return;
+    const { sentence, context } = tenseAnalysis;
+    setTenseAnalysis({
+      ...tenseAnalysis,
+      focus,
+      loading: true,
+      error: '',
+      translation: '',
+      analysis: '',
+    });
+    void requestTenseAnalysis(sentence, context, focus);
+  }
+
+  function closeTenseAnalysis() {
+    tenseAnalysisRequestRef.current += 1;
+    setTenseAnalysis(null);
+  }
+
+  async function saveTenseAnalysisToNotebook(draft: TenseAnalysisDraft) {
+    if (!tenseAnalysis) return;
+    const { sentence, context, focus } = tenseAnalysis;
+    try {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/tense-analyses', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text: sentence,
+          context,
+          focus,
+          translation: draft.translation,
+          analysis: draft.analysis,
+        }),
+      });
+      toast(result.existed ? '已更新该句的时态分析' : '已加入笔记「时态分析」');
       router.refresh();
     } catch (err) {
       throw err instanceof Error ? err : new Error('加入笔记失败');
@@ -2249,7 +2390,14 @@ export function ReaderClient({
                 className="btn btn-soft btn-sm"
                 onClick={openSegmentationPreview}
               >
-                <Scissors size={13} /> 断句分析
+                <Scissors size={13} /> 断句
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={openTenseAnalysis}
+              >
+                <Clock size={13} /> 时态分析
               </button>
               <button
                 type="button"
@@ -2300,6 +2448,24 @@ export function ReaderClient({
             await deleteSentenceNote(activeSentence.id);
           }}
           onClose={() => setSentenceModalId(null)}
+        />
+      ) : null}
+
+      {tenseModalItem ? (
+        <TenseAnalysisNoteModal
+          key={tenseModalItem.id}
+          item={tenseModalItem}
+          items={tenseModalItems}
+          onSelect={(itemId) =>
+            setTenseModal((current) => (current ? { ...current, itemId } : current))
+          }
+          onSave={async (input) => {
+            await saveTenseNote(tenseModalItem.id, input);
+          }}
+          onDelete={async () => {
+            await deleteTenseNote(tenseModalItem.id);
+          }}
+          onClose={() => setTenseModal(null)}
         />
       ) : null}
 
@@ -2516,6 +2682,20 @@ export function ReaderClient({
           onRetry={retrySentenceExplanation}
           onAdd={saveSentenceExplanationToNotebook}
           onClose={closeSentenceExplanation}
+        />
+      ) : null}
+
+      {tenseAnalysis ? (
+        <TenseAnalysisModal
+          sentence={tenseAnalysis.sentence}
+          initialFocus={tenseAnalysis.focus}
+          initialTranslation={tenseAnalysis.translation}
+          initialAnalysis={tenseAnalysis.analysis}
+          loading={tenseAnalysis.loading}
+          error={tenseAnalysis.error}
+          onAnalyze={analyzeTense}
+          onAdd={saveTenseAnalysisToNotebook}
+          onClose={closeTenseAnalysis}
         />
       ) : null}
 

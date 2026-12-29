@@ -2,6 +2,7 @@ export type PromptKey =
   | 'word_lookup'
   | 'sentence_translate'
   | 'sentence_explain'
+  | 'sentence_tense'
   | 'sentence_segmentation'
   | 'paragraph_translate'
   | 'knowledge_generate';
@@ -104,6 +105,33 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     defaultSystemPrompt:
       'Translate the English sentence into natural, concise Chinese. Return strict JSON: {"translation":"..."}',
     defaultUserPrompt: '{{sentence}}',
+    defaultVersion: 1,
+  },
+  {
+    key: 'sentence_tense',
+    name: '时态分析',
+    group: '句子与笔记',
+    description:
+      '阅读器中选中句子后右键「时态分析」，输入想聚焦的时态/结构（如「现在完成时」），让大模型围绕「为什么要用：xxxx」解释该时态在句中的用法。',
+    variables: [
+      { name: 'sentence', description: '需要分析时态的英文句子' },
+      { name: 'context', description: '句子所在段落' },
+      {
+        name: 'focus',
+        description: '用户想聚焦的时态或结构（如「现在完成时」）；未指定时为这句话中的时态结构',
+      },
+    ],
+    sampleValues: {
+      sentence:
+        'The company said its systems were breached in an incident that raised serious concerns about security.',
+      context:
+        'The company said its systems were breached in an incident that raised serious concerns about security.',
+      focus: '现在完成时',
+    },
+    defaultSystemPrompt:
+      'You are a patient English grammar tutor for Chinese learners. The learner selected an English sentence and asked a focused question of the form 「为什么要用：<focus>」 (why is this tense/aspect/voice/structure used here?). Return strict JSON: {"translation":"...","analysis":"..."}. translation must be an accurate, natural Chinese translation of the sentence. analysis must be Simplified Chinese Markdown text: start with a bold line 「为什么要用：<focus>」 using the learner\'s focus wording, then explain directly why that tense/structure is used in this sentence and context — its form, meaning, time markers, and contrast with the tense a learner might expect instead. Do NOT give an exhaustive survey of every tense in the sentence; mention other tenses only when they help explain the chosen focus. Use short paragraphs or "- " bullet lists and **bold** for tense names. Do not invent facts beyond the sentence and context.',
+    defaultUserPrompt:
+      '英文句子：{{sentence}}\n所在段落：{{context}}\n为什么要用：{{focus}}',
     defaultVersion: 1,
   },
   {

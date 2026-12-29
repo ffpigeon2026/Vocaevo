@@ -70,6 +70,11 @@ const sentenceExplanationSchema = z.object({
   explanation: flexibleText('\n', true),
 });
 
+const tenseAnalysisSchema = z.object({
+  translation: flexibleText('\n', true),
+  analysis: flexibleText('\n', true),
+});
+
 const segmentationSchema = z.object({
   parts: z.array(flexibleText(' ', true)).min(1),
 });
@@ -404,6 +409,7 @@ function buildPromptMessages(
 const PROMPT_TEST_SCHEMAS: Record<PromptKey, z.ZodTypeAny> = {
   word_lookup: lookupSchema,
   sentence_explain: sentenceExplanationSchema,
+  sentence_tense: tenseAnalysisSchema,
   paragraph_translate: translateParagraphsSchema,
   sentence_translate: translateSchema,
   sentence_segmentation: segmentationSchema,
@@ -539,6 +545,46 @@ export async function explainSentenceDetailed(
   );
   if (!result.ok) return { explanation: null, failure: result.failure };
   return { explanation: result.data, failure: null };
+}
+
+export type SentenceTenseAnalysis = {
+  translation: string;
+  analysis: string;
+};
+
+export type SentenceTenseAnalysisDetailedResult = {
+  tense: SentenceTenseAnalysis | null;
+  failure: LlmFailure | null;
+};
+
+/**
+ * Asks the model to analyze the tense/aspect/voice structures of a selected
+ * sentence, using the surrounding paragraph as context. Like sentence
+ * explanation this is a direct LLM call with no local fake analysis.
+ */
+export async function analyzeSentenceTenseDetailed(
+  rawSentence: string,
+  context = '',
+  focus = '',
+  prompt?: PromptTemplateConfig,
+): Promise<SentenceTenseAnalysisDetailedResult> {
+  const sentence = rawSentence.replace(/\s+/g, ' ').trim();
+  if (!sentence) throw new Error('请选择要分析时态的句子');
+  const cleanContext = context.replace(/\s+/g, ' ').trim();
+  const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话中的时态结构';
+  const messages = buildPromptMessages('sentence_tense', prompt, {
+    sentence,
+    context: cleanContext,
+    focus: cleanFocus,
+  });
+  const result = await callChatJson(
+    messages.system,
+    messages.user,
+    tenseAnalysisSchema,
+    25_000,
+  );
+  if (!result.ok) return { tense: null, failure: result.failure };
+  return { tense: result.data, failure: null };
 }
 
 export type SentenceSegmentationDetailedResult = {

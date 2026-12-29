@@ -8,6 +8,7 @@ import {
   ChildNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
+  TenseAnalysisNoteModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
   type SentenceChildKind,
@@ -33,7 +34,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 
 type PickerTarget =
   | {
-      kind: 'word' | 'sentence' | 'knowledge' | 'chunk' | 'cohesion' | 'segmentation';
+      kind: 'word' | 'sentence' | 'knowledge' | 'chunk' | 'cohesion' | 'segmentation' | 'tense';
       id: string;
       title: string;
       selectedIds: string[];
@@ -68,13 +69,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sentenceQuery, setSentenceQuery] = useState('');
   const [sentenceCategory, setSentenceCategory] = useState<
-    'sentences' | 'chunks' | 'cohesions' | 'segmentations'
+    'sentences' | 'chunks' | 'cohesions' | 'segmentations' | 'tense'
   >('sentences');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
   const [sentenceId, setSentenceId] = useState<string | null>(null);
   const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
+  const [tenseViewId, setTenseViewId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -109,6 +111,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const segmentationView =
     segmentationEntries.find(({ segmentation }) => segmentation.id === segmentationViewId) ??
     null;
+  const tenseView = data.tenseAnalyses.find((item) => item.id === tenseViewId) ?? null;
 
   const filteredWords = useMemo(() => {
     const q = wordQuery.trim().toLowerCase();
@@ -158,6 +161,16 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         .includes(q);
     });
   }, [segmentationEntries, sentenceQuery]);
+
+  const filteredTenseEntries = useMemo(() => {
+    const q = sentenceQuery.trim().toLowerCase();
+    if (!q) return data.tenseAnalyses;
+    return data.tenseAnalyses.filter((item) =>
+      `${item.text} ${item.focus} ${item.translation ?? ''} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [data.tenseAnalyses, sentenceQuery]);
 
   const knowledgeTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -304,6 +317,25 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     router.refresh();
   }
 
+  async function saveTenseNote(
+    id: string,
+    input: { focus: string; translation: string | null; analysis: string },
+  ) {
+    await clientFetch(`/api/tense-analyses/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    toast('已保存时态分析');
+    router.refresh();
+  }
+
+  async function deleteTenseNote(id: string) {
+    await clientFetch(`/api/tense-analyses/${id}`, { method: 'DELETE' });
+    setTenseViewId(null);
+    toast('已删除时态分析');
+    router.refresh();
+  }
+
   return (
     <>
       <div className="page-head">
@@ -423,6 +455,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               >
                 断句 <span className="badge">{segmentationEntries.length}</span>
               </button>
+              <button
+                type="button"
+                className={`tab${sentenceCategory === 'tense' ? ' active' : ''}`}
+                onClick={() => setSentenceCategory('tense')}
+              >
+                时态分析 <span className="badge">{data.tenseAnalyses.length}</span>
+              </button>
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 280 }}>
               <Search size={14} />
@@ -436,7 +475,9 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     ? '搜索语块、描述或所属句子…'
                     : sentenceCategory === 'cohesions'
                       ? '搜索语篇衔接、解释或所属句子…'
-                      : '搜索断句、切分或所属句子…'
+                      : sentenceCategory === 'tense'
+                        ? '搜索时态分析、焦点、原句或解析…'
+                        : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
                 onChange={(e) => setSentenceQuery(e.target.value)}
@@ -576,39 +617,80 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : segmentationEntries.length === 0 ? (
-            <div className="card card-pad lib-empty">
-              暂无内容
-            </div>
-          ) : filteredSegmentationEntries.length === 0 ? (
+          ) : sentenceCategory === 'segmentations' ? (
+            segmentationEntries.length === 0 ? (
+              <div className="card card-pad lib-empty">
+                暂无内容
+              </div>
+            ) : filteredSegmentationEntries.length === 0 ? (
+              <div className="card card-pad lib-empty">没有符合条件的内容</div>
+            ) : (
+              <div className="col gap-12">
+                {filteredSegmentationEntries.map(({ segmentation, parent }) => (
+                  <article
+                    key={segmentation.id}
+                    className="card card-pad segmentation-card sentence-child-card"
+                    onClick={() => setSegmentationViewId(segmentation.id)}
+                  >
+                    <div className="segmentation-card-text">
+                      {segmentation.parts.length
+                        ? segmentation.parts.map((part, index) => (
+                            <Fragment key={`${index}-${part}`}>
+                              {index > 0 ? (
+                                <span className="seg-slash" aria-hidden="true">
+                                  {' / '}
+                                </span>
+                              ) : null}
+                              {part}
+                            </Fragment>
+                          ))
+                        : segmentation.text}
+                    </div>
+                    <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
+                    <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span className="badge badge-outline">断句</span>
+                      <span className="small muted">{segmentation.sourceTitle ?? '来源未知'}</span>
+                      {segmentation.tags.map((t) => (
+                        <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )
+          ) : data.tenseAnalyses.length === 0 ? (
+            <div className="card card-pad lib-empty">暂无内容</div>
+          ) : filteredTenseEntries.length === 0 ? (
             <div className="card card-pad lib-empty">没有符合条件的内容</div>
           ) : (
             <div className="col gap-12">
-              {filteredSegmentationEntries.map(({ segmentation, parent }) => (
+              {filteredTenseEntries.map((item) => (
                 <article
-                  key={segmentation.id}
-                  className="card card-pad segmentation-card sentence-child-card"
-                  onClick={() => setSegmentationViewId(segmentation.id)}
+                  key={item.id}
+                  className="card card-pad sentence-child-card"
+                  onClick={() => setTenseViewId(item.id)}
                 >
-                  <div className="segmentation-card-text">
-                    {segmentation.parts.length
-                      ? segmentation.parts.map((part, index) => (
-                          <Fragment key={`${index}-${part}`}>
-                            {index > 0 ? (
-                              <span className="seg-slash" aria-hidden="true">
-                                {' / '}
-                              </span>
-                            ) : null}
-                            {part}
-                          </Fragment>
-                        ))
-                      : segmentation.text}
+                  <div className="sentence-note-quote">{item.text}</div>
+                  {item.focus ? (
+                    <div className="sentence-note-explain">
+                      <div className="k">时态焦点</div>
+                      <div>为什么要用：{item.focus}</div>
+                    </div>
+                  ) : null}
+                  {item.translation ? (
+                    <div className="sentence-note-trans">
+                      <div className="k">译文</div>
+                      {item.translation}
+                    </div>
+                  ) : null}
+                  <div className="sentence-note-explain">
+                    <div className="k">时态分析</div>
+                    <Markdown text={item.analysis} />
                   </div>
-                  <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
                   <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span className="badge badge-outline">断句</span>
-                    <span className="small muted">{segmentation.sourceTitle ?? '来源未知'}</span>
-                    {segmentation.tags.map((t) => (
+                    <span className="badge badge-amber">时态分析</span>
+                    <span className="small muted">{item.sourceTitle ?? '来源未知'}</span>
+                    {item.tags.map((t) => (
                       <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
                     ))}
                   </div>
@@ -761,6 +843,28 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             setSegmentationViewId(null);
           }}
           onClose={() => setSegmentationViewId(null)}
+        />
+      ) : null}
+
+      {tenseView ? (
+        <TenseAnalysisNoteModal
+          key={tenseView.id}
+          item={tenseView}
+          onSave={async (input) => {
+            await saveTenseNote(tenseView.id, input);
+          }}
+          onDelete={async () => {
+            await deleteTenseNote(tenseView.id);
+          }}
+          onEditTags={() =>
+            setPicker({
+              kind: 'tense',
+              id: tenseView.id,
+              title: '为时态分析选择标签',
+              selectedIds: tenseView.tags.map((t) => t.id),
+            })
+          }
+          onClose={() => setTenseViewId(null)}
         />
       ) : null}
 
