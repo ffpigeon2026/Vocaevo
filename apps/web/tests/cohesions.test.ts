@@ -297,7 +297,6 @@ describe('notebook discourse cohesion (service + RLS)', () => {
     expect(notebook.cohesions.some((c) => c.text === COHESION_TEXT)).toBe(true);
     expect(Array.isArray(notebook.words)).toBe(true);
     expect(Array.isArray(notebook.sentences)).toBe(true);
-    expect(Array.isArray(notebook.chunks)).toBe(true);
     expect(Array.isArray(notebook.segmentations)).toBe(true);
     expect(Array.isArray(notebook.knowledge)).toBe(true);
     for (const cohesion of notebook.cohesions) {

@@ -54,6 +54,7 @@ describe('prompt template rendering', () => {
       'paragraph_translate',
       'sentence_translate',
       'sentence_tense',
+      'sentence_pattern',
       'sentence_segmentation',
       'knowledge_generate',
     ]);

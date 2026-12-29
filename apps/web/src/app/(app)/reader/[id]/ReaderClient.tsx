@@ -21,7 +21,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  Layers,
+  LayoutTemplate,
   Link2,
   MessageSquarePlus,
   Pencil,
@@ -37,19 +37,21 @@ import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
   ChildNoteModal,
+  PatternAnalysisModal,
+  PatternAnalysisNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
   TenseAnalysisModal,
   TenseAnalysisNoteModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
+  type PatternAnalysisDraft,
   type SentenceUnderstandingDraft,
   type SentenceChildKind,
   type TenseAnalysisDraft,
 } from '@/components/SentenceNotes';
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange } from '@/modules/reader/annotations';
-import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
 import { findCohesionMatchRanges, resolveCohesionContextRange } from '@/modules/reader/cohesions';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { findSegmentationMatchRanges } from '@/modules/reader/segmentation';
@@ -67,6 +69,7 @@ import type {
   ReaderDataDto,
   ReaderWordDto,
   SentenceExplanationDto,
+  SentencePatternAnalysisDto,
   SentenceTenseAnalysisDto,
   WordPreviewDto,
 } from '@/shared/dto';
@@ -120,11 +123,14 @@ type TenseAnalysisState = {
   translation: string;
   analysis: string;
 };
-type ChunkPopoverState = {
-  chunkId: string;
-  left: number;
-  top?: number;
-  bottom?: number;
+type PatternAnalysisState = {
+  sentence: string;
+  context: string;
+  focus: string;
+  loading: boolean;
+  error: string;
+  translation: string;
+  analysis: string;
 };
 type CohesionPopoverState = {
   cohesionId: string;
@@ -142,7 +148,7 @@ type PopupState = {
 };
 type NoteTagTarget =
   | {
-      kind: 'sentence' | 'chunk' | 'cohesion';
+      kind: 'sentence' | 'cohesion';
       id: string;
       title: string;
       selectedIds: string[];
@@ -175,16 +181,13 @@ function ParagraphText({
   text,
   sentences,
   words,
-  chunks = [],
   cohesions = [],
   segmentations = [],
   annotations = [],
-  activeChunkId = null,
   activeCohesionId = null,
   activeAnnotationId = null,
   hoveredAnnotationId = null,
   revealedSegmentationIds = {},
-  onChunkClick,
   onCohesionClick,
   onSentenceClick,
   onAnnotationClick,
@@ -194,16 +197,13 @@ function ParagraphText({
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
-  chunks?: Array<{ id: string; text: string; context?: string | null }>;
   cohesions?: Array<{ id: string; text: string; context?: string | null }>;
   segmentations?: Array<{ id: string; text: string; parts: string[] }>;
   annotations?: ResolvedAnnotation[];
-  activeChunkId?: string | null;
   activeCohesionId?: string | null;
   activeAnnotationId?: string | null;
   hoveredAnnotationId?: string | null;
   revealedSegmentationIds?: Record<string, boolean>;
-  onChunkClick?: (chunkId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onCohesionClick?: (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onSentenceClick?: (sentenceId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onAnnotationClick?: (id: string) => void;
@@ -234,7 +234,6 @@ function ParagraphText({
   }, [text, sentences]);
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
   const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
-  const chunkSpans = useMemo(() => findChunkMatchRanges(text, chunks), [text, chunks]);
   const cohesionSpans = useMemo(
     () => findCohesionMatchRanges(text, cohesions),
     [text, cohesions],
@@ -243,18 +242,6 @@ function ParagraphText({
     () => findSegmentationMatchRanges(text, segmentations),
     [text, segmentations],
   );
-  const activeChunkContext = useMemo(
-    () =>
-      activeChunkId
-        ? (chunks.find((chunk) => chunk.id === activeChunkId)?.context ?? null)
-        : null,
-    [activeChunkId, chunks],
-  );
-  const activeContextRange = useMemo(() => {
-    if (!activeChunkId || !activeChunkContext) return null;
-    if (!chunkSpans.some((span) => span.id === activeChunkId)) return null;
-    return resolveChunkContextRange(text, activeChunkContext);
-  }, [activeChunkId, activeChunkContext, chunkSpans, text]);
   const activeCohesionContext = useMemo(
     () =>
       activeCohesionId
@@ -271,10 +258,8 @@ function ParagraphText({
   if (
     !sentenceSpans.length &&
     !wordSpans.length &&
-    !chunkSpans.length &&
     !cohesionSpans.length &&
     !segmentationSpans.length &&
-    !activeContextRange &&
     !activeCohesionContextRange &&
     !annotations.length
   ) {
@@ -290,10 +275,6 @@ function ParagraphText({
     boundaries.add(span.start);
     boundaries.add(span.end);
   }
-  for (const span of chunkSpans) {
-    boundaries.add(span.start);
-    boundaries.add(span.end);
-  }
   for (const span of cohesionSpans) {
     boundaries.add(span.start);
     boundaries.add(span.end);
@@ -302,10 +283,6 @@ function ParagraphText({
     boundaries.add(span.start);
     boundaries.add(span.end);
     for (const boundary of span.boundaries) boundaries.add(boundary);
-  }
-  if (activeContextRange) {
-    boundaries.add(activeContextRange.start);
-    boundaries.add(activeContextRange.end);
   }
   if (activeCohesionContextRange) {
     boundaries.add(activeCohesionContextRange.start);
@@ -328,19 +305,12 @@ function ParagraphText({
         const coveringWords = wordSpans
           .filter((span) => span.start <= start && span.end >= end)
           .sort((a, b) => a.end - a.start - (b.end - b.start));
-        const coveringChunks = chunkSpans.filter(
-          (chunk) => chunk.start <= start && chunk.end >= end,
-        );
         const coveringCohesions = cohesionSpans.filter(
           (cohesion) => cohesion.start <= start && cohesion.end >= end,
         );
         const coveringSegmentations = segmentationSpans.filter(
           (segmentation) => segmentation.start <= start && segmentation.end >= end,
         );
-        const inActiveContext =
-          activeContextRange !== null &&
-          activeContextRange.start <= start &&
-          activeContextRange.end >= end;
         const inActiveCohesionContext =
           activeCohesionContextRange !== null &&
           activeCohesionContextRange.start <= start &&
@@ -364,23 +334,6 @@ function ParagraphText({
                 if (window.getSelection()?.toString().trim()) return;
                 event.stopPropagation();
                 onWordClick?.(word.lemma, event);
-              }}
-            >
-              {node}
-            </mark>
-          );
-        }
-        for (const chunk of coveringChunks) {
-          node = (
-            <mark
-              key={`${chunk.id}-${start}`}
-              className={`chunk-mark${chunk.id === activeChunkId ? ' active' : ''}`}
-              data-chunk-mark={chunk.id}
-              title="语块：点击查看描述并高亮原文语境"
-              onClick={(event) => {
-                if (window.getSelection()?.toString().trim()) return;
-                event.stopPropagation();
-                onChunkClick?.(chunk.id, event);
               }}
             >
               {node}
@@ -445,16 +398,6 @@ function ParagraphText({
                 event.stopPropagation();
                 onAnnotationClick?.(annotation.id);
               }}
-            >
-              {node}
-            </mark>
-          );
-        }
-        if (inActiveContext) {
-          node = (
-            <mark
-              className="chunk-context-mark"
-              data-chunk-context={activeChunkId ?? undefined}
             >
               {node}
             </mark>
@@ -551,7 +494,7 @@ export function ReaderClient({
   userName: string;
 }) {
   const router = useRouter();
-  const { content, words, sentences, chunks, cohesions, segmentations, knowledge } = data;
+  const { content, words, sentences, cohesions, segmentations, knowledge } = data;
   const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -560,12 +503,6 @@ export function ReaderClient({
   const [wordPreview, setWordPreview] = useState<WordPreviewState | null>(null);
   const [sentenceExplanation, setSentenceExplanation] = useState<SentenceExplanationState | null>(null);
   const sentenceExplanationRequestRef = useRef(0);
-  const [chunkPopover, setChunkPopover] = useState<ChunkPopoverState | null>(null);
-  const chunkPopoverRef = useRef<HTMLDivElement>(null);
-  const chunkDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
-  const activeChunk = chunkPopover
-    ? (chunks.find((chunk) => chunk.id === chunkPopover.chunkId) ?? null)
-    : null;
   const [cohesionPopover, setCohesionPopover] = useState<CohesionPopoverState | null>(null);
   const cohesionPopoverRef = useRef<HTMLDivElement>(null);
   const cohesionDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
@@ -577,6 +514,11 @@ export function ReaderClient({
   const segmentationPreviewRequestRef = useRef(0);
   const [tenseAnalysis, setTenseAnalysis] = useState<TenseAnalysisState | null>(null);
   const tenseAnalysisRequestRef = useRef(0);
+  const [patternAnalysis, setPatternAnalysis] = useState<PatternAnalysisState | null>(null);
+  const patternAnalysisRequestRef = useRef(0);
+  const [patternModal, setPatternModal] = useState<{ sentenceId: string; itemId: string } | null>(
+    null,
+  );
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -631,6 +573,15 @@ export function ReaderClient({
   const tenseModalItem = tenseModal
     ? (tenseModalItems.find((item) => item.id === tenseModal.itemId) ??
       tenseModalItems[0] ??
+      null)
+    : null;
+  const patternModalSentence = patternModal
+    ? (sentences.find((sentence) => sentence.id === patternModal.sentenceId) ?? null)
+    : null;
+  const patternModalItems = patternModalSentence?.patternAnalyses ?? [];
+  const patternModalItem = patternModal
+    ? (patternModalItems.find((item) => item.id === patternModal.itemId) ??
+      patternModalItems[0] ??
       null)
     : null;
   const showAnnotations = annotationsVisible && annotations.length > 0;
@@ -750,26 +701,6 @@ export function ReaderClient({
   }, [wordPopover]);
 
   useEffect(() => {
-    if (!chunkPopover) return;
-    function handleMouseDown(event: MouseEvent) {
-      const target = event.target as Element | null;
-      if (!target) return;
-      if (chunkPopoverRef.current?.contains(target)) return;
-      if (target.closest('.chunk-mark')) return;
-      setChunkPopover(null);
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setChunkPopover(null);
-    }
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [chunkPopover]);
-
-  useEffect(() => {
     if (!cohesionPopover) return;
     function handleMouseDown(event: MouseEvent) {
       const target = event.target as Element | null;
@@ -794,7 +725,6 @@ export function ReaderClient({
       const word = words.find((item) => item.lemma.toLowerCase() === lemma.toLowerCase());
       if (!word) return;
       setPopup(null);
-      setChunkPopover(null);
       setCohesionPopover(null);
       const rect = event.currentTarget.getBoundingClientRect();
       const width = 320;
@@ -812,35 +742,6 @@ export function ReaderClient({
     [words],
   );
 
-  const handleChunkClick = useCallback(
-    (chunkId: string) => {
-      const sentence = sentences.find((item) =>
-        item.chunks.some((chunk) => chunk.id === chunkId),
-      );
-      const chunk = sentence?.chunks.find((item) => item.id === chunkId);
-      if (!sentence || !chunk) return;
-      setWordPopover(null);
-      setCohesionPopover(null);
-      setPopup(null);
-      setChunkPopover(null);
-      setChildModal({
-        kind: 'chunk',
-        mode: 'edit',
-        id: chunk.id,
-        contentId: sentence.contentId ?? content.id,
-        sentenceId: chunk.sentenceId,
-        sentenceText: sentence.text,
-        initialText: chunk.text,
-        initialDescription: chunk.description,
-        initialExample: chunk.example ?? sentence.context ?? sentence.text,
-        tags: chunk.tags,
-        tagSource: chunk.tagSource,
-      });
-      setChildModalContext(sentence.context ?? null);
-    },
-    [content.id, sentences],
-  );
-
   const handleCohesionClick = useCallback(
     (cohesionId: string) => {
       const sentence = sentences.find((item) =>
@@ -849,7 +750,6 @@ export function ReaderClient({
       const cohesion = sentence?.cohesions.find((item) => item.id === cohesionId);
       if (!sentence || !cohesion) return;
       setWordPopover(null);
-      setChunkPopover(null);
       setPopup(null);
       setCohesionPopover(null);
       setChildModal({
@@ -876,64 +776,27 @@ export function ReaderClient({
       if (!sentence) return;
       setPopup(null);
       setWordPopover(null);
-      setChunkPopover(null);
       setCohesionPopover(null);
       // 已保存时态分析的句子：点击后打开对应的时态分析弹窗。
       if (sentence.tenseAnalyses.length > 0) {
         setSentenceModalId(null);
+        setPatternModal(null);
         setTenseModal({ sentenceId: sentence.id, itemId: sentence.tenseAnalyses[0]!.id });
         return;
       }
+      // 已保存句式框架的句子：点击后打开对应的句式框架弹窗。
+      if (sentence.patternAnalyses.length > 0) {
+        setSentenceModalId(null);
+        setTenseModal(null);
+        setPatternModal({ sentenceId: sentence.id, itemId: sentence.patternAnalyses[0]!.id });
+        return;
+      }
       setTenseModal(null);
+      setPatternModal(null);
       setSentenceModalId(sentenceId);
     },
     [sentences],
   );
-
-  function handleChunkPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    const target = event.target as Element | null;
-    if (target?.closest('button')) return;
-    const popover = chunkPopoverRef.current;
-    if (!popover) return;
-    event.preventDefault();
-    const rect = popover.getBoundingClientRect();
-    chunkDragRef.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      baseLeft: rect.left,
-      baseTop: rect.top,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function handleChunkPopoverDragMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = chunkDragRef.current;
-    const popover = chunkPopoverRef.current;
-    if (!drag || !popover) return;
-    const margin = 8;
-    const maxLeft = Math.max(margin, window.innerWidth - popover.offsetWidth - margin);
-    const maxTop = Math.max(margin, window.innerHeight - popover.offsetHeight - margin);
-    const left = Math.min(
-      Math.max(margin, drag.baseLeft + (event.clientX - drag.startX)),
-      maxLeft,
-    );
-    const top = Math.min(
-      Math.max(margin, drag.baseTop + (event.clientY - drag.startY)),
-      maxTop,
-    );
-    setChunkPopover((current) =>
-      current ? { ...current, left, top, bottom: undefined } : current,
-    );
-  }
-
-  function handleChunkPopoverDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!chunkDragRef.current) return;
-    chunkDragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
 
   function handleCohesionPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
@@ -1049,7 +912,6 @@ export function ReaderClient({
       return;
     }
     e.preventDefault();
-    setChunkPopover(null);
     setCohesionPopover(null);
     const target = e.target as HTMLElement;
     const paragraph = target.closest('p');
@@ -1120,7 +982,7 @@ export function ReaderClient({
 
   async function saveChildNote(draft: ChildNoteDraft) {
     if (!childModal) return;
-    const endpoint = childModal.kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
+    const endpoint = '/api/cohesions';
     if (childModal.mode === 'create') {
       if (!childModal.contentId) throw new Error('缺少所属文章');
       await clientFetch(endpoint, {
@@ -1135,11 +997,7 @@ export function ReaderClient({
           sentenceText: childModal.sentenceText,
         }),
       });
-      toast(
-        childModal.kind === 'chunk'
-          ? '已添加语块，已归属到句子笔记'
-          : '已添加语篇衔接，已归属到句子笔记',
-      );
+      toast('已添加语篇衔接，已归属到句子笔记');
     } else {
       if (!childModal.id) throw new Error('缺少要修改的笔记');
       await clientFetch(`${endpoint}/${childModal.id}`, {
@@ -1150,15 +1008,14 @@ export function ReaderClient({
           example: draft.example,
         }),
       });
-      toast(childModal.kind === 'chunk' ? '已保存语块' : '已保存语篇衔接');
+      toast('已保存语篇衔接');
     }
     router.refresh();
   }
 
-  async function deleteChildNote(kind: SentenceChildKind, child: { id: string }) {
-    const endpoint = kind === 'chunk' ? '/api/chunks' : '/api/cohesions';
-    await clientFetch(`${endpoint}/${child.id}`, { method: 'DELETE' });
-    toast(kind === 'chunk' ? '已删除语块' : '已删除语篇衔接');
+  async function deleteChildNote(_kind: SentenceChildKind, child: { id: string }) {
+    await clientFetch(`/api/cohesions/${child.id}`, { method: 'DELETE' });
+    toast('已删除语篇衔接');
     router.refresh();
   }
 
@@ -1177,7 +1034,7 @@ export function ReaderClient({
   async function deleteSentenceNote(sentenceId: string) {
     await clientFetch(`/api/sentences/${sentenceId}`, { method: 'DELETE' });
     setSentenceModalId(null);
-    toast('已删除句子及它的语块、语篇衔接、断句');
+    toast('已删除句子及它的语篇衔接、断句、时态分析和句式框架');
     router.refresh();
   }
 
@@ -1496,6 +1353,113 @@ export function ReaderClient({
     }
   }
 
+  async function requestPatternAnalysis(sentence: string, context: string, focus: string) {
+    const requestId = ++patternAnalysisRequestRef.current;
+    try {
+      const result = await clientFetch<SentencePatternAnalysisDto>('/api/sentences/pattern', {
+        method: 'POST',
+        body: JSON.stringify({ contentId: content.id, sentence, context, focus }),
+      });
+      if (requestId !== patternAnalysisRequestRef.current) return;
+      setPatternAnalysis({
+        sentence: result.sentence || sentence,
+        context,
+        focus: result.focus || focus,
+        loading: false,
+        error: '',
+        translation: result.translation,
+        analysis: result.analysis,
+      });
+    } catch (err) {
+      if (requestId !== patternAnalysisRequestRef.current) return;
+      setPatternAnalysis((current) =>
+        current
+          ? {
+              ...current,
+              loading: false,
+              error: err instanceof Error ? err.message : '句式框架分析失败',
+            }
+          : current,
+      );
+    }
+  }
+
+  function openPatternAnalysis() {
+    if (!popup) return;
+    const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
+    const context = popup.context?.trim() || sentence;
+    clearSelection();
+    setPatternAnalysis({
+      sentence,
+      context,
+      focus: '',
+      loading: false,
+      error: '',
+      translation: '',
+      analysis: '',
+    });
+  }
+
+  function analyzePattern(focus: string) {
+    if (!patternAnalysis || patternAnalysis.loading) return;
+    const { sentence, context } = patternAnalysis;
+    setPatternAnalysis({
+      ...patternAnalysis,
+      focus,
+      loading: true,
+      error: '',
+      translation: '',
+      analysis: '',
+    });
+    void requestPatternAnalysis(sentence, context, focus);
+  }
+
+  function closePatternAnalysis() {
+    patternAnalysisRequestRef.current += 1;
+    setPatternAnalysis(null);
+  }
+
+  async function savePatternToNotebook(draft: PatternAnalysisDraft) {
+    if (!patternAnalysis) return;
+    const { sentence, context, focus } = patternAnalysis;
+    try {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/pattern-analyses', {
+        method: 'POST',
+        body: JSON.stringify({
+          contentId: content.id,
+          text: sentence,
+          context,
+          focus,
+          translation: draft.translation,
+          analysis: draft.analysis,
+        }),
+      });
+      toast(result.existed ? '已更新该句的句式框架' : '已加入笔记「句式框架」');
+      router.refresh();
+    } catch (err) {
+      throw err instanceof Error ? err : new Error('加入笔记失败');
+    }
+  }
+
+  async function savePatternNote(
+    id: string,
+    input: { focus: string; translation: string | null; analysis: string },
+  ) {
+    await clientFetch(`/api/pattern-analyses/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    toast('已保存句式框架');
+    router.refresh();
+  }
+
+  async function deletePatternNote(id: string) {
+    await clientFetch(`/api/pattern-analyses/${id}`, { method: 'DELETE' });
+    setPatternModal(null);
+    toast('已删除句式框架');
+    router.refresh();
+  }
+
   async function addWordFromPreview() {
     if (!wordPreview || wordPreview.existing || wordPreview.loading || wordPreview.saving) return;
     setWordPreview((current) =>
@@ -1763,16 +1727,13 @@ export function ReaderClient({
                         text={p}
                         sentences={sentences}
                         words={words}
-                        chunks={chunks}
                         cohesions={cohesions}
                         segmentations={segmentations}
                         annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
-                        activeChunkId={activeChunk?.id ?? null}
                         activeCohesionId={activeCohesion?.id ?? null}
                         activeAnnotationId={activeAnnotationId}
                         hoveredAnnotationId={hoveredAnnotationId}
                         revealedSegmentationIds={revealedSegmentations}
-                        onChunkClick={handleChunkClick}
                         onCohesionClick={handleCohesionClick}
                         onSentenceClick={handleSentenceClick}
                         onAnnotationClick={handleAnnotationMarkClick}
@@ -2017,7 +1978,8 @@ export function ReaderClient({
                   <div>
                     <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
                     <div className="xsmall muted" style={{ marginTop: 2 }}>
-                      语块 {s.chunks.length} · 语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length}
+                      语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length} · 时态{' '}
+                      {s.tenseAnalyses.length} · 句式 {s.patternAnalyses.length}
                     </div>
                   </div>
                 </div>
@@ -2259,58 +2221,6 @@ export function ReaderClient({
         })()
       ) : null}
 
-      {activeChunk && chunkPopover ? (
-        <div
-          ref={chunkPopoverRef}
-          className="word-popover chunk-popover"
-          role="dialog"
-          aria-label={`语块：${activeChunk.text}`}
-          style={{
-            left: chunkPopover.left,
-            ...(chunkPopover.top !== undefined
-              ? { top: chunkPopover.top }
-              : { bottom: chunkPopover.bottom }),
-          }}
-        >
-          <div
-            className="word-popover-head chunk-popover-head"
-            title="按住拖动悬浮窗"
-            onPointerDown={handleChunkPopoverDragStart}
-            onPointerMove={handleChunkPopoverDragMove}
-            onPointerUp={handleChunkPopoverDragEnd}
-            onPointerCancel={handleChunkPopoverDragEnd}
-          >
-            <div className="word-popover-heading">
-              <span className="badge badge-outline">语块</span>
-              <span className="chunk-popover-text">{activeChunk.text}</span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setChunkPopover(null)}
-              aria-label="关闭"
-            >
-              <X size={15} />
-            </button>
-          </div>
-          <div className="word-popover-body">
-            <div className="note-popover-grid">
-              <div className="note-popover-col">
-                <div className="word-popover-label">语块描述</div>
-                <Markdown className="chunk-popover-desc" text={activeChunk.description} />
-              </div>
-              <div className="note-popover-col">
-                <div className="word-popover-label">例句</div>
-                <Markdown
-                  className="note-popover-example"
-                  text={activeChunk.example || activeChunk.context || '暂无例句'}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {activeCohesion && cohesionPopover ? (
         <div
           ref={cohesionPopoverRef}
@@ -2379,9 +2289,6 @@ export function ReaderClient({
               </button>
             </div>
             <div className="sp-group">
-              <button type="button" className="btn btn-soft btn-sm" onClick={() => openChildCreate('chunk')}>
-                <Layers size={13} /> 添加语块
-              </button>
               <button type="button" className="btn btn-soft btn-sm" onClick={() => openChildCreate('cohesion')}>
                 <Link2 size={13} /> 添加语篇衔接
               </button>
@@ -2398,6 +2305,13 @@ export function ReaderClient({
                 onClick={openTenseAnalysis}
               >
                 <Clock size={13} /> 时态分析
+              </button>
+              <button
+                type="button"
+                className="btn btn-soft btn-sm"
+                onClick={openPatternAnalysis}
+              >
+                <LayoutTemplate size={13} /> 句式框架
               </button>
               <button
                 type="button"
@@ -2465,7 +2379,55 @@ export function ReaderClient({
           onDelete={async () => {
             await deleteTenseNote(tenseModalItem.id);
           }}
+          onOpenOther={
+            tenseModal && tenseModalSentence && tenseModalSentence.patternAnalyses.length > 0
+              ? {
+                  label: `查看句式框架（${tenseModalSentence.patternAnalyses.length}）`,
+                  onClick: () => {
+                    const sentenceId = tenseModal.sentenceId;
+                    setTenseModal(null);
+                    setPatternModal({
+                      sentenceId,
+                      itemId: tenseModalSentence.patternAnalyses[0]!.id,
+                    });
+                  },
+                }
+              : undefined
+          }
           onClose={() => setTenseModal(null)}
+        />
+      ) : null}
+
+      {patternModalItem ? (
+        <PatternAnalysisNoteModal
+          key={patternModalItem.id}
+          item={patternModalItem}
+          items={patternModalItems}
+          onSelect={(itemId) =>
+            setPatternModal((current) => (current ? { ...current, itemId } : current))
+          }
+          onSave={async (input) => {
+            await savePatternNote(patternModalItem.id, input);
+          }}
+          onDelete={async () => {
+            await deletePatternNote(patternModalItem.id);
+          }}
+          onOpenOther={
+            patternModal && patternModalSentence && patternModalSentence.tenseAnalyses.length > 0
+              ? {
+                  label: `查看时态分析（${patternModalSentence.tenseAnalyses.length}）`,
+                  onClick: () => {
+                    const sentenceId = patternModal.sentenceId;
+                    setPatternModal(null);
+                    setTenseModal({
+                      sentenceId,
+                      itemId: patternModalSentence.tenseAnalyses[0]!.id,
+                    });
+                  },
+                }
+              : undefined
+          }
+          onClose={() => setPatternModal(null)}
         />
       ) : null}
 
@@ -2696,6 +2658,20 @@ export function ReaderClient({
           onAnalyze={analyzeTense}
           onAdd={saveTenseAnalysisToNotebook}
           onClose={closeTenseAnalysis}
+        />
+      ) : null}
+
+      {patternAnalysis ? (
+        <PatternAnalysisModal
+          sentence={patternAnalysis.sentence}
+          initialFocus={patternAnalysis.focus}
+          initialTranslation={patternAnalysis.translation}
+          initialAnalysis={patternAnalysis.analysis}
+          loading={patternAnalysis.loading}
+          error={patternAnalysis.error}
+          onAnalyze={analyzePattern}
+          onAdd={savePatternToNotebook}
+          onClose={closePatternAnalysis}
         />
       ) : null}
 

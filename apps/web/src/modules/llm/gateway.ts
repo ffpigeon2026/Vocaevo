@@ -75,6 +75,11 @@ const tenseAnalysisSchema = z.object({
   analysis: flexibleText('\n', true),
 });
 
+const patternAnalysisSchema = z.object({
+  translation: flexibleText('\n', true),
+  analysis: flexibleText('\n', true),
+});
+
 const segmentationSchema = z.object({
   parts: z.array(flexibleText(' ', true)).min(1),
 });
@@ -410,6 +415,7 @@ const PROMPT_TEST_SCHEMAS: Record<PromptKey, z.ZodTypeAny> = {
   word_lookup: lookupSchema,
   sentence_explain: sentenceExplanationSchema,
   sentence_tense: tenseAnalysisSchema,
+  sentence_pattern: patternAnalysisSchema,
   paragraph_translate: translateParagraphsSchema,
   sentence_translate: translateSchema,
   sentence_segmentation: segmentationSchema,
@@ -585,6 +591,46 @@ export async function analyzeSentenceTenseDetailed(
   );
   if (!result.ok) return { tense: null, failure: result.failure };
   return { tense: result.data, failure: null };
+}
+
+export type SentencePatternAnalysis = {
+  translation: string;
+  analysis: string;
+};
+
+export type SentencePatternAnalysisDetailedResult = {
+  pattern: SentencePatternAnalysis | null;
+  failure: LlmFailure | null;
+};
+
+/**
+ * Asks the model to break down the sentence framework/pattern of a selected
+ * sentence, focused on the learner's requested framework. Like tense analysis
+ * this is a direct LLM call with no local fake analysis.
+ */
+export async function analyzeSentencePatternDetailed(
+  rawSentence: string,
+  context = '',
+  focus = '',
+  prompt?: PromptTemplateConfig,
+): Promise<SentencePatternAnalysisDetailedResult> {
+  const sentence = rawSentence.replace(/\s+/g, ' ').trim();
+  if (!sentence) throw new Error('请选择要分析句式框架的句子');
+  const cleanContext = context.replace(/\s+/g, ' ').trim();
+  const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话的句式框架';
+  const messages = buildPromptMessages('sentence_pattern', prompt, {
+    sentence,
+    context: cleanContext,
+    focus: cleanFocus,
+  });
+  const result = await callChatJson(
+    messages.system,
+    messages.user,
+    patternAnalysisSchema,
+    25_000,
+  );
+  if (!result.ok) return { pattern: null, failure: result.failure };
+  return { pattern: result.data, failure: null };
 }
 
 export type SentenceSegmentationDetailedResult = {

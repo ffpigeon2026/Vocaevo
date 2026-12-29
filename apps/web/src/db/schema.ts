@@ -140,29 +140,6 @@ export const sentenceItems = pgTable(
   (t) => [index('sentences_user_idx').on(t.userId, t.createdAt)],
 );
 
-export const chunkItems = pgTable(
-  'chunk_items',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
-    sentenceId: uuid('sentence_id')
-      .notNull()
-      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
-    text: text('text').notNull(),
-    description: text('description').notNull().default(''),
-    example: text('example'),
-    context: text('context'),
-    sourceTitle: text('source_title'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('chunks_user_idx').on(t.userId, t.createdAt),
-    index('chunks_sentence_idx').on(t.userId, t.sentenceId),
-  ],
-);
-
 export const cohesionItems = pgTable(
   'cohesion_items',
   {
@@ -232,6 +209,31 @@ export const tenseItems = pgTable(
     index('tense_items_user_idx').on(t.userId, t.createdAt),
     index('tense_items_content_idx').on(t.userId, t.contentId, t.createdAt),
     index('tense_items_sentence_idx').on(t.userId, t.sentenceId),
+  ],
+);
+
+export const patternItems = pgTable(
+  'pattern_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    sentenceId: uuid('sentence_id')
+      .notNull()
+      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    focus: text('focus').notNull().default(''),
+    translation: text('translation'),
+    analysis: text('analysis').notNull(),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('pattern_items_user_idx').on(t.userId, t.createdAt),
+    index('pattern_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('pattern_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 

@@ -2,13 +2,13 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
-  chunkItems,
   cohesionItems,
   contentAnnotations,
   contents,
   knowledgeItems,
   lexiconItems,
   materialTags,
+  patternItems,
   segmentationItems,
   sentenceItems,
   tags,
@@ -19,6 +19,7 @@ import { splitParagraphs } from '@/modules/contents/paragraphs';
 import { deriveSentenceFromContext } from '@/modules/contents/sentences';
 import {
   generateKnowledge,
+  analyzeSentencePatternDetailed,
   analyzeSentenceTenseDetailed,
   explainSentenceDetailed,
   lookupWordDetailed,
@@ -36,7 +37,6 @@ import {
 } from '@/modules/segmentation/text';
 import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
 import {
-  suggestChunkTagPaths,
   suggestCohesionTagPaths,
   suggestKnowledgeTagPaths,
   suggestSegmentationTagPaths,
@@ -47,6 +47,7 @@ import type {
   ReaderAnnotationDto,
   ReaderWordDto,
   SentenceExplanationDto,
+  SentencePatternAnalysisDto,
   SentenceTenseAnalysisDto,
 } from '@/shared/dto';
 import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
@@ -129,6 +130,8 @@ const sentenceExplanationCache = new Map<string, { result: SentenceExplanationDt
 const SENTENCE_EXPLANATION_TTL_MS = 10 * 60 * 1000;
 const sentenceTenseCache = new Map<string, { result: SentenceTenseAnalysisDto; expiresAt: number }>();
 const SENTENCE_TENSE_TTL_MS = 10 * 60 * 1000;
+const sentencePatternCache = new Map<string, { result: SentencePatternAnalysisDto; expiresAt: number }>();
+const SENTENCE_PATTERN_TTL_MS = 10 * 60 * 1000;
 
 function cacheSentenceExplanation(key: string, result: SentenceExplanationDto): void {
   if (sentenceExplanationCache.size >= 200) {
@@ -149,6 +152,17 @@ function cacheSentenceTense(key: string, result: SentenceTenseAnalysisDto): void
   sentenceTenseCache.set(key, {
     result,
     expiresAt: Date.now() + SENTENCE_TENSE_TTL_MS,
+  });
+}
+
+function cacheSentencePattern(key: string, result: SentencePatternAnalysisDto): void {
+  if (sentencePatternCache.size >= 200) {
+    const oldest = sentencePatternCache.keys().next().value;
+    if (oldest) sentencePatternCache.delete(oldest);
+  }
+  sentencePatternCache.set(key, {
+    result,
+    expiresAt: Date.now() + SENTENCE_PATTERN_TTL_MS,
   });
 }
 
@@ -508,7 +522,7 @@ function normalizeSentenceExplanation(
 }
 
 /**
- * Resolves the sentence note that owns a chunk/cohesion. Prefers an explicit
+ * Resolves the sentence note that owns a cohesion. Prefers an explicit
  * sentenceId (notebook editing), otherwise reuses an identical sentence note
  * for the article or creates one from the containing sentence text/context.
  */
@@ -656,141 +670,11 @@ export async function deleteSentence(userId: string, id: string): Promise<{ id: 
   });
 }
 
-function normalizeChunkText(raw: string): string {
-  const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) throw new Error('请填写语块');
-  if (text.length > 500) throw new Error('语块太长，最多 500 个字符');
-  return text;
-}
-
-function normalizeChunkDescription(raw: string): string {
-  const description = raw.replace(/\r\n/g, '\n').trim();
-  if (!description) throw new Error('请填写语块描述');
-  if (description.length > 5000) throw new Error('语块描述太长，最多 5000 个字符');
-  return description;
-}
-
 function normalizeExample(raw: string | null | undefined): string | null {
   if (raw === null || raw === undefined) return null;
   const example = raw.replace(/\r\n/g, '\n').trim();
   if (example.length > 5000) throw new Error('例句太长，最多 5000 个字符');
   return example || null;
-}
-
-const chunkSelect = {
-  id: chunkItems.id,
-  sentenceId: chunkItems.sentenceId,
-  text: chunkItems.text,
-  description: chunkItems.description,
-  example: chunkItems.example,
-  context: chunkItems.context,
-};
-
-export async function addChunk(
-  userId: string,
-  input: {
-    contentId: string;
-    text: string;
-    description: string;
-    example?: string;
-    context?: string;
-    sentenceId?: string;
-    sentenceText?: string;
-  },
-): Promise<{
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-}> {
-  const text = normalizeChunkText(input.text);
-  const description = normalizeChunkDescription(input.description);
-  const example = normalizeExample(input.example);
-  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
-  return withUserTx(userId, async (tx) => {
-    const content = await findContent(tx, userId, input.contentId);
-    if (!content) throw new Error('文章不存在');
-    const sentence = await ensureParentSentence(tx, userId, content, {
-      sentenceId: input.sentenceId,
-      sentenceText: input.sentenceText,
-      context: input.context,
-      childText: text,
-    });
-    const [item] = await tx
-      .insert(chunkItems)
-      .values({
-        userId,
-        contentId: input.contentId,
-        sentenceId: sentence.id,
-        text,
-        description,
-        example,
-        context,
-        sourceTitle: content.title,
-      })
-      .returning(chunkSelect);
-    if (!item) throw new Error('保存语块失败');
-    const paths = suggestChunkTagPaths(text);
-    const tagIds = await suggestedMaterialTags(tx, userId, paths);
-    for (const tagId of tagIds) {
-      await addMaterialTag(tx, userId, 'chunk', item.id, tagId, 'ai');
-    }
-    return item;
-  });
-}
-
-export async function updateChunk(
-  userId: string,
-  id: string,
-  input: { text?: string; description?: string; example?: string },
-): Promise<{
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-}> {
-  if (input.text === undefined && input.description === undefined && input.example === undefined) {
-    throw new Error('没有可保存的修改');
-  }
-  const text = input.text === undefined ? undefined : normalizeChunkText(input.text);
-  const description =
-    input.description === undefined ? undefined : normalizeChunkDescription(input.description);
-  const example = input.example === undefined ? undefined : normalizeExample(input.example);
-  return withUserTx(userId, async (tx) => {
-    const [existing] = await tx
-      .select({ id: chunkItems.id })
-      .from(chunkItems)
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .limit(1);
-    if (!existing) throw new Error('语块不存在');
-    const [row] = await tx
-      .update(chunkItems)
-      .set({
-        ...(text !== undefined ? { text } : {}),
-        ...(description !== undefined ? { description } : {}),
-        ...(example !== undefined ? { example } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .returning(chunkSelect);
-    if (!row) throw new Error('语块不存在');
-    return row;
-  });
-}
-
-export async function deleteChunk(userId: string, id: string): Promise<{ id: string }> {
-  return withUserTx(userId, async (tx) => {
-    const [deleted] = await tx
-      .delete(chunkItems)
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .returning({ id: chunkItems.id });
-    if (!deleted) throw new Error('语块不存在');
-    return { id: deleted.id };
-  });
 }
 
 function normalizeCohesionText(raw: string): string {
@@ -1250,6 +1134,58 @@ export async function analyzeSentenceTense(
   return result;
 }
 
+/**
+ * Directly asks the LLM to break down the sentence framework of a selected
+ * sentence, focused on the learner's requested framework. Cached briefly so
+ * re-adding the same analysis does not call the model twice.
+ */
+export async function analyzeSentencePattern(
+  userId: string,
+  input: { contentId: string; sentence: string; context?: string; focus?: string },
+): Promise<SentencePatternAnalysisDto> {
+  const sentence = input.sentence.replace(/\s+/g, ' ').trim();
+  if (!sentence) throw new Error('请选择要分析句式框架的句子');
+  if (sentence.length > 2000) throw new Error('句子太长，最多 2000 个字符');
+  const focus = (input.focus ?? '').replace(/\s+/g, ' ').trim();
+  if (focus.length > 200) throw new Error('句式焦点太长，最多 200 个字符');
+  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
+  if (!content) throw new Error('文章不存在');
+  const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
+  const prompt = await resolvePrompt(userId, 'sentence_pattern');
+  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}`;
+  const cached = sentencePatternCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
+
+  const { pattern, failure } = await analyzeSentencePatternDetailed(sentence, context, focus, prompt);
+  if (failure) {
+    if (failure.code !== 'missing_api_key') {
+      await writeRuntimeLog(userId, {
+        level: 'warn',
+        category: 'ai',
+        event: 'sentence_pattern_analysis_failed',
+        message: `句子句式框架分析 AI 调用失败：${failure.message}`,
+        details: {
+          contentId: input.contentId,
+          text: sentence.slice(0, 180),
+          reasonCode: failure.code,
+          reasonMessage: failure.message,
+          httpStatus: failure.status ?? null,
+        },
+      });
+    }
+    throw new Error(failure.message);
+  }
+  if (!pattern) throw new Error('AI 未能生成句式框架分析，请稍后重试');
+  const result: SentencePatternAnalysisDto = {
+    sentence,
+    focus,
+    translation: pattern.translation,
+    analysis: pattern.analysis,
+  };
+  cacheSentencePattern(cacheKey, result);
+  return result;
+}
+
 const tenseItemSelect = {
   id: tenseItems.id,
   contentId: tenseItems.contentId,
@@ -1413,6 +1349,170 @@ export async function deleteTenseAnalysis(userId: string, id: string): Promise<{
   });
 }
 
+const patternItemSelect = {
+  id: patternItems.id,
+  contentId: patternItems.contentId,
+  sentenceId: patternItems.sentenceId,
+  text: patternItems.text,
+  focus: patternItems.focus,
+  translation: patternItems.translation,
+  analysis: patternItems.analysis,
+  context: patternItems.context,
+  sourceTitle: patternItems.sourceTitle,
+};
+
+function normalizePatternFocus(raw: string | null | undefined): string {
+  const focus = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (focus.length > 200) throw new Error('句式焦点太长，最多 200 个字符');
+  return focus;
+}
+
+function normalizePatternAnalysis(raw: string): string {
+  const clean = raw.replace(/\r\n/g, '\n').trim();
+  if (!clean) throw new Error('请填写句式框架分析');
+  if (clean.length > 10000) throw new Error('句式框架分析太长，最多 10000 个字符');
+  return clean;
+}
+
+function normalizePatternTranslation(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const clean = raw.replace(/\r\n/g, '\n').trim();
+  if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
+  return clean || null;
+}
+
+/**
+ * Saves a focused sentence-pattern analysis as an independent notebook entry.
+ * Repeating the same sentence + focus updates the existing entry instead of
+ * duplicating it.
+ */
+export async function savePatternAnalysis(
+  userId: string,
+  input: {
+    contentId: string;
+    text: string;
+    focus?: string;
+    translation?: string | null;
+    analysis: string;
+    context?: string;
+  },
+) {
+  const text = input.text.replace(/\s+/g, ' ').trim();
+  if (!text) throw new Error('请选择要保存句式框架的句子');
+  if (text.length > 2000) throw new Error('句子太长，最多 2000 个字符');
+  const focus = normalizePatternFocus(input.focus);
+  const analysis = normalizePatternAnalysis(input.analysis);
+  const translation = normalizePatternTranslation(input.translation);
+  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
+  if (!content) throw new Error('文章不存在');
+  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
+
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select(patternItemSelect)
+      .from(patternItems)
+      .where(
+        and(
+          eq(patternItems.userId, userId),
+          eq(patternItems.contentId, input.contentId),
+          eq(patternItems.text, text),
+          eq(patternItems.focus, focus),
+        ),
+      )
+      .limit(1);
+    if (existing) {
+      if (
+        existing.analysis !== analysis ||
+        existing.translation !== translation ||
+        (existing.context ?? '') !== context
+      ) {
+        await tx
+          .update(patternItems)
+          .set({ analysis, translation, context, updatedAt: new Date() })
+          .where(and(eq(patternItems.id, existing.id), eq(patternItems.userId, userId)));
+      }
+      return { ...existing, analysis, translation, context, existed: true };
+    }
+
+    const sentence = await ensureParentSentence(tx, userId, content, {
+      sentenceText: text,
+      context,
+      childText: text,
+    });
+    const [item] = await tx
+      .insert(patternItems)
+      .values({
+        userId,
+        contentId: input.contentId,
+        sentenceId: sentence.id,
+        text,
+        focus,
+        translation,
+        analysis,
+        context,
+        sourceTitle: content.title,
+      })
+      .returning(patternItemSelect);
+    if (!item) throw new Error('保存句式框架失败');
+    const paths = suggestSentenceTagPaths(text);
+    const tagIds = await suggestedMaterialTags(tx, userId, paths);
+    for (const tagId of tagIds) {
+      await addMaterialTag(tx, userId, 'pattern', item.id, tagId, 'ai');
+    }
+    return { ...item, existed: false };
+  });
+}
+
+export async function updatePatternAnalysis(
+  userId: string,
+  id: string,
+  input: { focus?: string; translation?: string | null; analysis?: string },
+) {
+  if (
+    input.focus === undefined &&
+    input.translation === undefined &&
+    input.analysis === undefined
+  ) {
+    throw new Error('没有可保存的修改');
+  }
+  const focus = input.focus === undefined ? undefined : normalizePatternFocus(input.focus);
+  const analysis =
+    input.analysis === undefined ? undefined : normalizePatternAnalysis(input.analysis);
+  const translation =
+    input.translation === undefined ? undefined : normalizePatternTranslation(input.translation);
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select({ id: patternItems.id })
+      .from(patternItems)
+      .where(and(eq(patternItems.id, id), eq(patternItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('句式框架分析不存在');
+    const [row] = await tx
+      .update(patternItems)
+      .set({
+        ...(focus !== undefined ? { focus } : {}),
+        ...(translation !== undefined ? { translation } : {}),
+        ...(analysis !== undefined ? { analysis } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(patternItems.id, id), eq(patternItems.userId, userId)))
+      .returning(patternItemSelect);
+    if (!row) throw new Error('句式框架分析不存在');
+    return row;
+  });
+}
+
+export async function deletePatternAnalysis(userId: string, id: string): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(patternItems)
+      .where(and(eq(patternItems.id, id), eq(patternItems.userId, userId)))
+      .returning({ id: patternItems.id });
+    if (!deleted) throw new Error('句式框架分析不存在');
+    return { id: deleted.id };
+  });
+}
+
 export async function saveKnowledge(
   userId: string,
   input: {
@@ -1523,23 +1623,19 @@ async function buildSentenceNotes(
   tx: Tx,
   userId: string,
   sentences: Array<typeof sentenceItems.$inferSelect>,
-  chunks: Array<typeof chunkItems.$inferSelect>,
   cohesions: Array<typeof cohesionItems.$inferSelect>,
   segmentations: Array<typeof segmentationItems.$inferSelect>,
   tenseAnalyses: Array<typeof tenseItems.$inferSelect>,
+  patternAnalyses: Array<typeof patternItems.$inferSelect>,
 ) {
-  const [sentenceTags, chunkTags, cohesionTags, segmentationTags, tenseTags] = await Promise.all([
-    materialTagsMap(tx, userId, 'sentence'),
-    materialTagsMap(tx, userId, 'chunk'),
-    materialTagsMap(tx, userId, 'cohesion'),
-    materialTagsMap(tx, userId, 'segmentation'),
-    materialTagsMap(tx, userId, 'tense'),
-  ]);
-  const chunkDtos = chunks.map((c) => ({
-    ...c,
-    tags: chunkTags.get(c.id)?.tags ?? [],
-    tagSource: chunkTags.get(c.id)?.source ?? ('ai' as TagSource),
-  }));
+  const [sentenceTags, cohesionTags, segmentationTags, tenseTags, patternTags] =
+    await Promise.all([
+      materialTagsMap(tx, userId, 'sentence'),
+      materialTagsMap(tx, userId, 'cohesion'),
+      materialTagsMap(tx, userId, 'segmentation'),
+      materialTagsMap(tx, userId, 'tense'),
+      materialTagsMap(tx, userId, 'pattern'),
+    ]);
   const cohesionDtos = cohesions.map((c) => ({
     ...c,
     tags: cohesionTags.get(c.id)?.tags ?? [],
@@ -1555,12 +1651,11 @@ async function buildSentenceNotes(
     tags: tenseTags.get(item.id)?.tags ?? [],
     tagSource: tenseTags.get(item.id)?.source ?? ('ai' as TagSource),
   }));
-  const chunksBySentence = new Map<string, typeof chunkDtos>();
-  for (const chunk of chunkDtos) {
-    const list = chunksBySentence.get(chunk.sentenceId) ?? [];
-    list.push(chunk);
-    chunksBySentence.set(chunk.sentenceId, list);
-  }
+  const patternDtos = patternAnalyses.map((item) => ({
+    ...item,
+    tags: patternTags.get(item.id)?.tags ?? [],
+    tagSource: patternTags.get(item.id)?.source ?? ('ai' as TagSource),
+  }));
   const cohesionsBySentence = new Map<string, typeof cohesionDtos>();
   for (const cohesion of cohesionDtos) {
     const list = cohesionsBySentence.get(cohesion.sentenceId) ?? [];
@@ -1579,60 +1674,67 @@ async function buildSentenceNotes(
     list.push(item);
     tenseBySentence.set(item.sentenceId, list);
   }
+  const patternBySentence = new Map<string, typeof patternDtos>();
+  for (const item of patternDtos) {
+    const list = patternBySentence.get(item.sentenceId) ?? [];
+    list.push(item);
+    patternBySentence.set(item.sentenceId, list);
+  }
   return {
     sentences: sentences.map((s) => ({
       ...s,
       tags: sentenceTags.get(s.id)?.tags ?? [],
       tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
-      chunks: chunksBySentence.get(s.id) ?? [],
       cohesions: cohesionsBySentence.get(s.id) ?? [],
       segmentations: segmentationsBySentence.get(s.id) ?? [],
       tenseAnalyses: tenseBySentence.get(s.id) ?? [],
+      patternAnalyses: patternBySentence.get(s.id) ?? [],
     })),
-    chunks: chunkDtos,
     cohesions: cohesionDtos,
     segmentations: segmentationDtos,
     tenseAnalyses: tenseDtos,
+    patternAnalyses: patternDtos,
   };
 }
 
 export async function listSentenceNotesForContent(userId: string, contentId: string) {
   return withUserTx(userId, async (tx) => {
-    const [sentences, chunks, cohesions, segmentations, tenseAnalyses] = await Promise.all([
-      tx
-        .select()
-        .from(sentenceItems)
-        .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
-        .orderBy(desc(sentenceItems.createdAt)),
-      tx
-        .select()
-        .from(chunkItems)
-        .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
-        .orderBy(desc(chunkItems.createdAt)),
-      tx
-        .select()
-        .from(cohesionItems)
-        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
-        .orderBy(desc(cohesionItems.createdAt)),
-      tx
-        .select()
-        .from(segmentationItems)
-        .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)))
-        .orderBy(desc(segmentationItems.createdAt)),
-      tx
-        .select()
-        .from(tenseItems)
-        .where(and(eq(tenseItems.userId, userId), eq(tenseItems.contentId, contentId)))
-        .orderBy(desc(tenseItems.createdAt)),
-    ]);
+    const [sentences, cohesions, segmentations, tenseAnalyses, patternAnalyses] =
+      await Promise.all([
+        tx
+          .select()
+          .from(sentenceItems)
+          .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
+          .orderBy(desc(sentenceItems.createdAt)),
+        tx
+          .select()
+          .from(cohesionItems)
+          .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
+          .orderBy(desc(cohesionItems.createdAt)),
+        tx
+          .select()
+          .from(segmentationItems)
+          .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)))
+          .orderBy(desc(segmentationItems.createdAt)),
+        tx
+          .select()
+          .from(tenseItems)
+          .where(and(eq(tenseItems.userId, userId), eq(tenseItems.contentId, contentId)))
+          .orderBy(desc(tenseItems.createdAt)),
+        tx
+          .select()
+          .from(patternItems)
+          .where(and(eq(patternItems.userId, userId), eq(patternItems.contentId, contentId)))
+          .orderBy(desc(patternItems.createdAt)),
+      ]);
     const tree = await buildSentenceNotes(
       tx,
       userId,
       sentences,
-      chunks,
       cohesions,
       segmentations,
       tenseAnalyses,
+      patternAnalyses,
     );
     return tree.sentences;
   });
@@ -1640,24 +1742,24 @@ export async function listSentenceNotesForContent(userId: string, contentId: str
 
 export async function listNotebook(userId: string) {
   return withUserTx(userId, async (tx) => {
-    const [words, sentences, chunks, cohesions, segmentations, tenseAnalyses, knowledge] =
+    const [words, sentences, cohesions, segmentations, tenseAnalyses, patternAnalyses, knowledge] =
       await Promise.all([
         tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
         tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
-        tx.select().from(chunkItems).where(eq(chunkItems.userId, userId)).orderBy(desc(chunkItems.createdAt)),
         tx.select().from(cohesionItems).where(eq(cohesionItems.userId, userId)).orderBy(desc(cohesionItems.createdAt)),
         tx.select().from(segmentationItems).where(eq(segmentationItems.userId, userId)).orderBy(desc(segmentationItems.createdAt)),
         tx.select().from(tenseItems).where(eq(tenseItems.userId, userId)).orderBy(desc(tenseItems.createdAt)),
+        tx.select().from(patternItems).where(eq(patternItems.userId, userId)).orderBy(desc(patternItems.createdAt)),
         tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
       ]);
     const tree = await buildSentenceNotes(
       tx,
       userId,
       sentences,
-      chunks,
       cohesions,
       segmentations,
       tenseAnalyses,
+      patternAnalyses,
     );
     const [wordTags, knowledgeTags] = await Promise.all([
       materialTagsMap(tx, userId, 'word'),
@@ -1670,10 +1772,10 @@ export async function listNotebook(userId: string) {
         tagSource: wordTags.get(w.id)?.source ?? ('ai' as TagSource),
       })),
       sentences: tree.sentences,
-      chunks: tree.chunks,
       cohesions: tree.cohesions,
       segmentations: tree.segmentations,
       tenseAnalyses: tree.tenseAnalyses,
+      patternAnalyses: tree.patternAnalyses,
       knowledge: knowledge.map((k) => ({
         ...k,
         tags: knowledgeTags.get(k.id)?.tags ?? [],

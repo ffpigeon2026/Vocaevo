@@ -4,19 +4,21 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { chunkItems, cohesionItems, contents, sentenceItems, users } from '@/db/schema';
+import { cohesionItems, contents, sentenceItems, users } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import {
-  addChunk,
   addCohesion,
   addSentence,
   analyzeSentenceSegmentation,
   deleteSentence,
+  deletePatternAnalysis,
   deleteTenseAnalysis,
   listNotebook,
   listSentenceNotesForContent,
+  savePatternAnalysis,
   saveTenseAnalysis,
   updateSentence,
+  updatePatternAnalysis,
   updateTenseAnalysis,
 } from '@/modules/annotations/service';
 import { getReaderData } from '@/modules/contents/service';
@@ -78,7 +80,7 @@ describe('containing sentence extraction', () => {
   });
 });
 
-describe('sentence notes with second-level chunks and cohesions', () => {
+describe('sentence notes with second-level cohesions', () => {
   const originalApiKey = process.env.DEEPSEEK_API_KEY;
 
   beforeAll(async () => {
@@ -115,22 +117,13 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     await ownerSql.end();
   });
 
-  it('attaches chunks and cohesions to a sentence and auto-creates/reuses parent sentences', async () => {
+  it('attaches cohesions to a sentence and auto-creates/reuses parent sentences', async () => {
     const first = await addSentence(userA, {
       contentId: contentA,
       text: FIRST,
       context: paragraph,
     });
     expect(first.id).toBeTruthy();
-
-    const chunk = await addChunk(userA, {
-      contentId: contentA,
-      sentenceId: first.id,
-      text: 'creative wishes',
-      description: '名词短语',
-      context: paragraph,
-    });
-    expect(chunk.sentenceId).toBe(first.id);
 
     const cohesion = await addCohesion(userA, {
       contentId: contentA,
@@ -141,13 +134,13 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     // No explicit sentenceText: derive FIRST from the saved context and reuse it.
     expect(cohesion.sentenceId).toBe(first.id);
 
-    const derivedChunk = await addChunk(userA, {
+    const derivedCohesion = await addCohesion(userA, {
       contentId: contentA,
       text: 'in an incident that',
       description: '介词短语 + 关系从句',
       context: paragraph,
     });
-    expect(derivedChunk.sentenceId).not.toBe(first.id);
+    expect(derivedCohesion.sentenceId).not.toBe(first.id);
 
     const segmentation = await analyzeSentenceSegmentation(userA, {
       contentId: contentA,
@@ -162,28 +155,24 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     expect(sentences).toHaveLength(2);
     const firstNote = sentences.find((sentence) => sentence.id === first.id)!;
     expect(firstNote.text).toBe(FIRST);
-    expect(firstNote.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(firstNote.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
     expect(firstNote.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
-    const secondNote = sentences.find((sentence) => sentence.id === derivedChunk.sentenceId)!;
+    const secondNote = sentences.find((sentence) => sentence.id === derivedCohesion.sentenceId)!;
     expect(secondNote.text).toBe(SECOND);
-    expect(secondNote.chunks.map((item) => item.id)).toEqual([derivedChunk.id]);
+    expect(secondNote.cohesions.map((item) => item.id)).toEqual([derivedCohesion.id]);
 
     const notebook = await listNotebook(userA);
     const notebookFirst = notebook.sentences.find((sentence) => sentence.id === first.id)!;
-    expect(notebookFirst.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(notebookFirst.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
     expect(notebookFirst.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
-    expect(notebook.chunks.map((item) => item.id)).toEqual(
-      expect.arrayContaining([chunk.id, derivedChunk.id]),
+    expect(notebook.cohesions.map((item) => item.id)).toEqual(
+      expect.arrayContaining([cohesion.id, derivedCohesion.id]),
     );
 
     const reader = await getReaderData(userA, contentA);
     const readerFirst = reader?.sentences.find((sentence) => sentence.id === first.id);
-    expect(readerFirst?.chunks.map((item) => item.id)).toEqual([chunk.id]);
     expect(readerFirst?.cohesions.map((item) => item.id)).toEqual([cohesion.id]);
     expect(readerFirst?.segmentations.map((item) => item.id)).toEqual([segmentation.id]);
-    expect(reader?.chunks.every((item) => Boolean(item.sentenceId))).toBe(true);
     expect(reader?.cohesions.every((item) => Boolean(item.sentenceId))).toBe(true);
   });
 
@@ -192,12 +181,6 @@ describe('sentence notes with second-level chunks and cohesions', () => {
       contentId: contentA,
       text: FIRST,
       context: paragraph,
-    });
-    const chunk = await addChunk(userA, {
-      contentId: contentA,
-      sentenceId: created.id,
-      text: 'creative wishes',
-      description: '名词短语',
     });
     const cohesion = await addCohesion(userA, {
       contentId: contentA,
@@ -229,15 +212,10 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     );
 
     await deleteSentence(userA, created.id);
-    const remainingChunks = await ownerDb
-      .select()
-      .from(chunkItems)
-      .where(eq(chunkItems.id, chunk.id));
     const remainingCohesions = await ownerDb
       .select()
       .from(cohesionItems)
       .where(eq(cohesionItems.id, cohesion.id));
-    expect(remainingChunks).toEqual([]);
     expect(remainingCohesions).toEqual([]);
     await expect(deleteSentence(userA, created.id)).rejects.toThrow('句子不存在');
 
@@ -249,10 +227,10 @@ describe('sentence notes with second-level chunks and cohesions', () => {
   });
 
   it('enforces tenant isolation for sentence edits and deletes and ownership of parent sentenceId', async () => {
-    const created = await addChunk(userA, {
+    const created = await addCohesion(userA, {
       contentId: contentA,
-      text: 'creative wishes',
-      description: '名词短语',
+      text: 'before',
+      description: '时间先后',
       context: paragraph,
     });
     const sentenceId = created.sentenceId;
@@ -262,10 +240,10 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     );
     await expect(deleteSentence(userB, sentenceId)).rejects.toThrow('句子不存在');
     await expect(
-      addChunk(userB, {
+      addCohesion(userB, {
         contentId: contentB,
         sentenceId,
-        text: '越权语块',
+        text: '越权衔接',
         description: '越权描述',
       }),
     ).rejects.toThrow('所属句子不存在');
@@ -407,6 +385,97 @@ describe('sentence notes with second-level chunks and cohesions', () => {
     expect(
       after.tenseAnalyses.some((item) => item.id === created.id || item.id === passive.id),
     ).toBe(false);
+    await deleteSentence(userA, sentence.id);
+  });
+
+  it('stores focused sentence pattern analyses as independent notebook entries', async () => {
+    const text = 'The company said its systems were breached in an incident.';
+    const translation = '公司说其系统在一次事件中遭到入侵。';
+    const analysis = '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause';
+
+    const created = await savePatternAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '定语从句',
+      translation,
+      analysis,
+      context: `Context for ${text}`,
+    });
+    expect(created.existed).toBe(false);
+    expect(created.focus).toBe('定语从句');
+    expect(created.analysis).toBe(analysis);
+
+    // 同一文章 + 同一句 + 同一焦点重复保存时更新而不是新增
+    const again = await savePatternAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '定语从句',
+      translation,
+      analysis: `${analysis}\n- 补充说明`,
+    });
+    expect(again.id).toBe(created.id);
+    expect(again.existed).toBe(true);
+    expect(again.analysis).toContain('补充说明');
+
+    // 同一句换一个句式焦点会生成独立条目
+    const emphatic = await savePatternAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '强调句',
+      translation,
+      analysis: '**句式框架：强调句**\n- It is/was ... that ...',
+    });
+    expect(emphatic.id).not.toBe(created.id);
+    expect(emphatic.existed).toBe(false);
+
+    const notebook = await listNotebook(userA);
+    const entries = notebook.patternAnalyses.filter((item) => item.text === text);
+    expect(entries).toHaveLength(2);
+    expect(entries.map((item) => item.focus).sort()).toEqual(['定语从句', '强调句']);
+
+    // 阅读器加载句子时也带出句式框架条目，供点击句子弹窗使用
+    const contentSentences = await listSentenceNotesForContent(userA, contentA);
+    const readerSentence = contentSentences.find((item) => item.text === text);
+    expect(readerSentence?.patternAnalyses.map((item) => item.focus).sort()).toEqual([
+      '定语从句',
+      '强调句',
+    ]);
+
+    // 保存句子理解 / 时态分析不会影响独立的句式框架条目
+    const sentence = await addSentence(userA, {
+      contentId: contentA,
+      text,
+      explanation: '句子理解解析',
+    });
+    expect(sentence.existed).toBe(true);
+    await saveTenseAnalysis(userA, {
+      contentId: contentA,
+      text,
+      focus: '一般过去时',
+      translation,
+      analysis: '**为什么要用：一般过去时**\n- said / were breached',
+    });
+    const notebookAfter = await listNotebook(userA);
+    expect(notebookAfter.patternAnalyses.filter((item) => item.text === text)).toHaveLength(2);
+
+    const updated = await updatePatternAnalysis(userA, created.id, {
+      focus: '定语从句（更新）',
+      analysis: '更新后的句式框架',
+    });
+    expect(updated.focus).toBe('定语从句（更新）');
+    expect(updated.analysis).toBe('更新后的句式框架');
+    await expect(
+      updatePatternAnalysis(userA, created.id, { analysis: 'x'.repeat(10001) }),
+    ).rejects.toThrow('句式框架分析太长');
+
+    await deletePatternAnalysis(userA, created.id);
+    await deletePatternAnalysis(userA, emphatic.id);
+    const after = await listNotebook(userA);
+    expect(
+      after.patternAnalyses.some((item) => item.id === created.id || item.id === emphatic.id),
+    ).toBe(false);
+    const tense = after.tenseAnalyses.find((item) => item.text === text && item.focus === '一般过去时');
+    if (tense) await deleteTenseAnalysis(userA, tense.id);
     await deleteSentence(userA, sentence.id);
   });
 });

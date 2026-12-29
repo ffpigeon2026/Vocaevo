@@ -1,11 +1,11 @@
 import { escapeRegex } from './highlight';
 
-export type ChunkHighlightInput = {
+export type PhraseHighlightInput = {
   id: string;
   text: string;
 };
 
-export type ChunkMatchRange = {
+export type PhraseMatchRange = {
   id: string;
   start: number;
   end: number;
@@ -14,12 +14,13 @@ export type ChunkMatchRange = {
 const ELLIPSIS_PATTERN = /(?:\.{2,}|…|⋯)+/g;
 
 /**
- * Chunks are written as patterns such as "in an incident that..." where the
- * trailing dots stand for the rest of the clause. Split on ellipses, then match
- * the literal parts in order (with flexible whitespace) inside the paragraph.
+ * Phrase notes are written as patterns such as "in an incident that..." where
+ * the trailing dots stand for the rest of the clause. Split on ellipses, then
+ * match the literal parts in order (with flexible whitespace) inside the
+ * paragraph.
  */
-function buildChunkRegex(chunkText: string): RegExp | null {
-  const parts = chunkText
+function buildPhraseRegex(phraseText: string): RegExp | null {
+  const parts = phraseText
     .replace(/\s+/g, ' ')
     .trim()
     .split(ELLIPSIS_PATTERN)
@@ -36,17 +37,18 @@ function buildChunkRegex(chunkText: string): RegExp | null {
 }
 
 /**
- * Returns where saved chunks should be highlighted in one paragraph. Chunks
- * whose pattern no longer appears in the text are simply skipped.
+ * Returns where saved phrases (e.g. discourse connectors) should be
+ * highlighted in one paragraph. Phrases whose pattern no longer appears in
+ * the text are simply skipped.
  */
-export function findChunkMatchRanges(
+export function findPhraseMatchRanges(
   text: string,
-  chunks: ChunkHighlightInput[],
-): ChunkMatchRange[] {
-  if (!text || !chunks.length) return [];
-  const ranges: ChunkMatchRange[] = [];
-  for (const chunk of chunks) {
-    const regex = buildChunkRegex(chunk.text);
+  phrases: PhraseHighlightInput[],
+): PhraseMatchRange[] {
+  if (!text || !phrases.length) return [];
+  const ranges: PhraseMatchRange[] = [];
+  for (const phrase of phrases) {
+    const regex = buildPhraseRegex(phrase.text);
     if (!regex) continue;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
@@ -54,18 +56,18 @@ export function findChunkMatchRanges(
         regex.lastIndex += 1;
         continue;
       }
-      ranges.push({ id: chunk.id, start: match.index, end: match.index + match[0].length });
+      ranges.push({ id: phrase.id, start: match.index, end: match.index + match[0].length });
     }
   }
   return ranges.sort((a, b) => a.start - b.start || b.end - a.end);
 }
 
 /**
- * Resolves the "原文语境" saved with a chunk back to a range in a paragraph.
+ * Resolves the saved paragraph/sentence context back to a range in a paragraph.
  * Context is stored whitespace-collapsed, so compare on normalized whitespace;
  * when it is the whole paragraph, highlight the full original text.
  */
-export function resolveChunkContextRange(
+export function resolvePhraseContextRange(
   paragraph: string,
   context: string | null | undefined,
 ): { start: number; end: number } | null {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWordMatcher, findWordMatchRanges, splitByWordMatches } from '@/modules/reader/highlight';
-import { findChunkMatchRanges, resolveChunkContextRange } from '@/modules/reader/chunks';
+import { findPhraseMatchRanges, resolvePhraseContextRange } from '@/modules/reader/phrases';
 
 function highlighted(text: string, lemmas: string[]): string[] {
   const matcher = buildWordMatcher(lemmas.map((lemma) => ({ lemma })));
@@ -58,12 +58,12 @@ describe('reader saved-word highlighting', () => {
   });
 });
 
-describe('reader chunk highlighting', () => {
+describe('reader phrase highlighting', () => {
   const paragraph =
     'The company said its systems were breached in an incident that raised serious concerns about security.';
 
-  it('matches a chunk whose pattern ends with an ellipsis', () => {
-    const result = findChunkMatchRanges(paragraph, [
+  it('matches a phrase whose pattern ends with an ellipsis', () => {
+    const result = findPhraseMatchRanges(paragraph, [
       { id: 'c1', text: 'in an incident that...' },
     ]);
     expect(result).toHaveLength(1);
@@ -72,22 +72,22 @@ describe('reader chunk highlighting', () => {
   });
 
   it('matches exact phrases, middle ellipses and flexible whitespace case-insensitively', () => {
-    const exact = findChunkMatchRanges('A serious point was raised.', [
+    const exact = findPhraseMatchRanges('A serious point was raised.', [
       { id: 'exact', text: 'serious point' },
     ]);
     expect(exact).toHaveLength(1);
     expect(exact[0]).toMatchObject({ id: 'exact' });
 
     const text = 'Concerns were raised SUCH   a serious point THAT everyone listened.';
-    const result = findChunkMatchRanges(text, [
+    const result = findPhraseMatchRanges(text, [
       { id: 'pattern', text: 'such ... that' },
     ]);
     expect(result.map((r) => text.slice(r.start, r.end))).toEqual(['SUCH   a serious point THAT']);
     expect(result.map((r) => r.id)).toEqual(['pattern']);
   });
 
-  it('respects word boundaries and skips chunks that no longer occur', () => {
-    const result = findChunkMatchRanges('The artificial artist grows.', [
+  it('respects word boundaries and skips phrases that no longer occur', () => {
+    const result = findPhraseMatchRanges('The artificial artist grows.', [
       { id: 'not-whole', text: 'art' },
       { id: 'missing', text: 'in an incident that...' },
       { id: 'dots-only', text: '...' },
@@ -97,23 +97,23 @@ describe('reader chunk highlighting', () => {
 
   it('finds every occurrence and supports regex-like punctuation literally', () => {
     const text = 'It costs $5 (approx.) and it costs $5 (approx.) again.';
-    const result = findChunkMatchRanges(text, [{ id: 'price', text: '$5 (approx.)' }]);
+    const result = findPhraseMatchRanges(text, [{ id: 'price', text: '$5 (approx.)' }]);
     expect(result).toHaveLength(2);
     expect(result.map((r) => text.slice(r.start, r.end))).toEqual(['$5 (approx.)', '$5 (approx.)']);
   });
 
-  it('resolves a chunk context back to its paragraph range', () => {
+  it('resolves a saved context back to its paragraph range', () => {
     const paragraph = 'The company said its systems were breached\nin an incident that raised serious concerns.';
-    expect(resolveChunkContextRange(paragraph, ' The company said its systems were breached in an incident that raised serious concerns. ')).toEqual({
+    expect(resolvePhraseContextRange(paragraph, ' The company said its systems were breached in an incident that raised serious concerns. ')).toEqual({
       start: 0,
       end: paragraph.length,
     });
-    const partial = resolveChunkContextRange(paragraph, 'its systems were breached in an incident');
+    const partial = resolvePhraseContextRange(paragraph, 'its systems were breached in an incident');
     expect(partial).not.toBeNull();
     expect(paragraph.slice(partial!.start, partial!.end)).toBe(
       'its systems were breached\nin an incident',
     );
-    expect(resolveChunkContextRange(paragraph, 'missing context')).toBeNull();
-    expect(resolveChunkContextRange(paragraph, null)).toBeNull();
+    expect(resolvePhraseContextRange(paragraph, 'missing context')).toBeNull();
+    expect(resolvePhraseContextRange(paragraph, null)).toBeNull();
   });
 });

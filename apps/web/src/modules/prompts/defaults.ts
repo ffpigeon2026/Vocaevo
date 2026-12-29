@@ -3,6 +3,7 @@ export type PromptKey =
   | 'sentence_translate'
   | 'sentence_explain'
   | 'sentence_tense'
+  | 'sentence_pattern'
   | 'sentence_segmentation'
   | 'paragraph_translate'
   | 'knowledge_generate';
@@ -132,6 +133,33 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
       'You are a patient English grammar tutor for Chinese learners. The learner selected an English sentence and asked a focused question of the form 「为什么要用：<focus>」 (why is this tense/aspect/voice/structure used here?). Return strict JSON: {"translation":"...","analysis":"..."}. translation must be an accurate, natural Chinese translation of the sentence. analysis must be Simplified Chinese Markdown text: start with a bold line 「为什么要用：<focus>」 using the learner\'s focus wording, then explain directly why that tense/structure is used in this sentence and context — its form, meaning, time markers, and contrast with the tense a learner might expect instead. Do NOT give an exhaustive survey of every tense in the sentence; mention other tenses only when they help explain the chosen focus. Use short paragraphs or "- " bullet lists and **bold** for tense names. Do not invent facts beyond the sentence and context.',
     defaultUserPrompt:
       '英文句子：{{sentence}}\n所在段落：{{context}}\n为什么要用：{{focus}}',
+    defaultVersion: 1,
+  },
+  {
+    key: 'sentence_pattern',
+    name: '句式框架',
+    group: '句子与笔记',
+    description:
+      '阅读器中选中句子后右键「句式框架」，输入想聚焦的句式 / 结构（如「定语从句」），让大模型围绕「句式框架：xxxx」拆解句子骨架与可复用句型。',
+    variables: [
+      { name: 'sentence', description: '需要分析句式框架的英文句子' },
+      { name: 'context', description: '句子所在段落' },
+      {
+        name: 'focus',
+        description: '用户想聚焦的句式或结构（如「定语从句」「强调句」）；未指定时为这句话的句式框架',
+      },
+    ],
+    sampleValues: {
+      sentence:
+        'The company said its systems were breached in an incident that raised serious concerns about security.',
+      context:
+        'The company said its systems were breached in an incident that raised serious concerns about security.',
+      focus: '定语从句',
+    },
+    defaultSystemPrompt:
+      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and asked a focused question of the form 「句式框架：<focus>」 (what is the sentence framework/pattern here?). Return strict JSON: {"translation":"...","analysis":"..."}. translation must be an accurate, natural Chinese translation of the sentence. analysis must be Simplified Chinese Markdown text: start with a bold line 「句式框架：<focus>」 using the learner\'s focus wording, then break down the sentence framework directly: identify the main clause skeleton (主语、谓语、宾语、表语等), clauses and modifiers (定语从句、状语从句、非谓语、介词短语等), special patterns (强调句、倒装、虚拟语气、比较结构等), and give a reusable sentence template with short placeholders (e.g. "S + V + that-clause") that the learner can imitate. Focus on the requested framework; mention other structures only when they help explain it. Use short paragraphs or "- " bullet lists and **bold** for framework names. Do not invent facts beyond the sentence and context.',
+    defaultUserPrompt:
+      '英文句子：{{sentence}}\n所在段落：{{context}}\n句式框架：{{focus}}',
     defaultVersion: 1,
   },
   {

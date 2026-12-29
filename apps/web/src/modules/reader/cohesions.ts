@@ -1,4 +1,4 @@
-import { findChunkMatchRanges, resolveChunkContextRange } from './chunks';
+import { findPhraseMatchRanges, resolvePhraseContextRange } from './phrases';
 
 export type CohesionHighlightInput = {
   id: string;
@@ -14,10 +14,10 @@ export type CohesionMatchRange = {
 
 /**
  * Returns where saved 语篇衔接 (discourse connectors) should be highlighted in
- * one paragraph. Matching follows the same whole-word, whitespace-flexible
- * rules as chunks, but when a saved context is present the connector is only
- * highlighted inside that original paragraph/sentence context, so a common
- * word like "before" is not marked everywhere in the article.
+ * one paragraph. Matching follows whole-word, whitespace-flexible rules, and
+ * when a saved context is present the connector is only highlighted inside
+ * that original paragraph/sentence context, so a common word like "before" is
+ * not marked everywhere in the article.
  */
 export function findCohesionMatchRanges(
   text: string,
@@ -27,10 +27,10 @@ export function findCohesionMatchRanges(
   const ranges: CohesionMatchRange[] = [];
   for (const cohesion of cohesions) {
     const contextRange = cohesion.context
-      ? resolveChunkContextRange(text, cohesion.context)
+      ? resolvePhraseContextRange(text, cohesion.context)
       : null;
     if (cohesion.context && !contextRange) continue;
-    const matches = findChunkMatchRanges(text, [{ id: cohesion.id, text: cohesion.text }]);
+    const matches = findPhraseMatchRanges(text, [{ id: cohesion.id, text: cohesion.text }]);
     for (const match of matches) {
       if (
         contextRange &&
@@ -50,5 +50,5 @@ export function resolveCohesionContextRange(
   paragraph: string,
   context: string | null | undefined,
 ): { start: number; end: number } | null {
-  return resolveChunkContextRange(paragraph, context);
+  return resolvePhraseContextRange(paragraph, context);
 }

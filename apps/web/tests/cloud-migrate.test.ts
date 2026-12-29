@@ -45,6 +45,8 @@ const EXPECTED_MIGRATIONS = [
   '0014_content_images.sql',
   '0015_sentence_tense_analysis.sql',
   '0016_tense_analysis_items.sql',
+  '0017_pattern_framework_items.sql',
+  '0018_retire_chunks.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

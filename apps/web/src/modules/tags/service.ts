@@ -1,11 +1,11 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
-  chunkItems,
   cohesionItems,
   contents,
   knowledgeItems,
   lexiconItems,
   materialTags,
+  patternItems,
   segmentationItems,
   sentenceItems,
   tags,
@@ -352,14 +352,6 @@ export async function materialSubject(
       .limit(1);
     return row ?? null;
   }
-  if (materialType === 'chunk') {
-    const [row] = await tx
-      .select({ id: chunkItems.id })
-      .from(chunkItems)
-      .where(and(eq(chunkItems.id, materialId), eq(chunkItems.userId, userId)))
-      .limit(1);
-    return row ?? null;
-  }
   if (materialType === 'cohesion') {
     const [row] = await tx
       .select({ id: cohesionItems.id })
@@ -381,6 +373,14 @@ export async function materialSubject(
       .select({ id: tenseItems.id })
       .from(tenseItems)
       .where(and(eq(tenseItems.id, materialId), eq(tenseItems.userId, userId)))
+      .limit(1);
+    return row ?? null;
+  }
+  if (materialType === 'pattern') {
+    const [row] = await tx
+      .select({ id: patternItems.id })
+      .from(patternItems)
+      .where(and(eq(patternItems.id, materialId), eq(patternItems.userId, userId)))
       .limit(1);
     return row ?? null;
   }

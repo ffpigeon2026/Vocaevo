@@ -102,13 +102,11 @@ export type SentenceTenseAnalysisDto = {
   analysis: string;
 };
 
-export type ReaderChunkDto = {
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
+export type SentencePatternAnalysisDto = {
+  sentence: string;
+  focus: string;
+  translation: string;
+  analysis: string;
 };
 
 export type ReaderCohesionDto = {
@@ -150,7 +148,6 @@ export type ReaderDataDto = {
   content: ContentDto;
   words: ReaderWordDto[];
   sentences: SentenceNoteDto[];
-  chunks: ReaderChunkDto[];
   cohesions: ReaderCohesionDto[];
   segmentations: ReaderSegmentationDto[];
   knowledge: ReaderKnowledgeDto[];
@@ -158,7 +155,6 @@ export type ReaderDataDto = {
   counts: {
     words: number;
     sentences: number;
-    chunks: number;
     cohesions: number;
     segmentations: number;
     knowledge: number;
@@ -179,19 +175,6 @@ export type NotebookWordDto = {
   context: string | null;
   sourceTitle: string | null;
   encounterCount: number;
-  tags: TagItemDto[];
-  tagSource: TagSource;
-};
-
-export type NotebookChunkDto = {
-  id: string;
-  contentId: string | null;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-  sourceTitle: string | null;
   tags: TagItemDto[];
   tagSource: TagSource;
 };
@@ -219,10 +202,10 @@ export type SentenceNoteDto = {
   context: string | null;
   tags: TagItemDto[];
   tagSource: TagSource;
-  chunks: NotebookChunkDto[];
   cohesions: NotebookCohesionDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
+  patternAnalyses: NotebookPatternAnalysisDto[];
 };
 
 export type NotebookSentenceDto = SentenceNoteDto;
@@ -253,6 +236,20 @@ export type NotebookTenseAnalysisDto = {
   tagSource: TagSource;
 };
 
+export type NotebookPatternAnalysisDto = {
+  id: string;
+  contentId: string | null;
+  sentenceId: string;
+  text: string;
+  focus: string;
+  translation: string | null;
+  analysis: string;
+  context: string | null;
+  sourceTitle: string | null;
+  tags: TagItemDto[];
+  tagSource: TagSource;
+};
+
 export type NotebookKnowledgeDto = {
   id: string;
   quote: string | null;
@@ -268,9 +265,9 @@ export type NotebookKnowledgeDto = {
 export type NotebookDataDto = {
   words: NotebookWordDto[];
   sentences: NotebookSentenceDto[];
-  chunks: NotebookChunkDto[];
   cohesions: NotebookCohesionDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
+  patternAnalyses: NotebookPatternAnalysisDto[];
   knowledge: NotebookKnowledgeDto[];
 };

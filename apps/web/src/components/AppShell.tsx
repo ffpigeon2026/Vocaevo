@@ -98,7 +98,7 @@ const TITLES: Array<{ match: RegExp; title: string; crumb: string }> = [
   { match: /^\/library/, title: '内容库', crumb: '文章与阅读材料' },
   { match: /^\/reader/, title: '阅读器', crumb: '精读 · 查词 · 标注' },
   { match: /^\/review/, title: '复习', crumb: 'FSRS · 认词卡' },
-  { match: /^\/notebook/, title: '笔记本', crumb: '词条 · 句子（语块 / 语篇衔接 / 断句） · 小知识' },
+  { match: /^\/notebook/, title: '笔记本', crumb: '词条 · 句子（语篇衔接 / 断句 / 时态分析 / 句式框架） · 小知识' },
   { match: /^\/prompts/, title: '提示词管理', crumb: '统一维护各功能的 AI 提示词' },
   { match: /^\/tags/, title: '标签管理', crumb: '统一标签树' },
   { match: /^\/logs/, title: '运行日志', crumb: '关键运行事件与失败原因' },

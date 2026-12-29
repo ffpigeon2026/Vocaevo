@@ -31,7 +31,7 @@ function buildSegmentationRegex(text: string): RegExp | null {
 
 /**
  * Returns every occurrence of a saved segmentation selection in one paragraph.
- * Matching is whitespace-flexible and case-insensitive, like saved chunks.
+ * Matching is whitespace-flexible and case-insensitive.
  */
 export function findSegmentationMatchRanges(
   text: string,
