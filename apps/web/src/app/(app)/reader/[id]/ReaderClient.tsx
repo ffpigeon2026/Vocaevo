@@ -53,6 +53,7 @@ import {
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange } from '@/modules/reader/annotations';
 import { findCohesionMatchRanges, resolveCohesionContextRange } from '@/modules/reader/cohesions';
+import { findPhraseMatchRanges } from '@/modules/reader/phrases';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { findSegmentationMatchRanges } from '@/modules/reader/segmentation';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
@@ -118,6 +119,7 @@ type TenseAnalysisState = {
   sentence: string;
   context: string;
   focus: string;
+  focusText: string;
   loading: boolean;
   error: string;
   translation: string;
@@ -127,6 +129,7 @@ type PatternAnalysisState = {
   sentence: string;
   context: string;
   focus: string;
+  focusText: string;
   loading: boolean;
   error: string;
   translation: string;
@@ -156,6 +159,13 @@ type NoteTagTarget =
   | null;
 type KnowledgeBlock = { type: string; text: string };
 type ResolvedAnnotation = { id: string; start: number; end: number };
+type FocusHighlightInput = {
+  id: string;
+  sentenceId: string;
+  text: string;
+  kind: 'tense' | 'pattern';
+  title: string;
+};
 type AnnotationModalState =
   | {
       mode: 'create';
@@ -184,6 +194,7 @@ function ParagraphText({
   cohesions = [],
   segmentations = [],
   annotations = [],
+  focusHighlights = [],
   activeCohesionId = null,
   activeAnnotationId = null,
   hoveredAnnotationId = null,
@@ -200,6 +211,7 @@ function ParagraphText({
   cohesions?: Array<{ id: string; text: string; context?: string | null }>;
   segmentations?: Array<{ id: string; text: string; parts: string[] }>;
   annotations?: ResolvedAnnotation[];
+  focusHighlights?: FocusHighlightInput[];
   activeCohesionId?: string | null;
   activeAnnotationId?: string | null;
   hoveredAnnotationId?: string | null;
@@ -242,6 +254,33 @@ function ParagraphText({
     () => findSegmentationMatchRanges(text, segmentations),
     [text, segmentations],
   );
+  const focusSpans = useMemo(() => {
+    if (!focusHighlights.length || !sentenceSpans.length) return [];
+    const spans: Array<{
+      id: string;
+      kind: 'tense' | 'pattern';
+      title: string;
+      start: number;
+      end: number;
+    }> = [];
+    for (const item of focusHighlights) {
+      const sentenceSpan = sentenceSpans.find((span) => span.id === item.sentenceId);
+      if (!sentenceSpan) continue;
+      const sentenceSlice = text.slice(sentenceSpan.start, sentenceSpan.end);
+      for (const range of findPhraseMatchRanges(sentenceSlice, [
+        { id: item.id, text: item.text },
+      ])) {
+        spans.push({
+          id: item.id,
+          kind: item.kind,
+          title: item.title,
+          start: sentenceSpan.start + range.start,
+          end: sentenceSpan.start + range.end,
+        });
+      }
+    }
+    return spans;
+  }, [focusHighlights, sentenceSpans, text]);
   const activeCohesionContext = useMemo(
     () =>
       activeCohesionId
@@ -260,6 +299,7 @@ function ParagraphText({
     !wordSpans.length &&
     !cohesionSpans.length &&
     !segmentationSpans.length &&
+    !focusSpans.length &&
     !activeCohesionContextRange &&
     !annotations.length
   ) {
@@ -283,6 +323,10 @@ function ParagraphText({
     boundaries.add(span.start);
     boundaries.add(span.end);
     for (const boundary of span.boundaries) boundaries.add(boundary);
+  }
+  for (const span of focusSpans) {
+    boundaries.add(span.start);
+    boundaries.add(span.end);
   }
   if (activeCohesionContextRange) {
     boundaries.add(activeCohesionContextRange.start);
@@ -310,6 +354,9 @@ function ParagraphText({
         );
         const coveringSegmentations = segmentationSpans.filter(
           (segmentation) => segmentation.start <= start && segmentation.end >= end,
+        );
+        const coveringFocus = focusSpans.filter(
+          (focus) => focus.start <= start && focus.end >= end,
         );
         const inActiveCohesionContext =
           activeCohesionContextRange !== null &&
@@ -352,6 +399,19 @@ function ParagraphText({
                 event.stopPropagation();
                 onCohesionClick?.(cohesion.id, event);
               }}
+            >
+              {node}
+            </mark>
+          );
+        }
+        for (const focus of coveringFocus) {
+          node = (
+            <mark
+              key={`${focus.id}-${start}`}
+              className="focus-mark"
+              data-focus-mark={focus.id}
+              data-focus-kind={focus.kind}
+              title={focus.title}
             >
               {node}
             </mark>
@@ -563,6 +623,34 @@ export function ReaderClient({
     }
     return map;
   }, [content.images, paragraphs.length]);
+  const focusHighlights = useMemo<FocusHighlightInput[]>(() => {
+    const list: FocusHighlightInput[] = [];
+    for (const sentence of sentences) {
+      for (const item of sentence.tenseAnalyses) {
+        const textValue = (item.focusText ?? '').trim();
+        if (!textValue) continue;
+        list.push({
+          id: `tense-${item.id}`,
+          sentenceId: sentence.id,
+          text: textValue,
+          kind: 'tense',
+          title: `时态焦点：${item.focus || textValue}`,
+        });
+      }
+      for (const item of sentence.patternAnalyses) {
+        const textValue = (item.focusText ?? '').trim();
+        if (!textValue) continue;
+        list.push({
+          id: `pattern-${item.id}`,
+          sentenceId: sentence.id,
+          text: textValue,
+          kind: 'pattern',
+          title: `句式焦点：${item.focus || textValue}`,
+        });
+      }
+    }
+    return list;
+  }, [sentences]);
   const activeSentence = sentenceModalId
     ? (sentences.find((sentence) => sentence.id === sentenceModalId) ?? null)
     : null;
@@ -1040,7 +1128,7 @@ export function ReaderClient({
 
   async function saveTenseNote(
     id: string,
-    input: { focus: string; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
   ) {
     await clientFetch(`/api/tense-analyses/${id}`, {
       method: 'PATCH',
@@ -1277,6 +1365,7 @@ export function ReaderClient({
         sentence: result.sentence || sentence,
         context,
         focus: result.focus || focus,
+        focusText: result.focusText ?? '',
         loading: false,
         error: '',
         translation: result.translation,
@@ -1305,6 +1394,7 @@ export function ReaderClient({
       sentence,
       context,
       focus: '',
+      focusText: '',
       loading: false,
       error: '',
       translation: '',
@@ -1318,6 +1408,7 @@ export function ReaderClient({
     setTenseAnalysis({
       ...tenseAnalysis,
       focus,
+      focusText: '',
       loading: true,
       error: '',
       translation: '',
@@ -1342,6 +1433,7 @@ export function ReaderClient({
           text: sentence,
           context,
           focus,
+          focusText: draft.focusText,
           translation: draft.translation,
           analysis: draft.analysis,
         }),
@@ -1365,6 +1457,7 @@ export function ReaderClient({
         sentence: result.sentence || sentence,
         context,
         focus: result.focus || focus,
+        focusText: result.focusText ?? '',
         loading: false,
         error: '',
         translation: result.translation,
@@ -1393,6 +1486,7 @@ export function ReaderClient({
       sentence,
       context,
       focus: '',
+      focusText: '',
       loading: false,
       error: '',
       translation: '',
@@ -1406,6 +1500,7 @@ export function ReaderClient({
     setPatternAnalysis({
       ...patternAnalysis,
       focus,
+      focusText: '',
       loading: true,
       error: '',
       translation: '',
@@ -1430,6 +1525,7 @@ export function ReaderClient({
           text: sentence,
           context,
           focus,
+          focusText: draft.focusText,
           translation: draft.translation,
           analysis: draft.analysis,
         }),
@@ -1443,7 +1539,7 @@ export function ReaderClient({
 
   async function savePatternNote(
     id: string,
-    input: { focus: string; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
   ) {
     await clientFetch(`/api/pattern-analyses/${id}`, {
       method: 'PATCH',
@@ -1728,6 +1824,7 @@ export function ReaderClient({
                         sentences={sentences}
                         words={words}
                         cohesions={cohesions}
+                        focusHighlights={focusHighlights}
                         segmentations={segmentations}
                         annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
                         activeCohesionId={activeCohesion?.id ?? null}
@@ -2651,6 +2748,7 @@ export function ReaderClient({
         <TenseAnalysisModal
           sentence={tenseAnalysis.sentence}
           initialFocus={tenseAnalysis.focus}
+          initialFocusText={tenseAnalysis.focusText}
           initialTranslation={tenseAnalysis.translation}
           initialAnalysis={tenseAnalysis.analysis}
           loading={tenseAnalysis.loading}
@@ -2665,6 +2763,7 @@ export function ReaderClient({
         <PatternAnalysisModal
           sentence={patternAnalysis.sentence}
           initialFocus={patternAnalysis.focus}
+          initialFocusText={patternAnalysis.focusText}
           initialTranslation={patternAnalysis.translation}
           initialAnalysis={patternAnalysis.analysis}
           loading={patternAnalysis.loading}

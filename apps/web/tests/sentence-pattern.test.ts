@@ -27,6 +27,7 @@ describe('sentence pattern analysis via LLM', () => {
       return llmResponse({
         translation: '公司说其系统在一次事件中遭到入侵。',
         analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
+        focusText: 'its systems were breached',
       });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -42,6 +43,7 @@ describe('sentence pattern analysis via LLM', () => {
     expect(result.pattern).toEqual({
       translation: '公司说其系统在一次事件中遭到入侵。',
       analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
+      focusText: 'its systems were breached',
     });
     expect(sentMessages[0]?.content).toContain('句式框架');
     expect(sentMessages[0]?.content).toContain('Markdown');

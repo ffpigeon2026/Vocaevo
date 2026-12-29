@@ -1343,6 +1343,14 @@ h1, h2, h3, h4, p { margin: 0; }
   box-decoration-break: clone;
 }
 .sentence-mark .word.saved { background: linear-gradient(transparent 62%, rgba(185, 109, 21, 0.32) 62%); }
+.focus-mark {
+  background: #b9d6f3;
+  text-decoration: underline;
+  text-decoration-color: #2f6fb0;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  border-radius: 2px;
+}
 .cohesion-mark {
   background: #b9d6f3;
   border-radius: 4px;

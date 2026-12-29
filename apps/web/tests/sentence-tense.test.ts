@@ -27,6 +27,7 @@ describe('sentence tense analysis via LLM', () => {
       return llmResponse({
         translation: '公司说其系统在一次事件中遭到入侵。',
         analysis: '**一般过去时**：said 表示过去的陈述。\n- were breached 是被动语态。',
+        focusText: 'were breached',
       });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -42,6 +43,7 @@ describe('sentence tense analysis via LLM', () => {
     expect(result.tense).toEqual({
       translation: '公司说其系统在一次事件中遭到入侵。',
       analysis: '**一般过去时**：said 表示过去的陈述。\n- were breached 是被动语态。',
+      focusText: 'were breached',
     });
     expect(sentMessages[0]?.content).toContain('tense');
     expect(sentMessages[0]?.content).toContain('为什么要用');

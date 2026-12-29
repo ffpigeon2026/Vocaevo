@@ -11,6 +11,7 @@ import {
   normalizeSegmentationText,
   splitSegmentationLocally,
 } from '@/modules/segmentation/text';
+import { normalizeFocusText } from '@/shared/focus-text';
 
 export type WordLookup = {
   word: string;
@@ -73,11 +74,13 @@ const sentenceExplanationSchema = z.object({
 const tenseAnalysisSchema = z.object({
   translation: flexibleText('\n', true),
   analysis: flexibleText('\n', true),
+  focusText: flexibleText(' ', false),
 });
 
 const patternAnalysisSchema = z.object({
   translation: flexibleText('\n', true),
   analysis: flexibleText('\n', true),
+  focusText: flexibleText(' ', false),
 });
 
 const segmentationSchema = z.object({
@@ -556,6 +559,7 @@ export async function explainSentenceDetailed(
 export type SentenceTenseAnalysis = {
   translation: string;
   analysis: string;
+  focusText: string | null;
 };
 
 export type SentenceTenseAnalysisDetailedResult = {
@@ -590,12 +594,20 @@ export async function analyzeSentenceTenseDetailed(
     25_000,
   );
   if (!result.ok) return { tense: null, failure: result.failure };
-  return { tense: result.data, failure: null };
+  return {
+    tense: {
+      translation: result.data.translation,
+      analysis: result.data.analysis,
+      focusText: normalizeFocusText(result.data.focusText, sentence),
+    },
+    failure: null,
+  };
 }
 
 export type SentencePatternAnalysis = {
   translation: string;
   analysis: string;
+  focusText: string | null;
 };
 
 export type SentencePatternAnalysisDetailedResult = {
@@ -630,7 +642,14 @@ export async function analyzeSentencePatternDetailed(
     25_000,
   );
   if (!result.ok) return { pattern: null, failure: result.failure };
-  return { pattern: result.data, failure: null };
+  return {
+    pattern: {
+      translation: result.data.translation,
+      analysis: result.data.analysis,
+      focusText: normalizeFocusText(result.data.focusText, sentence),
+    },
+    failure: null,
+  };
 }
 
 export type SentenceSegmentationDetailedResult = {

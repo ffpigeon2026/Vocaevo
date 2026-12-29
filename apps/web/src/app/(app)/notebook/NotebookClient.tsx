@@ -309,7 +309,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function saveTenseNote(
     id: string,
-    input: { focus: string; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
   ) {
     await clientFetch(`/api/tense-analyses/${id}`, {
       method: 'PATCH',
@@ -328,7 +328,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function savePatternNote(
     id: string,
-    input: { focus: string; translation: string | null; analysis: string },
+    input: { focus: string; focusText: string | null; translation: string | null; analysis: string },
   ) {
     await clientFetch(`/api/pattern-analyses/${id}`, {
       method: 'PATCH',
