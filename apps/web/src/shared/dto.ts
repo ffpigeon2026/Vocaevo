@@ -102,7 +102,7 @@ export type SentenceTenseAnalysisDto = {
   analysis: string;
 };
 
-export type SentencePatternAnalysisDto = {
+export type SentenceChunkAnalysisDto = {
   sentence: string;
   focus: string;
   focusText: string | null;
@@ -205,7 +205,7 @@ export type SentenceNoteDto = {
   cohesions: NotebookCohesionDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
-  patternAnalyses: NotebookPatternAnalysisDto[];
+  chunkAnalyses: NotebookChunkAnalysisDto[];
 };
 
 export type NotebookSentenceDto = SentenceNoteDto;
@@ -236,7 +236,7 @@ export type NotebookTenseAnalysisDto = {
   tagSource: TagSource;
 };
 
-export type NotebookPatternAnalysisDto = {
+export type NotebookChunkAnalysisDto = {
   id: string;
   contentId: string | null;
   sentenceId: string;
@@ -268,6 +268,6 @@ export type NotebookDataDto = {
   cohesions: NotebookCohesionDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
-  patternAnalyses: NotebookPatternAnalysisDto[];
+  chunkAnalyses: NotebookChunkAnalysisDto[];
   knowledge: NotebookKnowledgeDto[];
 };

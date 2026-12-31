@@ -3,7 +3,7 @@ export type PromptKey =
   | 'sentence_translate'
   | 'sentence_explain'
   | 'sentence_tense'
-  | 'sentence_pattern'
+  | 'sentence_chunk'
   | 'sentence_segmentation'
   | 'paragraph_translate'
   | 'knowledge_generate';
@@ -136,17 +136,17 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     defaultVersion: 1,
   },
   {
-    key: 'sentence_pattern',
-    name: '句式框架',
+    key: 'sentence_chunk',
+    name: '语块',
     group: '句子与笔记',
     description:
-      '阅读器中选中句子后右键「句式框架」，输入想聚焦的句式 / 结构（如「定语从句」），让大模型围绕「句式框架：xxxx」拆解句子骨架与可复用句型。',
+      '阅读器中选中句子或短语后右键「语块」，输入想聚焦的语块 / 结构（如「in the wake of」「定语从句」），让大模型围绕「语块：xxxx」结合本句语境解释含义、用法、例句及其在本句中的表达重点。',
     variables: [
-      { name: 'sentence', description: '需要分析句式框架的英文句子' },
+      { name: 'sentence', description: '需要分析语块的英文句子' },
       { name: 'context', description: '句子所在段落' },
       {
         name: 'focus',
-        description: '用户想聚焦的句式或结构（如「定语从句」「强调句」）；未指定时为这句话的句式框架',
+        description: '用户想聚焦的语块或结构（如「in the wake of」「定语从句」）；未指定时为这句话的语块',
       },
     ],
     sampleValues: {
@@ -154,13 +154,13 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
         'The company said its systems were breached in an incident that raised serious concerns about security.',
       context:
         'The company said its systems were breached in an incident that raised serious concerns about security.',
-      focus: '定语从句',
+      focus: 'in an incident that',
     },
     defaultSystemPrompt:
-      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and asked a focused question of the form 「句式框架：<focus>」 (what is the sentence framework/pattern here?). Return strict JSON: {"analysis":"...","focusText":"..."}. analysis must be Simplified Chinese Markdown text: start with a bold line 「句式框架：<focus>」 using the learner\'s focus wording, then break down the sentence framework directly: identify the main clause skeleton (主语、谓语、宾语、表语等), clauses and modifiers (定语从句、状语从句、非谓语、介词短语等), special patterns (强调句、倒装、虚拟语气、比较结构等), and give a reusable sentence template with short placeholders (e.g. "S + V + that-clause") that the learner can imitate. Focus on the requested framework; mention other structures only when they help explain it. Use short paragraphs or "- " bullet lists and **bold** for framework names. focusText must be an exact contiguous substring copied from the sentence that realizes the requested framework or structure (e.g. a relative clause starting at the relative pronoun, a clause introduced by a conjunction, or "it is ... that ..."); preserve original casing and punctuation; if nothing in the sentence realizes the focus, return an empty string. Do not invent facts beyond the sentence and context.',
+      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and focused on a chunk (a word, phrase, collocation or grammatical structure) in it, asking 「语块：<focus>」. Explain the requested chunk in the context of this exact sentence, in natural Simplified Chinese. Return strict JSON: {"analysis":"...","focusText":"..."}. analysis must be Simplified Chinese Markdown text: start with a bold line 「语块：<focus>」 using the learner\'s focus wording, then explain concisely in this order: (1) what the chunk means here, giving the most natural Chinese equivalent(s) or usage; (2) the exact chunk as it appears in the sentence, followed by a natural Chinese translation of that fragment in context; (3) the key usage notes that help understanding — core word sense(s) (especially when a word does not mean what a beginner might expect), collocation, grammar or register — only what is genuinely useful, not an exhaustive grammar survey; (4) 2-3 short, natural example sentences with Chinese translations; (5) what the chunk emphasizes or contributes in this specific sentence and context. Do not default to a sentence-structure breakdown (no main-clause skeleton, clause tree, reusable sentence template, or imitation sentence) unless the learner\'s focus explicitly asks for a grammatical structure; keep the answer focused on the requested chunk and easy to scan. Use short paragraphs, blockquote-style examples with "> ", and "- " bullet lists. focusText must be an exact contiguous substring copied from the sentence that realizes the requested chunk (e.g. "in the wake of", "in an incident that"); preserve original casing and punctuation; if nothing in the sentence realizes the focus, return an empty string. Do not invent facts beyond the sentence and context.',
     defaultUserPrompt:
-      '英文句子：{{sentence}}\n所在段落：{{context}}\n句式框架：{{focus}}',
-    defaultVersion: 1,
+      '英文句子：{{sentence}}\n所在段落：{{context}}\n语块：{{focus}}',
+    defaultVersion: 2,
   },
   {
     key: 'sentence_segmentation',

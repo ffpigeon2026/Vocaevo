@@ -5,7 +5,7 @@ import {
   knowledgeItems,
   lexiconItems,
   materialTags,
-  patternItems,
+  chunkItems,
   segmentationItems,
   sentenceItems,
   tags,
@@ -376,11 +376,11 @@ export async function materialSubject(
       .limit(1);
     return row ?? null;
   }
-  if (materialType === 'pattern') {
+  if (materialType === 'chunk') {
     const [row] = await tx
-      .select({ id: patternItems.id })
-      .from(patternItems)
-      .where(and(eq(patternItems.id, materialId), eq(patternItems.userId, userId)))
+      .select({ id: chunkItems.id })
+      .from(chunkItems)
+      .where(and(eq(chunkItems.id, materialId), eq(chunkItems.userId, userId)))
       .limit(1);
     return row ?? null;
   }

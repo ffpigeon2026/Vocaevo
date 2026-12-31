@@ -6,7 +6,7 @@ export type MaterialType =
   | 'cohesion'
   | 'segmentation'
   | 'tense'
-  | 'pattern';
+  | 'chunk';
 
 export type TagSource = 'ai' | 'user';
 

@@ -76,7 +76,7 @@ const tenseAnalysisSchema = z.object({
   focusText: flexibleText(' ', false),
 });
 
-const patternAnalysisSchema = z.object({
+const chunkAnalysisSchema = z.object({
   analysis: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
@@ -416,7 +416,7 @@ const PROMPT_TEST_SCHEMAS: Record<PromptKey, z.ZodTypeAny> = {
   word_lookup: lookupSchema,
   sentence_explain: sentenceExplanationSchema,
   sentence_tense: tenseAnalysisSchema,
-  sentence_pattern: patternAnalysisSchema,
+  sentence_chunk: chunkAnalysisSchema,
   paragraph_translate: translateParagraphsSchema,
   sentence_translate: translateSchema,
   sentence_segmentation: segmentationSchema,
@@ -600,32 +600,32 @@ export async function analyzeSentenceTenseDetailed(
   };
 }
 
-export type SentencePatternAnalysis = {
+export type SentenceChunkAnalysis = {
   analysis: string;
   focusText: string | null;
 };
 
-export type SentencePatternAnalysisDetailedResult = {
-  pattern: SentencePatternAnalysis | null;
+export type SentenceChunkAnalysisDetailedResult = {
+  chunk: SentenceChunkAnalysis | null;
   failure: LlmFailure | null;
 };
 
 /**
- * Asks the model to break down the sentence framework/pattern of a selected
- * sentence, focused on the learner's requested framework. Like tense analysis
+ * Asks the model to break down the sentence chunk/structure of a selected
+ * sentence, focused on the learner's requested focus. Like tense analysis
  * this is a direct LLM call with no local fake analysis.
  */
-export async function analyzeSentencePatternDetailed(
+export async function analyzeSentenceChunkDetailed(
   rawSentence: string,
   context = '',
   focus = '',
   prompt?: PromptTemplateConfig,
-): Promise<SentencePatternAnalysisDetailedResult> {
+): Promise<SentenceChunkAnalysisDetailedResult> {
   const sentence = rawSentence.replace(/\s+/g, ' ').trim();
-  if (!sentence) throw new Error('请选择要分析句式框架的句子');
+  if (!sentence) throw new Error('请选择要分析语块的句子');
   const cleanContext = context.replace(/\s+/g, ' ').trim();
-  const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话的句式框架';
-  const messages = buildPromptMessages('sentence_pattern', prompt, {
+  const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话的语块';
+  const messages = buildPromptMessages('sentence_chunk', prompt, {
     sentence,
     context: cleanContext,
     focus: cleanFocus,
@@ -633,12 +633,12 @@ export async function analyzeSentencePatternDetailed(
   const result = await callChatJson(
     messages.system,
     messages.user,
-    patternAnalysisSchema,
+    chunkAnalysisSchema,
     25_000,
   );
-  if (!result.ok) return { pattern: null, failure: result.failure };
+  if (!result.ok) return { chunk: null, failure: result.failure };
   return {
-    pattern: {
+    chunk: {
       analysis: result.data.analysis,
       focusText: normalizeFocusText(result.data.focusText, sentence),
     },

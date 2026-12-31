@@ -49,6 +49,7 @@ const EXPECTED_MIGRATIONS = [
   '0018_retire_chunks.sql',
   '0019_focus_text.sql',
   '0020_remove_analysis_translation.sql',
+  '0021_rename_pattern_to_chunk.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

@@ -5,7 +5,7 @@ import { Pencil, Plus, Scissors, Trash2, X } from 'lucide-react';
 import { Markdown } from '@/components/Markdown';
 import type {
   NotebookCohesionDto,
-  NotebookPatternAnalysisDto,
+  NotebookChunkAnalysisDto,
   NotebookSegmentationDto,
   NotebookTenseAnalysisDto,
   SentenceNoteDto,
@@ -369,7 +369,7 @@ function SentenceNoteModalInner({
 
   async function removeSentence() {
     if (!onDeleteSentence) return;
-    if (!window.confirm('确定删除这个句子吗？它的语篇衔接、断句、时态分析和句式框架也会一起删除。')) return;
+    if (!window.confirm('确定删除这个句子吗？它的语篇衔接、断句、时态分析和语块也会一起删除。')) return;
     setDeleting(true);
     setError('');
     try {
@@ -1382,12 +1382,12 @@ export function TenseAnalysisNoteModal({
   );
 }
 
-export type PatternAnalysisDraft = {
+export type ChunkAnalysisDraft = {
   analysis: string;
   focusText: string | null;
 };
 
-type PatternAnalysisModalProps = {
+type ChunkAnalysisModalProps = {
   sentence: string;
   initialFocus: string;
   initialFocusText: string;
@@ -1395,16 +1395,16 @@ type PatternAnalysisModalProps = {
   loading?: boolean;
   error?: string;
   onAnalyze: (focus: string) => void;
-  onAdd: (draft: PatternAnalysisDraft) => Promise<void>;
+  onAdd: (draft: ChunkAnalysisDraft) => Promise<void>;
   onClose: () => void;
 };
 
-export function PatternAnalysisModal(props: PatternAnalysisModalProps) {
+export function ChunkAnalysisModal(props: ChunkAnalysisModalProps) {
   const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialAnalysis}`;
-  return <PatternAnalysisModalInner key={key} {...props} />;
+  return <ChunkAnalysisModalInner key={key} {...props} />;
 }
 
-function PatternAnalysisModalInner({
+function ChunkAnalysisModalInner({
   sentence,
   initialFocus,
   initialFocusText,
@@ -1414,7 +1414,7 @@ function PatternAnalysisModalInner({
   onAnalyze,
   onAdd,
   onClose,
-}: PatternAnalysisModalProps) {
+}: ChunkAnalysisModalProps) {
   const [focusInput, setFocusInput] = useState(initialFocus);
   const [focusText, setFocusText] = useState(initialFocusText);
   const [analysis, setAnalysis] = useState(initialAnalysis);
@@ -1434,7 +1434,7 @@ function PatternAnalysisModalInner({
     if (busy || loading || done || !hasResult) return;
     const cleanAnalysis = analysis.trim();
     if (!cleanAnalysis) {
-      setLocalError('请填写句式框架分析');
+      setLocalError('请填写语块分析');
       return;
     }
     setBusy(true);
@@ -1457,7 +1457,7 @@ function PatternAnalysisModalInner({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="pattern-analysis-modal-title"
+      aria-labelledby="chunk-analysis-modal-title"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) onClose();
       }}
@@ -1465,8 +1465,8 @@ function PatternAnalysisModalInner({
       <div className="modal medium" style={{ maxWidth: 640 }}>
         <div className="modal-head">
           <div>
-            <h3 id="pattern-analysis-modal-title">
-              句式框架 <span className="badge badge-ai">AI</span>
+            <h3 id="chunk-analysis-modal-title">
+              语块 <span className="badge badge-ai">AI</span>
             </h3>
           </div>
           <button
@@ -1487,10 +1487,10 @@ function PatternAnalysisModalInner({
             </div>
           </div>
           <div className="field mt-12">
-            <label htmlFor="pattern-analysis-focus">句式焦点</label>
+            <label htmlFor="chunk-analysis-focus">语块焦点</label>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
-                id="pattern-analysis-focus"
+                id="chunk-analysis-focus"
                 className="input"
                 value={focusInput}
                 maxLength={200}
@@ -1502,7 +1502,7 @@ function PatternAnalysisModalInner({
                     startAnalysis();
                   }
                 }}
-                placeholder="想聚焦的句式或结构，例如：定语从句 / 强调句 / it is ... that ..."
+                placeholder="想聚焦的语块或结构，例如：in the wake of / 定语从句 / it is ... that ..."
                 style={{ flex: 1, minWidth: 0 }}
               />
               <button
@@ -1516,12 +1516,12 @@ function PatternAnalysisModalInner({
               </button>
             </div>
             <div className="hint">
-              将向 AI 提问「句式框架：{focusInput.trim() || '这句话的句式框架'}」，只聚焦分析该句式在句中的用法。
+              将向 AI 提问「语块：{focusInput.trim() || '这句话的语块'}」，只聚焦分析该语块在句中的用法。
             </div>
           </div>
           {loading ? (
             <div className="word-preview-loading">
-              <span className="spinner" /> 正在分析句子句式框架…
+              <span className="spinner" /> 正在分析语块…
             </div>
           ) : null}
           {error ? (
@@ -1532,9 +1532,9 @@ function PatternAnalysisModalInner({
           {hasResult ? (
             <>
               <div className="field mt-12">
-                <label htmlFor="pattern-analysis-focus-text">高亮片段（原句中的焦点部分）</label>
+                <label htmlFor="chunk-analysis-focus-text">高亮片段（原句中的焦点部分）</label>
                 <input
-                  id="pattern-analysis-focus-text"
+                  id="chunk-analysis-focus-text"
                   className="input"
                   value={focusText}
                   maxLength={2000}
@@ -1544,13 +1544,13 @@ function PatternAnalysisModalInner({
                 <div className="hint">阅读器中会在原句里高亮这段文字，可手动修改或清空。</div>
               </div>
               <MarkdownExplanationField
-                id="pattern-analysis-explanation"
-                label="句式框架分析"
+                id="chunk-analysis-explanation"
+                label="语块分析"
                 value={analysis}
                 onChange={setAnalysis}
                 rows={8}
-                placeholder="AI 句式框架分析，支持 Markdown…"
-                emptyText="暂无句式框架分析"
+                placeholder="AI 语块分析，支持 Markdown…"
+                emptyText="暂无语块分析"
               />
             </>
           ) : null}
@@ -1586,9 +1586,9 @@ function PatternAnalysisModalInner({
   );
 }
 
-type PatternAnalysisNoteModalProps = {
-  item: NotebookPatternAnalysisDto;
-  items?: NotebookPatternAnalysisDto[];
+type ChunkAnalysisNoteModalProps = {
+  item: NotebookChunkAnalysisDto;
+  items?: NotebookChunkAnalysisDto[];
   onSelect?: (id: string) => void;
   onSave: (input: {
     focus: string;
@@ -1601,7 +1601,7 @@ type PatternAnalysisNoteModalProps = {
   onClose: () => void;
 };
 
-export function PatternAnalysisNoteModal({
+export function ChunkAnalysisNoteModal({
   item,
   items,
   onSelect,
@@ -1610,7 +1610,7 @@ export function PatternAnalysisNoteModal({
   onEditTags,
   onOpenOther,
   onClose,
-}: PatternAnalysisNoteModalProps) {
+}: ChunkAnalysisNoteModalProps) {
   const [focus, setFocus] = useState(item.focus);
   const [focusText, setFocusText] = useState(item.focusText ?? '');
   const [analysis, setAnalysis] = useState(item.analysis);
@@ -1622,7 +1622,7 @@ export function PatternAnalysisNoteModal({
     if (busy || deleting) return;
     const cleanAnalysis = analysis.trim();
     if (!cleanAnalysis) {
-      setError('请填写句式框架分析');
+      setError('请填写语块分析');
       return;
     }
     setBusy(true);
@@ -1643,7 +1643,7 @@ export function PatternAnalysisNoteModal({
 
   async function remove() {
     if (!onDelete || busy || deleting) return;
-    if (!window.confirm('确定删除这条句式框架分析吗？')) return;
+    if (!window.confirm('确定删除这条语块分析吗？')) return;
     setDeleting(true);
     setError('');
     try {
@@ -1660,7 +1660,7 @@ export function PatternAnalysisNoteModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="pattern-analysis-note-modal-title"
+      aria-labelledby="chunk-analysis-note-modal-title"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy && !deleting) onClose();
       }}
@@ -1668,8 +1668,8 @@ export function PatternAnalysisNoteModal({
       <div className="modal medium" style={{ maxWidth: 640 }}>
         <div className="modal-head">
           <div>
-            <h3 id="pattern-analysis-note-modal-title">
-              句式框架 <span className="badge badge-ai">AI</span>
+            <h3 id="chunk-analysis-note-modal-title">
+              语块 <span className="badge badge-ai">AI</span>
             </h3>
           </div>
           <button
@@ -1715,20 +1715,20 @@ export function PatternAnalysisNoteModal({
             ) : null}
           </div>
           <div className="field mt-12">
-            <label htmlFor="pattern-analysis-note-focus">句式焦点</label>
+            <label htmlFor="chunk-analysis-note-focus">语块焦点</label>
             <input
-              id="pattern-analysis-note-focus"
+              id="chunk-analysis-note-focus"
               className="input"
               value={focus}
               maxLength={200}
               onChange={(e) => setFocus(e.target.value)}
-              placeholder="句式/结构焦点…"
+              placeholder="语块焦点…"
             />
           </div>
           <div className="field mt-12">
-            <label htmlFor="pattern-analysis-note-focus-text">高亮片段（原句中的焦点部分）</label>
+            <label htmlFor="chunk-analysis-note-focus-text">高亮片段（原句中的焦点部分）</label>
             <input
-              id="pattern-analysis-note-focus-text"
+              id="chunk-analysis-note-focus-text"
               className="input"
               value={focusText}
               maxLength={2000}
@@ -1737,13 +1737,13 @@ export function PatternAnalysisNoteModal({
             />
           </div>
           <MarkdownExplanationField
-            id="pattern-analysis-note-analysis"
+            id="chunk-analysis-note-analysis"
             label="分析内容"
             value={analysis}
             onChange={setAnalysis}
             rows={8}
-            placeholder="句式框架分析，支持 Markdown…"
-            emptyText="暂无句式框架分析"
+            placeholder="语块分析，支持 Markdown…"
+            emptyText="暂无语块分析"
           />
           <div className="modal-section">
             <NoteTagRow
@@ -1769,7 +1769,7 @@ export function PatternAnalysisNoteModal({
                 disabled={busy || deleting}
                 onClick={() => void remove()}
               >
-                {deleting ? '删除中…' : '删除句式框架'}
+                {deleting ? '删除中…' : '删除语块'}
               </button>
             ) : null}
             <span style={{ marginRight: 'auto' }} />

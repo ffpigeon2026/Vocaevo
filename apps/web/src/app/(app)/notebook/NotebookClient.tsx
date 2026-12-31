@@ -6,7 +6,7 @@ import { Search, X } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import {
   ChildNoteModal,
-  PatternAnalysisNoteModal,
+  ChunkAnalysisNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
   TenseAnalysisNoteModal,
@@ -35,7 +35,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 
 type PickerTarget =
   | {
-      kind: 'word' | 'sentence' | 'knowledge' | 'cohesion' | 'segmentation' | 'tense' | 'pattern';
+      kind: 'word' | 'sentence' | 'knowledge' | 'cohesion' | 'segmentation' | 'tense' | 'chunk';
       id: string;
       title: string;
       selectedIds: string[];
@@ -70,7 +70,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sentenceQuery, setSentenceQuery] = useState('');
   const [sentenceCategory, setSentenceCategory] = useState<
-    'sentences' | 'cohesions' | 'segmentations' | 'tense' | 'pattern'
+    'sentences' | 'cohesions' | 'segmentations' | 'tense' | 'chunk'
   >('sentences');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
@@ -78,7 +78,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [sentenceId, setSentenceId] = useState<string | null>(null);
   const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
   const [tenseViewId, setTenseViewId] = useState<string | null>(null);
-  const [patternViewId, setPatternViewId] = useState<string | null>(null);
+  const [chunkViewId, setChunkViewId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -107,7 +107,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     segmentationEntries.find(({ segmentation }) => segmentation.id === segmentationViewId) ??
     null;
   const tenseView = data.tenseAnalyses.find((item) => item.id === tenseViewId) ?? null;
-  const patternView = data.patternAnalyses.find((item) => item.id === patternViewId) ?? null;
+  const chunkView = data.chunkAnalyses.find((item) => item.id === chunkViewId) ?? null;
 
   const filteredWords = useMemo(() => {
     const q = wordQuery.trim().toLowerCase();
@@ -163,15 +163,15 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     );
   }, [data.tenseAnalyses, sentenceQuery]);
 
-  const filteredPatternEntries = useMemo(() => {
+  const filteredChunkEntries = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return data.patternAnalyses;
-    return data.patternAnalyses.filter((item) =>
+    if (!q) return data.chunkAnalyses;
+    return data.chunkAnalyses.filter((item) =>
       `${item.text} ${item.focus} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
-  }, [data.patternAnalyses, sentenceQuery]);
+  }, [data.chunkAnalyses, sentenceQuery]);
 
   const knowledgeTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -303,7 +303,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   async function deleteSentenceNote(id: string) {
     await clientFetch(`/api/sentences/${id}`, { method: 'DELETE' });
     setSentenceId(null);
-    toast('已删除句子及它的语篇衔接、断句、时态分析和句式框架');
+    toast('已删除句子及它的语篇衔接、断句、时态分析和语块');
     router.refresh();
   }
 
@@ -332,22 +332,22 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     router.refresh();
   }
 
-  async function savePatternNote(
+  async function saveChunkNote(
     id: string,
     input: { focus: string; focusText: string | null; analysis: string },
   ) {
-    await clientFetch(`/api/pattern-analyses/${id}`, {
+    await clientFetch(`/api/chunk-analyses/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     });
-    toast('已保存句式框架');
+    toast('已保存语块');
     router.refresh();
   }
 
-  async function deletePatternNote(id: string) {
-    await clientFetch(`/api/pattern-analyses/${id}`, { method: 'DELETE' });
-    setPatternViewId(null);
-    toast('已删除句式框架');
+  async function deleteChunkNote(id: string) {
+    await clientFetch(`/api/chunk-analyses/${id}`, { method: 'DELETE' });
+    setChunkViewId(null);
+    toast('已删除语块');
     router.refresh();
   }
 
@@ -472,10 +472,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               </button>
               <button
                 type="button"
-                className={`tab${sentenceCategory === 'pattern' ? ' active' : ''}`}
-                onClick={() => setSentenceCategory('pattern')}
+                className={`tab${sentenceCategory === 'chunk' ? ' active' : ''}`}
+                onClick={() => setSentenceCategory('chunk')}
               >
-                句式框架 <span className="badge">{data.patternAnalyses.length}</span>
+                语块 <span className="badge">{data.chunkAnalyses.length}</span>
               </button>
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 280 }}>
@@ -490,8 +490,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                       ? '搜索语篇衔接焦点、解释或所属句子…'
                       : sentenceCategory === 'tense'
                         ? '搜索时态分析、焦点、原句或解析…'
-                        : sentenceCategory === 'pattern'
-                          ? '搜索句式框架、焦点、原句或解析…'
+                        : sentenceCategory === 'chunk'
+                          ? '搜索语块、焦点、原句或解析…'
                           : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
@@ -540,7 +540,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                       <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
                       <span className="small muted">
                         语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length} · 时态{' '}
-                        {s.tenseAnalyses.length} · 句式 {s.patternAnalyses.length}
+                        {s.tenseAnalyses.length} · 语块 {s.chunkAnalyses.length}
                       </span>
                       {s.tags.map((t) => (
                         <span className="tag-pill" key={t.id} title={t.path}>
@@ -668,31 +668,31 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : data.patternAnalyses.length === 0 ? (
+          ) : data.chunkAnalyses.length === 0 ? (
             <div className="card card-pad lib-empty">暂无内容</div>
-          ) : filteredPatternEntries.length === 0 ? (
+          ) : filteredChunkEntries.length === 0 ? (
             <div className="card card-pad lib-empty">没有符合条件的内容</div>
           ) : (
             <div className="col gap-12">
-              {filteredPatternEntries.map((item) => (
+              {filteredChunkEntries.map((item) => (
                 <article
                   key={item.id}
                   className="card card-pad sentence-child-card"
-                  onClick={() => setPatternViewId(item.id)}
+                  onClick={() => setChunkViewId(item.id)}
                 >
                   <div className="sentence-note-quote">{item.text}</div>
                   {item.focus ? (
                     <div className="sentence-note-explain">
-                      <div className="k">句式焦点</div>
-                      <div>句式框架：{item.focus}</div>
+                      <div className="k">语块焦点</div>
+                      <div>语块：{item.focus}</div>
                     </div>
                   ) : null}
                   <div className="sentence-note-explain">
-                    <div className="k">句式框架分析</div>
+                    <div className="k">语块分析</div>
                     <Markdown text={item.analysis} />
                   </div>
                   <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span className="badge badge-green">句式框架</span>
+                    <span className="badge badge-green">语块</span>
                     <span className="small muted">{item.sourceTitle ?? '来源未知'}</span>
                     {item.tags.map((t) => (
                       <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
@@ -872,25 +872,25 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         />
       ) : null}
 
-      {patternView ? (
-        <PatternAnalysisNoteModal
-          key={patternView.id}
-          item={patternView}
+      {chunkView ? (
+        <ChunkAnalysisNoteModal
+          key={chunkView.id}
+          item={chunkView}
           onSave={async (input) => {
-            await savePatternNote(patternView.id, input);
+            await saveChunkNote(chunkView.id, input);
           }}
           onDelete={async () => {
-            await deletePatternNote(patternView.id);
+            await deleteChunkNote(chunkView.id);
           }}
           onEditTags={() =>
             setPicker({
-              kind: 'pattern',
-              id: patternView.id,
-              title: '为句式框架选择标签',
-              selectedIds: patternView.tags.map((t) => t.id),
+              kind: 'chunk',
+              id: chunkView.id,
+              title: '为语块选择标签',
+              selectedIds: chunkView.tags.map((t) => t.id),
             })
           }
-          onClose={() => setPatternViewId(null)}
+          onClose={() => setChunkViewId(null)}
         />
       ) : null}
 

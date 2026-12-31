@@ -212,8 +212,8 @@ export const tenseItems = pgTable(
   ],
 );
 
-export const patternItems = pgTable(
-  'pattern_items',
+export const chunkItems = pgTable(
+  'chunk_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -231,9 +231,9 @@ export const patternItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('pattern_items_user_idx').on(t.userId, t.createdAt),
-    index('pattern_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('pattern_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('chunk_items_user_idx').on(t.userId, t.createdAt),
+    index('chunk_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('chunk_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 

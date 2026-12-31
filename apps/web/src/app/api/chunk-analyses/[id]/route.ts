@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
-import { deletePatternAnalysis, updatePatternAnalysis } from '@/modules/annotations/service';
+import { deleteChunkAnalysis, updateChunkAnalysis } from '@/modules/annotations/service';
 
 const updateSchema = z
   .object({
@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
     const input = await parseBody(request, updateSchema);
-    const result = await updatePatternAnalysis(user.id, id, input);
+    const result = await updateChunkAnalysis(user.id, id, input);
     return NextResponse.json(result);
   } catch (error) {
     return apiError(error);
@@ -37,7 +37,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   if (!user) return unauthorized();
   try {
     const { id } = await context.params;
-    const result = await deletePatternAnalysis(user.id, id);
+    const result = await deleteChunkAnalysis(user.id, id);
     return NextResponse.json(result);
   } catch (error) {
     return apiError(error);

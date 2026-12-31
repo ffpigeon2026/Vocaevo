@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { analyzeSentencePatternDetailed } from '@/modules/llm/gateway';
+import { analyzeSentenceChunkDetailed } from '@/modules/llm/gateway';
 
 function llmResponse(payload: unknown): Response {
   return new Response(
@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('sentence pattern analysis via LLM', () => {
+describe('sentence chunk analysis via LLM', () => {
   it('sends the selected sentence, context and focus and returns Markdown analysis', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
     let sentMessages: Array<{ role: string; content: string }> = [];
@@ -25,13 +25,13 @@ describe('sentence pattern analysis via LLM', () => {
       };
       sentMessages = body.messages;
       return llmResponse({
-        analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
+        analysis: '**语块：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
         focusText: 'its systems were breached',
       });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await analyzeSentencePatternDetailed(
+    const result = await analyzeSentenceChunkDetailed(
       '  The company   said its systems were breached in an incident. ',
       'The company said its systems were breached in an incident.',
       '定语从句',
@@ -39,17 +39,17 @@ describe('sentence pattern analysis via LLM', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.failure).toBeNull();
-    expect(result.pattern).toEqual({
-      analysis: '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
+    expect(result.chunk).toEqual({
+      analysis: '**语块：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
       focusText: 'its systems were breached',
     });
-    expect(sentMessages[0]?.content).toContain('句式框架');
+    expect(sentMessages[0]?.content).toContain('语块');
     expect(sentMessages[0]?.content).toContain('Markdown');
     expect(sentMessages[1]?.content).toContain('The company said its systems were breached in an incident.');
-    expect(sentMessages[1]?.content).toContain('句式框架：定语从句');
+    expect(sentMessages[1]?.content).toContain('语块：定语从句');
   });
 
-  it('falls back to a generic framework question when no focus is given', async () => {
+  it('falls back to a generic chunk question when no focus is given', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key');
     let sentMessages: Array<{ role: string; content: string }> = [];
     const fetchMock = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
@@ -57,25 +57,25 @@ describe('sentence pattern analysis via LLM', () => {
         messages: Array<{ role: string; content: string }>;
       };
       sentMessages = body.messages;
-      return llmResponse({ analysis: '**句式框架：这句话的句式框架**' });
+      return llmResponse({ analysis: '**语块：这句话的语块**' });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await analyzeSentencePatternDetailed('The company said its systems were breached.');
+    const result = await analyzeSentenceChunkDetailed('The company said its systems were breached.');
 
     expect(result.failure).toBeNull();
-    expect(sentMessages[1]?.content).toContain('句式框架：这句话的句式框架');
+    expect(sentMessages[1]?.content).toContain('语块：这句话的语块');
   });
 
   it('reports unavailable AI without inventing a local analysis', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '');
 
-    const result = await analyzeSentencePatternDetailed(
+    const result = await analyzeSentenceChunkDetailed(
       'The company said its systems were breached.',
       '',
     );
 
-    expect(result.pattern).toBeNull();
+    expect(result.chunk).toBeNull();
     expect(result.failure?.code).toBe('missing_api_key');
   });
 
@@ -84,12 +84,12 @@ describe('sentence pattern analysis via LLM', () => {
     const fetchMock = vi.fn(async () => llmResponse({ analysis: '' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await analyzeSentencePatternDetailed(
+    const result = await analyzeSentenceChunkDetailed(
       'The company said its systems were breached.',
       '',
     );
 
-    expect(result.pattern).toBeNull();
+    expect(result.chunk).toBeNull();
     expect(result.failure?.code).toBe('schema_mismatch');
   });
 });

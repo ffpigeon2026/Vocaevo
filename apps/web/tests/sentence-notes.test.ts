@@ -11,14 +11,14 @@ import {
   addSentence,
   analyzeSentenceSegmentation,
   deleteSentence,
-  deletePatternAnalysis,
+  deleteChunkAnalysis,
   deleteTenseAnalysis,
   listNotebook,
   listSentenceNotesForContent,
-  savePatternAnalysis,
+  saveChunkAnalysis,
   saveTenseAnalysis,
   updateSentence,
-  updatePatternAnalysis,
+  updateChunkAnalysis,
   updateTenseAnalysis,
 } from '@/modules/annotations/service';
 import { getReaderData } from '@/modules/contents/service';
@@ -384,11 +384,11 @@ describe('sentence notes with second-level cohesions', () => {
     await deleteSentence(userA, sentence.id);
   });
 
-  it('stores focused sentence pattern analyses as independent notebook entries', async () => {
+  it('stores focused sentence chunk analyses as independent notebook entries', async () => {
     const text = 'The company said its systems were breached in an incident.';
-    const analysis = '**句式框架：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause';
+    const analysis = '**语块：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause';
 
-    const created = await savePatternAnalysis(userA, {
+    const created = await saveChunkAnalysis(userA, {
       contentId: contentA,
       text,
       focus: '定语从句',
@@ -400,7 +400,7 @@ describe('sentence notes with second-level cohesions', () => {
     expect(created.analysis).toBe(analysis);
 
     // 同一文章 + 同一句 + 同一焦点重复保存时更新而不是新增
-    const again = await savePatternAnalysis(userA, {
+    const again = await saveChunkAnalysis(userA, {
       contentId: contentA,
       text,
       focus: '定语从句',
@@ -410,30 +410,30 @@ describe('sentence notes with second-level cohesions', () => {
     expect(again.existed).toBe(true);
     expect(again.analysis).toContain('补充说明');
 
-    // 同一句换一个句式焦点会生成独立条目
-    const emphatic = await savePatternAnalysis(userA, {
+    // 同一句换一个语块焦点会生成独立条目
+    const emphatic = await saveChunkAnalysis(userA, {
       contentId: contentA,
       text,
       focus: '强调句',
-      analysis: '**句式框架：强调句**\n- It is/was ... that ...',
+      analysis: '**语块：强调句**\n- It is/was ... that ...',
     });
     expect(emphatic.id).not.toBe(created.id);
     expect(emphatic.existed).toBe(false);
 
     const notebook = await listNotebook(userA);
-    const entries = notebook.patternAnalyses.filter((item) => item.text === text);
+    const entries = notebook.chunkAnalyses.filter((item) => item.text === text);
     expect(entries).toHaveLength(2);
     expect(entries.map((item) => item.focus).sort()).toEqual(['定语从句', '强调句']);
 
-    // 阅读器加载句子时也带出句式框架条目，供点击句子弹窗使用
+    // 阅读器加载句子时也带出语块条目，供点击句子弹窗使用
     const contentSentences = await listSentenceNotesForContent(userA, contentA);
     const readerSentence = contentSentences.find((item) => item.text === text);
-    expect(readerSentence?.patternAnalyses.map((item) => item.focus).sort()).toEqual([
+    expect(readerSentence?.chunkAnalyses.map((item) => item.focus).sort()).toEqual([
       '定语从句',
       '强调句',
     ]);
 
-    // 保存句子理解 / 时态分析不会影响独立的句式框架条目
+    // 保存句子理解 / 时态分析不会影响独立的语块条目
     const sentence = await addSentence(userA, {
       contentId: contentA,
       text,
@@ -447,23 +447,23 @@ describe('sentence notes with second-level cohesions', () => {
       analysis: '**为什么要用：一般过去时**\n- said / were breached',
     });
     const notebookAfter = await listNotebook(userA);
-    expect(notebookAfter.patternAnalyses.filter((item) => item.text === text)).toHaveLength(2);
+    expect(notebookAfter.chunkAnalyses.filter((item) => item.text === text)).toHaveLength(2);
 
-    const updated = await updatePatternAnalysis(userA, created.id, {
+    const updated = await updateChunkAnalysis(userA, created.id, {
       focus: '定语从句（更新）',
-      analysis: '更新后的句式框架',
+      analysis: '更新后的语块',
     });
     expect(updated.focus).toBe('定语从句（更新）');
-    expect(updated.analysis).toBe('更新后的句式框架');
+    expect(updated.analysis).toBe('更新后的语块');
     await expect(
-      updatePatternAnalysis(userA, created.id, { analysis: 'x'.repeat(10001) }),
-    ).rejects.toThrow('句式框架分析太长');
+      updateChunkAnalysis(userA, created.id, { analysis: 'x'.repeat(10001) }),
+    ).rejects.toThrow('语块分析太长');
 
-    await deletePatternAnalysis(userA, created.id);
-    await deletePatternAnalysis(userA, emphatic.id);
+    await deleteChunkAnalysis(userA, created.id);
+    await deleteChunkAnalysis(userA, emphatic.id);
     const after = await listNotebook(userA);
     expect(
-      after.patternAnalyses.some((item) => item.id === created.id || item.id === emphatic.id),
+      after.chunkAnalyses.some((item) => item.id === created.id || item.id === emphatic.id),
     ).toBe(false);
     const tense = after.tenseAnalyses.find((item) => item.text === text && item.focus === '一般过去时');
     if (tense) await deleteTenseAnalysis(userA, tense.id);

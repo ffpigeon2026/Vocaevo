@@ -37,15 +37,15 @@ import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
   ChildNoteModal,
-  PatternAnalysisModal,
-  PatternAnalysisNoteModal,
+  ChunkAnalysisModal,
+  ChunkAnalysisNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
   TenseAnalysisModal,
   TenseAnalysisNoteModal,
   type ChildNoteDraft,
   type ChildNoteModalState,
-  type PatternAnalysisDraft,
+  type ChunkAnalysisDraft,
   type SentenceUnderstandingDraft,
   type SentenceChildKind,
   type TenseAnalysisDraft,
@@ -70,7 +70,7 @@ import type {
   ReaderDataDto,
   ReaderWordDto,
   SentenceExplanationDto,
-  SentencePatternAnalysisDto,
+  SentenceChunkAnalysisDto,
   SentenceTenseAnalysisDto,
   WordPreviewDto,
 } from '@/shared/dto';
@@ -124,7 +124,7 @@ type TenseAnalysisState = {
   error: string;
   analysis: string;
 };
-type PatternAnalysisState = {
+type ChunkAnalysisState = {
   sentence: string;
   context: string;
   focus: string;
@@ -161,7 +161,7 @@ type FocusHighlightInput = {
   id: string;
   sentenceId: string;
   text: string;
-  kind: 'tense' | 'pattern';
+  kind: 'tense' | 'chunk';
   title: string;
 };
 type AnnotationModalState =
@@ -261,7 +261,7 @@ function ParagraphText({
     if (!focusHighlights.length || !sentenceSpans.length) return [];
     const spans: Array<{
       id: string;
-      kind: 'tense' | 'pattern';
+      kind: 'tense' | 'chunk';
       title: string;
       start: number;
       end: number;
@@ -577,9 +577,9 @@ export function ReaderClient({
   const segmentationPreviewRequestRef = useRef(0);
   const [tenseAnalysis, setTenseAnalysis] = useState<TenseAnalysisState | null>(null);
   const tenseAnalysisRequestRef = useRef(0);
-  const [patternAnalysis, setPatternAnalysis] = useState<PatternAnalysisState | null>(null);
-  const patternAnalysisRequestRef = useRef(0);
-  const [patternModal, setPatternModal] = useState<{ sentenceId: string; itemId: string } | null>(
+  const [chunkAnalysis, setChunkAnalysis] = useState<ChunkAnalysisState | null>(null);
+  const chunkAnalysisRequestRef = useRef(0);
+  const [chunkModal, setChunkModal] = useState<{ sentenceId: string; itemId: string } | null>(
     null,
   );
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
@@ -640,15 +640,15 @@ export function ReaderClient({
           title: `时态焦点：${item.focus || textValue}`,
         });
       }
-      for (const item of sentence.patternAnalyses) {
+      for (const item of sentence.chunkAnalyses) {
         const textValue = (item.focusText ?? '').trim();
         if (!textValue) continue;
         list.push({
-          id: `pattern-${item.id}`,
+          id: `chunk-${item.id}`,
           sentenceId: sentence.id,
           text: textValue,
-          kind: 'pattern',
-          title: `句式焦点：${item.focus || textValue}`,
+          kind: 'chunk',
+          title: `语块焦点：${item.focus || textValue}`,
         });
       }
     }
@@ -666,13 +666,13 @@ export function ReaderClient({
       tenseModalItems[0] ??
       null)
     : null;
-  const patternModalSentence = patternModal
-    ? (sentences.find((sentence) => sentence.id === patternModal.sentenceId) ?? null)
+  const chunkModalSentence = chunkModal
+    ? (sentences.find((sentence) => sentence.id === chunkModal.sentenceId) ?? null)
     : null;
-  const patternModalItems = patternModalSentence?.patternAnalyses ?? [];
-  const patternModalItem = patternModal
-    ? (patternModalItems.find((item) => item.id === patternModal.itemId) ??
-      patternModalItems[0] ??
+  const chunkModalItems = chunkModalSentence?.chunkAnalyses ?? [];
+  const chunkModalItem = chunkModal
+    ? (chunkModalItems.find((item) => item.id === chunkModal.itemId) ??
+      chunkModalItems[0] ??
       null)
     : null;
   const showAnnotations = annotationsVisible && annotations.length > 0;
@@ -871,19 +871,19 @@ export function ReaderClient({
       // 已保存时态分析的句子：点击后打开对应的时态分析弹窗。
       if (sentence.tenseAnalyses.length > 0) {
         setSentenceModalId(null);
-        setPatternModal(null);
+        setChunkModal(null);
         setTenseModal({ sentenceId: sentence.id, itemId: sentence.tenseAnalyses[0]!.id });
         return;
       }
-      // 已保存句式框架的句子：点击后打开对应的句式框架弹窗。
-      if (sentence.patternAnalyses.length > 0) {
+      // 已保存语块的句子：点击后打开对应的语块弹窗。
+      if (sentence.chunkAnalyses.length > 0) {
         setSentenceModalId(null);
         setTenseModal(null);
-        setPatternModal({ sentenceId: sentence.id, itemId: sentence.patternAnalyses[0]!.id });
+        setChunkModal({ sentenceId: sentence.id, itemId: sentence.chunkAnalyses[0]!.id });
         return;
       }
       setTenseModal(null);
-      setPatternModal(null);
+      setChunkModal(null);
       setSentenceModalId(sentenceId);
     },
     [sentences],
@@ -1125,7 +1125,7 @@ export function ReaderClient({
   async function deleteSentenceNote(sentenceId: string) {
     await clientFetch(`/api/sentences/${sentenceId}`, { method: 'DELETE' });
     setSentenceModalId(null);
-    toast('已删除句子及它的语篇衔接、断句、时态分析和句式框架');
+    toast('已删除句子及它的语篇衔接、断句、时态分析和语块');
     router.refresh();
   }
 
@@ -1444,15 +1444,15 @@ export function ReaderClient({
     }
   }
 
-  async function requestPatternAnalysis(sentence: string, context: string, focus: string) {
-    const requestId = ++patternAnalysisRequestRef.current;
+  async function requestChunkAnalysis(sentence: string, context: string, focus: string) {
+    const requestId = ++chunkAnalysisRequestRef.current;
     try {
-      const result = await clientFetch<SentencePatternAnalysisDto>('/api/sentences/pattern', {
+      const result = await clientFetch<SentenceChunkAnalysisDto>('/api/sentences/chunk', {
         method: 'POST',
         body: JSON.stringify({ contentId: content.id, sentence, context, focus }),
       });
-      if (requestId !== patternAnalysisRequestRef.current) return;
-      setPatternAnalysis({
+      if (requestId !== chunkAnalysisRequestRef.current) return;
+      setChunkAnalysis({
         sentence: result.sentence || sentence,
         context,
         focus: result.focus || focus,
@@ -1462,28 +1462,29 @@ export function ReaderClient({
         analysis: result.analysis,
       });
     } catch (err) {
-      if (requestId !== patternAnalysisRequestRef.current) return;
-      setPatternAnalysis((current) =>
+      if (requestId !== chunkAnalysisRequestRef.current) return;
+      setChunkAnalysis((current) =>
         current
           ? {
               ...current,
               loading: false,
-              error: err instanceof Error ? err.message : '句式框架分析失败',
+              error: err instanceof Error ? err.message : '语块分析失败',
             }
           : current,
       );
     }
   }
 
-  function openPatternAnalysis() {
+  function openChunkAnalysis() {
     if (!popup) return;
     const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
     const context = popup.context?.trim() || sentence;
+    const focus = popup.text;
     clearSelection();
-    setPatternAnalysis({
+    setChunkAnalysis({
       sentence,
       context,
-      focus: '',
+      focus,
       focusText: '',
       loading: false,
       error: '',
@@ -1491,30 +1492,30 @@ export function ReaderClient({
     });
   }
 
-  function analyzePattern(focus: string) {
-    if (!patternAnalysis || patternAnalysis.loading) return;
-    const { sentence, context } = patternAnalysis;
-    setPatternAnalysis({
-      ...patternAnalysis,
+  function analyzeChunk(focus: string) {
+    if (!chunkAnalysis || chunkAnalysis.loading) return;
+    const { sentence, context } = chunkAnalysis;
+    setChunkAnalysis({
+      ...chunkAnalysis,
       focus,
       focusText: '',
       loading: true,
       error: '',
       analysis: '',
     });
-    void requestPatternAnalysis(sentence, context, focus);
+    void requestChunkAnalysis(sentence, context, focus);
   }
 
-  function closePatternAnalysis() {
-    patternAnalysisRequestRef.current += 1;
-    setPatternAnalysis(null);
+  function closeChunkAnalysis() {
+    chunkAnalysisRequestRef.current += 1;
+    setChunkAnalysis(null);
   }
 
-  async function savePatternToNotebook(draft: PatternAnalysisDraft) {
-    if (!patternAnalysis) return;
-    const { sentence, context, focus } = patternAnalysis;
+  async function saveChunkToNotebook(draft: ChunkAnalysisDraft) {
+    if (!chunkAnalysis) return;
+    const { sentence, context, focus } = chunkAnalysis;
     try {
-      const result = await clientFetch<{ id: string; existed: boolean }>('/api/pattern-analyses', {
+      const result = await clientFetch<{ id: string; existed: boolean }>('/api/chunk-analyses', {
         method: 'POST',
         body: JSON.stringify({
           contentId: content.id,
@@ -1525,29 +1526,29 @@ export function ReaderClient({
           analysis: draft.analysis,
         }),
       });
-      toast(result.existed ? '已更新该句的句式框架' : '已加入笔记「句式框架」');
+      toast(result.existed ? '已更新该句的语块' : '已加入笔记「语块」');
       router.refresh();
     } catch (err) {
       throw err instanceof Error ? err : new Error('加入笔记失败');
     }
   }
 
-  async function savePatternNote(
+  async function saveChunkNote(
     id: string,
     input: { focus: string; focusText: string | null; analysis: string },
   ) {
-    await clientFetch(`/api/pattern-analyses/${id}`, {
+    await clientFetch(`/api/chunk-analyses/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     });
-    toast('已保存句式框架');
+    toast('已保存语块');
     router.refresh();
   }
 
-  async function deletePatternNote(id: string) {
-    await clientFetch(`/api/pattern-analyses/${id}`, { method: 'DELETE' });
-    setPatternModal(null);
-    toast('已删除句式框架');
+  async function deleteChunkNote(id: string) {
+    await clientFetch(`/api/chunk-analyses/${id}`, { method: 'DELETE' });
+    setChunkModal(null);
+    toast('已删除语块');
     router.refresh();
   }
 
@@ -2100,7 +2101,7 @@ export function ReaderClient({
                     <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
                     <div className="xsmall muted" style={{ marginTop: 2 }}>
                       语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length} · 时态{' '}
-                      {s.tenseAnalyses.length} · 句式 {s.patternAnalyses.length}
+                      {s.tenseAnalyses.length} · 语块 {s.chunkAnalyses.length}
                     </div>
                   </div>
                 </div>
@@ -2440,9 +2441,9 @@ export function ReaderClient({
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
-                onClick={openPatternAnalysis}
+                onClick={openChunkAnalysis}
               >
-                <LayoutTemplate size={13} /> 句式框架
+                <LayoutTemplate size={13} /> 语块
               </button>
               <button
                 type="button"
@@ -2511,15 +2512,15 @@ export function ReaderClient({
             await deleteTenseNote(tenseModalItem.id);
           }}
           onOpenOther={
-            tenseModal && tenseModalSentence && tenseModalSentence.patternAnalyses.length > 0
+            tenseModal && tenseModalSentence && tenseModalSentence.chunkAnalyses.length > 0
               ? {
-                  label: `查看句式框架（${tenseModalSentence.patternAnalyses.length}）`,
+                  label: `查看语块（${tenseModalSentence.chunkAnalyses.length}）`,
                   onClick: () => {
                     const sentenceId = tenseModal.sentenceId;
                     setTenseModal(null);
-                    setPatternModal({
+                    setChunkModal({
                       sentenceId,
-                      itemId: tenseModalSentence.patternAnalyses[0]!.id,
+                      itemId: tenseModalSentence.chunkAnalyses[0]!.id,
                     });
                   },
                 }
@@ -2529,36 +2530,36 @@ export function ReaderClient({
         />
       ) : null}
 
-      {patternModalItem ? (
-        <PatternAnalysisNoteModal
-          key={patternModalItem.id}
-          item={patternModalItem}
-          items={patternModalItems}
+      {chunkModalItem ? (
+        <ChunkAnalysisNoteModal
+          key={chunkModalItem.id}
+          item={chunkModalItem}
+          items={chunkModalItems}
           onSelect={(itemId) =>
-            setPatternModal((current) => (current ? { ...current, itemId } : current))
+            setChunkModal((current) => (current ? { ...current, itemId } : current))
           }
           onSave={async (input) => {
-            await savePatternNote(patternModalItem.id, input);
+            await saveChunkNote(chunkModalItem.id, input);
           }}
           onDelete={async () => {
-            await deletePatternNote(patternModalItem.id);
+            await deleteChunkNote(chunkModalItem.id);
           }}
           onOpenOther={
-            patternModal && patternModalSentence && patternModalSentence.tenseAnalyses.length > 0
+            chunkModal && chunkModalSentence && chunkModalSentence.tenseAnalyses.length > 0
               ? {
-                  label: `查看时态分析（${patternModalSentence.tenseAnalyses.length}）`,
+                  label: `查看时态分析（${chunkModalSentence.tenseAnalyses.length}）`,
                   onClick: () => {
-                    const sentenceId = patternModal.sentenceId;
-                    setPatternModal(null);
+                    const sentenceId = chunkModal.sentenceId;
+                    setChunkModal(null);
                     setTenseModal({
                       sentenceId,
-                      itemId: patternModalSentence.tenseAnalyses[0]!.id,
+                      itemId: chunkModalSentence.tenseAnalyses[0]!.id,
                     });
                   },
                 }
               : undefined
           }
-          onClose={() => setPatternModal(null)}
+          onClose={() => setChunkModal(null)}
         />
       ) : null}
 
@@ -2792,17 +2793,17 @@ export function ReaderClient({
         />
       ) : null}
 
-      {patternAnalysis ? (
-        <PatternAnalysisModal
-          sentence={patternAnalysis.sentence}
-          initialFocus={patternAnalysis.focus}
-          initialFocusText={patternAnalysis.focusText}
-          initialAnalysis={patternAnalysis.analysis}
-          loading={patternAnalysis.loading}
-          error={patternAnalysis.error}
-          onAnalyze={analyzePattern}
-          onAdd={savePatternToNotebook}
-          onClose={closePatternAnalysis}
+      {chunkAnalysis ? (
+        <ChunkAnalysisModal
+          sentence={chunkAnalysis.sentence}
+          initialFocus={chunkAnalysis.focus}
+          initialFocusText={chunkAnalysis.focusText}
+          initialAnalysis={chunkAnalysis.analysis}
+          loading={chunkAnalysis.loading}
+          error={chunkAnalysis.error}
+          onAnalyze={analyzeChunk}
+          onAdd={saveChunkToNotebook}
+          onClose={closeChunkAnalysis}
         />
       ) : null}
 
