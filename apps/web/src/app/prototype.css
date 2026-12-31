@@ -1313,7 +1313,7 @@ h1, h2, h3, h4, p { margin: 0; }
   border-radius: 3px;
 }
 .legend-swatch-word { background: linear-gradient(transparent 55%, #f6e3b8 55%); border-bottom: 1px solid rgba(185, 109, 21, 0.4); }
-.legend-swatch-sentence { background: #dfeaf7; }
+.legend-swatch-sentence { background: #edf4fb; box-shadow: inset 0 0 0 1px rgba(47, 111, 176, 0.16); }
 .legend-swatch-annotation { background: #f8dcdd; border-bottom: 1px solid rgba(209, 52, 56, 0.65); }
 .reader-paper { padding: 40px 56px 56px; max-width: 780px; margin: 0 auto; }
 .reader-paper .kicker { display: flex; align-items: center; gap: 8px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--brand); font-weight: 650; }
@@ -1333,7 +1333,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .word.lookup-active { background: var(--brand-100); box-shadow: 0 0 0 1px var(--brand-200); }
 .sentence-mark {
-  background: #dfeaf7;
+  background: #edf4fb;
   border-radius: 3px;
   padding: 1px 0;
   cursor: pointer;
@@ -1341,6 +1341,7 @@ h1, h2, h3, h4, p { margin: 0; }
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
+.sentence-mark:hover { background: #dfeaf7; }
 .sentence-mark .word.saved { background: linear-gradient(transparent 62%, rgba(185, 109, 21, 0.32) 62%); }
 .focus-mark,
 .cohesion-mark {
