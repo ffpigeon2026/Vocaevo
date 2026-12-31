@@ -471,6 +471,9 @@ export function ReaderClient({
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [openTranslations, setOpenTranslations] = useState<Record<number, boolean>>({});
+  const [editingTranslation, setEditingTranslation] = useState<number | null>(null);
+  const [translationDraft, setTranslationDraft] = useState('');
+  const [savingTranslation, setSavingTranslation] = useState(false);
 
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
   const [quote, setQuote] = useState('');
@@ -1464,6 +1467,38 @@ export function ReaderClient({
     }
   }
 
+  function startEditTranslation(index: number, value: string) {
+    setEditingTranslation(index);
+    setTranslationDraft(value);
+  }
+
+  function cancelEditTranslation() {
+    setEditingTranslation(null);
+    setTranslationDraft('');
+  }
+
+  async function saveParagraphTranslation(index: number) {
+    if (savingTranslation) return;
+    setSavingTranslation(true);
+    try {
+      await clientFetch(`/api/contents/${content.id}/translation`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          paragraphIndex: index,
+          translation: translationDraft,
+        }),
+      });
+      toast('已保存译文');
+      setEditingTranslation(null);
+      setTranslationDraft('');
+      router.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存译文失败', 'warn');
+    } finally {
+      setSavingTranslation(false);
+    }
+  }
+
   return (
     <div className="reader-layout">
       <section className="reader-main">
@@ -1526,16 +1561,61 @@ export function ReaderClient({
                           type="button"
                           className="para-translate-btn"
                           aria-expanded={translationOpen}
-                          onClick={() => setOpenTranslations((prev) => ({ ...prev, [i]: !prev[i] }))}
+                          onClick={() => {
+                            if (translationOpen && editingTranslation === i) cancelEditTranslation();
+                            setOpenTranslations((prev) => ({ ...prev, [i]: !prev[i] }));
+                          }}
                         >
                           {translationOpen ? '收起翻译' : '查看翻译'}
                         </button>
                       ) : null}
                     </p>
                     {translationOpen && translation ? (
-                      <div className="para-translation" lang="zh-CN">
-                        {translation}
-                      </div>
+                      editingTranslation === i ? (
+                        <div className="para-translation para-translation-editing" lang="zh-CN">
+                          <textarea
+                            className="textarea"
+                            rows={3}
+                            value={translationDraft}
+                            disabled={savingTranslation}
+                            onChange={(event) => setTranslationDraft(event.target.value)}
+                            autoFocus
+                          />
+                          <div
+                            className="row gap-8"
+                            style={{ justifyContent: 'flex-end', marginTop: 8 }}
+                          >
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              disabled={savingTranslation}
+                              onClick={cancelEditTranslation}
+                            >
+                              取消
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={savingTranslation}
+                              onClick={() => void saveParagraphTranslation(i)}
+                            >
+                              {savingTranslation ? '保存中…' : '保存翻译'}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="para-translation" lang="zh-CN">
+                          <span>{translation}</span>
+                          <button
+                            type="button"
+                            className="para-translation-edit"
+                            aria-label="编辑译文"
+                            onClick={() => startEditTranslation(i, translation)}
+                          >
+                            <Pencil size={12} /> 编辑
+                          </button>
+                        </div>
+                      )
                     ) : null}
                     {translationOpen && !translation ? (
                       <div className="para-translation para-translation-empty" lang="zh-CN">

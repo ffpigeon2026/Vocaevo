@@ -1424,9 +1424,10 @@ h1, h2, h3, h4, p { margin: 0; }
 .para-translate-btn:hover { background: var(--brand-50); color: var(--brand-700); border-color: var(--brand-200); }
 .para-translate-btn:focus-visible { outline: 2px solid var(--brand-200); outline-offset: 2px; }
 .para-translation {
+  position: relative;
   width: 100%;
   margin-top: 8px;
-  padding: 10px 14px;
+  padding: 10px 82px 10px 14px;
   background: #f7f4ec;
   border-left: 3px solid var(--brand);
   border-radius: 6px;
@@ -1436,11 +1437,46 @@ h1, h2, h3, h4, p { margin: 0; }
   line-height: 1.8;
   white-space: pre-wrap;
 }
+.para-translation-editing {
+  padding-right: 14px;
+}
+.para-translation-editing .textarea {
+  width: 100%;
+  min-height: 72px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.para-translation-edit {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--brand-200);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--brand-700);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.para-translation-edit:hover {
+  background: var(--brand-50);
+}
+.para-translation-edit:focus-visible {
+  outline: 2px solid var(--brand-200);
+  outline-offset: 2px;
+}
 .para-translation-empty {
   color: var(--ink-3);
   font-size: 13px;
   background: var(--surface-2);
   border-left-color: var(--line);
+  padding-right: 14px;
 }
 
 .log-row { padding: 14px 16px; border-bottom: 1px solid var(--line); }

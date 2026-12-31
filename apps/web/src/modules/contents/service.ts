@@ -451,6 +451,41 @@ export async function updateContentParagraphTranslations(
   });
 }
 
+export async function updateContentParagraphTranslation(
+  userId: string,
+  contentId: string,
+  paragraphIndex: number,
+  translation: string,
+): Promise<string | null> {
+  return withUserTx(userId, async (tx) => {
+    const [row] = await tx
+      .select({ body: contents.body, paragraphTranslations: contents.paragraphTranslations })
+      .from(contents)
+      .where(and(eq(contents.id, contentId), eq(contents.userId, userId)))
+      .limit(1);
+    if (!row) throw new Error('文章不存在');
+    const paragraphCount = splitParagraphs(row.body).length;
+    if (
+      !Number.isInteger(paragraphIndex) ||
+      paragraphIndex < 0 ||
+      paragraphIndex >= paragraphCount
+    ) {
+      throw new Error('段落不存在');
+    }
+    const clean = translation.replace(/\r\n/g, '\n').trim() || null;
+    const current = Array.isArray(row.paragraphTranslations) ? row.paragraphTranslations : [];
+    const next = Array.from({ length: Math.max(current.length, paragraphCount) }, (_, index) =>
+      current[index] ?? null,
+    );
+    next[paragraphIndex] = clean;
+    await tx
+      .update(contents)
+      .set({ paragraphTranslations: next, updatedAt: new Date() })
+      .where(and(eq(contents.id, contentId), eq(contents.userId, userId)));
+    return clean;
+  });
+}
+
 /**
  * 调整一篇文章在某个内容分类维度下的归属（如内容分类、来源网站）。
  * 同一维度下支持多选，不同维度之间互不影响，也与「阅读题材」等

@@ -223,6 +223,7 @@ function SentenceUnderstandingModalInner({
         if (!onAdd) return;
         await onAdd(draft);
         setDone(true);
+        onClose();
       } else {
         if (!onSave) return;
         await onSave(draft);
@@ -506,6 +507,7 @@ function TenseAnalysisModalInner({
         focusText: focusText.trim() || null,
       });
       setDone(true);
+      onClose();
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '加入笔记失败');
     } finally {
@@ -894,6 +896,7 @@ export function SegmentationNoteModal({
     try {
       await onAdd();
       setDone(true);
+      onClose();
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '加入笔记失败');
     } finally {
