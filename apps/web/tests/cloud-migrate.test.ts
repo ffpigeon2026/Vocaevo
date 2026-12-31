@@ -56,6 +56,9 @@ const EXPECTED_MIGRATIONS = [
   '0025_lexicon_confusables.sql',
   '0026_sentence_understanding_items.sql',
   '0027_rename_sentence_tables.sql',
+  '0028_merge_cohesion_into_chunks.sql',
+  '0029_sentence_review_cards.sql',
+  '0030_merge_chunks_into_understanding.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

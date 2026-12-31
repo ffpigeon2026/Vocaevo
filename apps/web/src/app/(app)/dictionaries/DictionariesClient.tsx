@@ -93,7 +93,7 @@ export function DictionariesClient({
   async function removeDictionary(dictionary: DictionaryDto) {
     if (dictionary.builtin) return;
     const ok = window.confirm(
-      `删除字典「${dictionary.name}」？其下 ${dictionary.items.length} 个字典项也会一起删除，已使用这些分类的语块会变为未分类。`,
+      `删除字典「${dictionary.name}」？其下 ${dictionary.items.length} 个字典项也会一起删除，已使用这些分类的句子理解会变为未分类。`,
     );
     if (!ok) return;
     try {
@@ -164,8 +164,8 @@ export function DictionariesClient({
     const ok = window.confirm(
       `删除字典项「${item.name}」？` +
         (item.usage
-          ? `当前已有 ${item.usage} 条语块使用该分类，删除后这些语块会变为未分类。`
-          : '当前未被语块使用。') +
+          ? `当前已有 ${item.usage} 条句子理解使用该分类，删除后这些句子理解会变为未分类。`
+          : '当前未被句子理解使用。') +
         '此操作不可恢复。',
     );
     if (!ok) return;
@@ -185,7 +185,7 @@ export function DictionariesClient({
       <div className="page-head">
         <div>
           <div className="eyebrow">字典管理 · Dictionaries</div>
-          <h1>系统字典集中维护，语块细分类从这里管理。</h1>
+          <h1>系统字典集中维护，句子理解分类从这里管理。</h1>
         </div>
         <button className="btn btn-primary" type="button" onClick={() => openDictionaryEditor()}>
           <Plus size={15} /> 新增字典
@@ -219,8 +219,8 @@ export function DictionariesClient({
                     <span className={`badge ${dictionary.builtin ? 'badge-ai' : 'badge-outline'}`}>
                       {dictionary.builtin ? '内置' : '自定义'}
                     </span>
-                    {dictionary.key === 'chunk_category' ? (
-                      <span className="badge badge-green">语块分析使用</span>
+                    {dictionary.key === 'understanding_category' ? (
+                      <span className="badge badge-green">句子理解使用</span>
                     ) : null}
                   </div>
                   {dictionary.description ? (
@@ -357,7 +357,7 @@ export function DictionariesClient({
                   onChange={(e) =>
                     setDictionaryEditor({ ...dictionaryEditor, name: e.target.value })
                   }
-                  placeholder="例如：语块细分类"
+                  placeholder="例如：句子理解分类"
                 />
                 {dictionaryEditor.builtin ? (
                   <div className="hint">内置字典名称不可修改</div>

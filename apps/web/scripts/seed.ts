@@ -305,6 +305,21 @@ async function main() {
           tagId: tagIdByKey.get(sentence.tagKey)!,
           source: 'ai',
         });
+        const empty = createEmptyCard(now);
+        await tx.insert(cards).values({
+          userId: DEMO_USER_ID,
+          materialType: 'sentence',
+          materialId: id,
+          state: empty.state,
+          due: empty.due,
+          stability: empty.stability,
+          difficulty: empty.difficulty,
+          scheduledDays: empty.scheduled_days,
+          learningSteps: empty.learning_steps,
+          reps: empty.reps,
+          lapses: empty.lapses,
+          lastReview: empty.last_review ?? null,
+        });
       }
 
       const knowledge = [

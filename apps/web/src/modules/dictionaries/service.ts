@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
-import { chunkItems, dictionaries, dictionaryItems } from '@/db/schema';
+import { dictionaries, dictionaryItems, understandingItems } from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import { isBuiltinDictionaryKey } from './defaults';
 import { ensureDefaultDictionaries } from './init';
@@ -62,10 +62,10 @@ export async function listDictionaries(userId: string): Promise<DictionaryDto[]>
         asc(dictionaryItems.name),
       );
     const usageRows = await tx
-      .select({ categoryId: chunkItems.categoryId, count: sql<number>`count(*)::int` })
-      .from(chunkItems)
-      .where(eq(chunkItems.userId, userId))
-      .groupBy(chunkItems.categoryId);
+      .select({ categoryId: understandingItems.categoryId, count: sql<number>`count(*)::int` })
+      .from(understandingItems)
+      .where(eq(understandingItems.userId, userId))
+      .groupBy(understandingItems.categoryId);
     const usage = new Map(
       usageRows
         .filter((row): row is { categoryId: string; count: number } => Boolean(row.categoryId))

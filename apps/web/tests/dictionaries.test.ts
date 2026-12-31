@@ -6,9 +6,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import * as schema from '@/db/schema';
 import { contents, users } from '@/db/schema';
 import {
-  analyzeSentenceChunk,
+  addSentence,
+  explainSentence,
   listNotebook,
-  saveChunkAnalysis,
 } from '@/modules/annotations/service';
 import {
   createDictionary,
@@ -46,7 +46,7 @@ describe('dictionary management service (DB + RLS)', () => {
     await ownerDb.insert(contents).values({
       id: contentA,
       userId: userA,
-      title: 'Chunk category test',
+      title: 'Understanding category test',
       source: 'test',
       publishedDate: '2026-12-31',
       body: 'In the wake of the storm, many people lost their homes.',
@@ -58,11 +58,11 @@ describe('dictionary management service (DB + RLS)', () => {
     await ownerSql.end();
   });
 
-  it('initializes the built-in chunk category dictionary for each user', async () => {
+  it('initializes the built-in sentence understanding category dictionary for each user', async () => {
     const list = await listDictionaries(userA);
-    const builtin = list.find((item) => item.key === 'chunk_category');
+    const builtin = list.find((item) => item.key === 'understanding_category');
     expect(builtin).toBeTruthy();
-    expect(builtin?.name).toBe('语块细分类');
+    expect(builtin?.name).toBe('句子理解分类');
     expect(builtin?.builtin).toBe(true);
     expect(builtin?.items.map((item) => item.name)).toEqual([
       '词汇搭配',
@@ -73,7 +73,7 @@ describe('dictionary management service (DB + RLS)', () => {
       '其他',
     ]);
     // Repeated calls stay idempotent.
-    expect((await listDictionaries(userA)).filter((item) => item.key === 'chunk_category')).toHaveLength(1);
+    expect((await listDictionaries(userA)).filter((item) => item.key === 'understanding_category')).toHaveLength(1);
   });
 
   it('supports dictionary and dictionary item CRUD with tenant isolation', async () => {
@@ -111,7 +111,7 @@ describe('dictionary management service (DB + RLS)', () => {
     ).rejects.toThrow('字典项不存在');
 
     // The built-in dictionary cannot be deleted.
-    const builtin = (await listDictionaries(userA)).find((entry) => entry.key === 'chunk_category');
+    const builtin = (await listDictionaries(userA)).find((entry) => entry.key === 'understanding_category');
     await expect(deleteDictionary(userA, builtin!.id)).rejects.toThrow('内置字典不能删除');
 
     await deleteDictionaryItem(userA, created!.id, item!.id);
@@ -134,7 +134,8 @@ describe('dictionary management service (DB + RLS)', () => {
               message: {
                 content: JSON.stringify({
                   category: '固定表达',
-                  analysis: '**语块：in the wake of**\n- 在……之后',
+                  translation: '暴风雨过后，许多人失去了家园。',
+                  explanation: 'in the wake of 表示“在……之后”。',
                   focusText: 'in the wake of',
                 }),
               },
@@ -146,7 +147,7 @@ describe('dictionary management service (DB + RLS)', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await analyzeSentenceChunk(userA, {
+    const result = await explainSentence(userA, {
       contentId: contentA,
       sentence: 'In the wake of the storm, many people lost their homes.',
       context: 'In the wake of the storm, many people lost their homes.',
@@ -156,34 +157,40 @@ describe('dictionary management service (DB + RLS)', () => {
     expect(result.category).toBe('固定表达');
     expect(result.focusText).toBe('In the wake of');
     expect(sentMessages[0]?.content).toContain('词汇搭配、固定表达、句型框架');
-    expect(sentMessages[1]?.content).toContain('语块细分类候选：');
+    expect(sentMessages[1]?.content).toContain('句子理解分类候选：');
   });
 
-  it('stores the AI chunk category and keeps it in sync with the dictionary item', async () => {
+  it('stores the understanding category and keeps it in sync with the dictionary item', async () => {
     const text = 'In the wake of the storm, many people lost their homes.';
-    const saved = await saveChunkAnalysis(userA, {
+    const saved = await addSentence(userA, {
       contentId: contentA,
       text,
       focus: 'in the wake of',
       category: '固定表达',
-      analysis: '语块分析',
+      translation: '暴风雨过后，许多人失去了家园。',
+      explanation: '语块分析',
       context: text,
     });
-    expect(saved.categoryId).toBeTruthy();
+    expect(saved.understandingId).toBeTruthy();
+    expect(saved.category).toBe('固定表达');
 
     const first = await listNotebook(userA);
-    const entry = first.chunkAnalyses.find((item) => item.id === saved.id);
+    const entry = first.understandings.find((item) => item.id === saved.understandingId);
     expect(entry?.category).toBe('固定表达');
     expect(entry?.focusText).toBe('In the wake of');
 
-    const builtin = (await listDictionaries(userA)).find((item) => item.key === 'chunk_category');
+    const builtin = (await listDictionaries(userA)).find((item) => item.key === 'understanding_category');
     const category = builtin?.items.find((item) => item.name === '固定表达');
     await updateDictionaryItem(userA, builtin!.id, category!.id, { name: '固定短语' });
     const renamed = await listNotebook(userA);
-    expect(renamed.chunkAnalyses.find((item) => item.id === saved.id)?.category).toBe('固定短语');
+    expect(
+      renamed.understandings.find((item) => item.id === saved.understandingId)?.category,
+    ).toBe('固定短语');
 
     await deleteDictionaryItem(userA, builtin!.id, category!.id);
     const cleared = await listNotebook(userA);
-    expect(cleared.chunkAnalyses.find((item) => item.id === saved.id)?.category).toBeNull();
+    expect(
+      cleared.understandings.find((item) => item.id === saved.understandingId)?.category,
+    ).toBeNull();
   });
 });

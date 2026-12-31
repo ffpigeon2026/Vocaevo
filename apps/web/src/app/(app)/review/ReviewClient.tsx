@@ -3,18 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { clientFetch } from '@/components/client-fetch';
+import { Markdown } from '@/components/Markdown';
 import { toast } from '@/components/toast';
-
-export type DueCardDto = {
-  cardId: string;
-  lemma: string;
-  phonetic: string | null;
-  pos: string | null;
-  definition: string | null;
-  userDefinition: string | null;
-  context: string | null;
-  sourceTitle: string | null;
-};
+import type { DueCardDto } from '@/shared/dto';
 
 type KnowledgePreview = {
   id: string;
@@ -113,28 +104,77 @@ export function ReviewClient({
 
               <div className="flashcard" id="flashcard" aria-live="polite" onClick={() => { if (!revealed) setRevealed(true); }} style={{ cursor: revealed ? 'default' : 'pointer' }}>
                 <div className="fc-tag">
-                  <span className="badge badge-outline">词条 · 认词卡</span>
+                  <span className="badge badge-outline">
+                    {current.kind === 'word' ? '词条 · 认词卡' : '句子 · 复习卡'}
+                  </span>
                   <span className="badge badge-ai">FSRS</span>
                 </div>
-                <div className="fc-word">{current.lemma}</div>
-                <div className="fc-phon">{current.phonetic || '（短语无音标）'} {current.pos ? `· ${current.pos}` : ''}</div>
-                {current.context ? (
-                  <div className="fc-sentence">
-                    {current.context}
-                  </div>
-                ) : null}
+                {current.kind === 'word' ? (
+                  <>
+                    <div className="fc-word">{current.lemma}</div>
+                    <div className="fc-phon">{current.phonetic || '（短语无音标）'} {current.pos ? `· ${current.pos}` : ''}</div>
+                    {current.context ? (
+                      <div className="fc-sentence">
+                        {current.context}
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <div className="fc-sentence-main">{current.text}</div>
+                    {current.understandings.some((item) => item.focus) ? (
+                      <div className="fc-phon">
+                        理解焦点：{current.understandings.map((item) => item.focus).filter(Boolean).join(' · ')}
+                      </div>
+                    ) : null}
+                    {current.context && current.context !== current.text ? (
+                      <div className="fc-sentence">
+                        {current.context}
+                      </div>
+                    ) : null}
+                  </>
+                )}
                 {current.sourceTitle ? <div className="fc-source">来源：{current.sourceTitle}</div> : null}
                 {revealed ? (
                   <div className="fc-back">
-                    <div className="fc-block">
-                      <div className="k">{current.userDefinition ? '我的释义' : 'AI 释义'}</div>
-                      <div className="fc-def-row">
-                        <span className="pos">{current.pos || '释义'}</span>
-                        <span className="def">{current.userDefinition || current.definition || '暂无释义'}</span>
+                    {current.kind === 'word' ? (
+                      <div className="fc-block">
+                        <div className="k">{current.userDefinition ? '我的释义' : 'AI 释义'}</div>
+                        <div className="fc-def-row">
+                          <span className="pos">{current.pos || '释义'}</span>
+                          <span className="def">{current.userDefinition || current.definition || '暂无释义'}</span>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <>
+                        {current.translation ? (
+                          <div className="fc-block">
+                            <div className="k">参考翻译</div>
+                            <div className="v">{current.translation}</div>
+                          </div>
+                        ) : null}
+                        {current.understandings.map((item) => (
+                          <div className="fc-block" key={item.id}>
+                            <div className="k">
+                              {[item.category, item.focus || '句子理解'].filter(Boolean).join(' · ')}
+                            </div>
+                            {item.explanation ? (
+                              <div className="fc-answer-md">
+                                <Markdown text={item.explanation} />
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                        {!current.translation && current.understandings.length === 0 ? (
+                          <div className="fc-block">
+                            <div className="k">参考翻译 / 句子理解</div>
+                            <div className="v">暂无译文或解析</div>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                     <button type="button" className="btn btn-soft btn-sm" onClick={(e) => { e.stopPropagation(); toggleReveal(); }}>
-                      收起释义 <span className="small muted">空格</span>
+                      {current.kind === 'word' ? '收起释义' : '收起答案'} <span className="small muted">空格</span>
                     </button>
                   </div>
                 ) : (
@@ -144,7 +184,7 @@ export function ReviewClient({
                       className="btn btn-soft fc-reveal"
                       onClick={(e) => { e.stopPropagation(); toggleReveal(); }}
                     >
-                      显示释义 <span className="small muted">空格</span>
+                      {current.kind === 'word' ? '显示释义' : '显示译文与解析'} <span className="small muted">空格</span>
                     </button>
                   </>
                 )}
@@ -188,7 +228,7 @@ export function ReviewClient({
             <div className="queue-box">
               <div className="q-item"><span>待复习（到期卡）</span><b>{current ? queue.length : 0}</b></div>
               <div className="q-item"><span>已复习（本次）</span><b>{reviewed}</b></div>
-              <div className="q-item"><span>来源</span><b>词条卡片</b></div>
+              <div className="q-item"><span>来源</span><b>词条 + 句子卡片</b></div>
             </div>
           </section>
 

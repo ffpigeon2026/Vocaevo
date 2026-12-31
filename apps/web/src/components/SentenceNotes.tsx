@@ -1,266 +1,14 @@
 'use client';
 
 import { Fragment, useState } from 'react';
-import { Pencil, Plus, Scissors, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Markdown } from '@/components/Markdown';
 import type {
-  NotebookCohesionDto,
-  NotebookChunkAnalysisDto,
-  NotebookSegmentationDto,
+  NotebookUnderstandingDto,
   NotebookTenseAnalysisDto,
-  SentenceNoteDto,
   TagItemDto,
 } from '@/shared/dto';
 import type { TagSource } from '@/shared/types';
-
-export type SentenceChildKind = 'cohesion';
-export type SentenceChildItem = NotebookCohesionDto;
-
-export type ChildNoteDraft = {
-  text: string;
-  description: string;
-  example: string;
-};
-
-export type ChildNoteModalState = {
-  kind: SentenceChildKind;
-  mode: 'create' | 'edit';
-  id?: string;
-  contentId?: string | null;
-  sentenceId?: string;
-  sentenceText?: string;
-  initialText: string;
-  initialDescription: string;
-  initialExample?: string;
-  tags?: TagItemDto[];
-  tagSource?: TagSource;
-};
-
-const CHILD_META: Record<
-  SentenceChildKind,
-  {
-    label: string;
-    textLabel: string;
-    descriptionLabel: string;
-    addTitle: string;
-    editTitle: string;
-  }
-> = {
-  cohesion: {
-    label: '语篇衔接',
-    textLabel: '衔接焦点',
-    descriptionLabel: '衔接解释',
-    addTitle: '添加语篇衔接',
-    editTitle: '编辑语篇衔接',
-  },
-};
-
-export function childKindLabel(kind: SentenceChildKind): string {
-  return CHILD_META[kind].label;
-}
-
-type ChildNoteModalProps = {
-  modal: ChildNoteModalState | null;
-  context?: string | null;
-  onClose: () => void;
-  onSubmit: (draft: ChildNoteDraft) => Promise<void>;
-  onDelete?: () => Promise<void>;
-  onEditTags?: (target: {
-    kind: SentenceChildKind;
-    id: string;
-    title: string;
-    tags: TagItemDto[];
-  }) => void;
-};
-
-export function ChildNoteModal(props: ChildNoteModalProps) {
-  if (!props.modal) return null;
-  const modal = props.modal;
-  return (
-    <ChildNoteModalInner
-      key={`${modal.kind}-${modal.mode}-${modal.id ?? ''}-${modal.sentenceId ?? ''}-${modal.initialText}-${modal.initialExample ?? ''}`}
-      {...props}
-      modal={modal}
-    />
-  );
-}
-
-function ChildNoteModalInner({
-  modal,
-  context,
-  onClose,
-  onSubmit,
-  onDelete,
-  onEditTags,
-}: Omit<ChildNoteModalProps, 'modal'> & {
-  modal: ChildNoteModalState;
-}) {
-  const [text, setText] = useState(modal.initialText);
-  const [description, setDescription] = useState(modal.initialDescription);
-  const [example, setExample] = useState(modal.initialExample ?? '');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-
-  const meta = CHILD_META[modal.kind];
-  const isEdit = modal.mode === 'edit';
-  const titleId = `${modal.kind}-note-modal-title`;
-
-  async function submit() {
-    const cleanText = text.replace(/\s+/g, ' ').trim();
-    const cleanDescription = description.replace(/\r\n/g, '\n').trim();
-    const cleanExample = example.replace(/\r\n/g, '\n').trim();
-    if (!cleanText) {
-      setError(`请填写${meta.textLabel}`);
-      return;
-    }
-    if (!cleanDescription) {
-      setError(`请填写${meta.descriptionLabel}`);
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      await onSubmit({ text: cleanText, description: cleanDescription, example: cleanExample });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `保存${meta.label}失败`);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove() {
-    if (!onDelete) return;
-    if (!window.confirm(`确定删除这个${meta.label}吗？`)) return;
-    setDeleting(true);
-    setError('');
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `删除${meta.label}失败`);
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
-      }}
-    >
-      <div className="modal medium" style={{ maxWidth: 640 }}>
-        <div className="modal-head">
-          <div>
-            <h3 id={titleId}>{isEdit ? meta.editTitle : meta.addTitle}</h3>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={saving}
-            onClick={onClose}
-            aria-label="关闭"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="modal-body">
-          {modal.sentenceText || context ? (
-            <div className="note-parent-sentence">
-              <span className="note-parent-label">所属句子</span>
-              <span>{modal.sentenceText || context}</span>
-            </div>
-          ) : null}
-          <div className="field">
-            <label htmlFor={`${modal.kind}-note-text`}>{meta.textLabel}</label>
-            <input
-              id={`${modal.kind}-note-text`}
-              className="input"
-              value={text}
-              maxLength={500}
-              autoFocus
-              onChange={(e) => setText(e.target.value)}
-              placeholder="想聚焦的衔接词或结构，例如：before / however"
-            />
-            <div className="hint">阅读器中会在所属句子里高亮这个衔接焦点。</div>
-          </div>
-          <MarkdownExplanationField
-            id={`${modal.kind}-note-description`}
-            label={meta.descriptionLabel}
-            value={description}
-            onChange={setDescription}
-            rows={8}
-            placeholder="衔接解释，支持 Markdown…"
-            emptyText="暂无衔接解释"
-          />
-          <div className="field mt-12">
-            <label htmlFor={`${modal.kind}-note-example`}>例句</label>
-            <textarea
-              id={`${modal.kind}-note-example`}
-              className="textarea"
-              rows={3}
-              value={example}
-              onChange={(e) => setExample(e.target.value)}
-              placeholder="可选，用于补充例句或用法…"
-            />
-          </div>
-          {isEdit && modal.tags && onEditTags ? (
-            <div className="modal-section">
-              <NoteTagRow
-                tags={modal.tags}
-                source={modal.tagSource ?? 'ai'}
-                onEdit={() => {
-                  if (!modal.id) return;
-                  onEditTags({
-                    kind: modal.kind,
-                    id: modal.id,
-                    title: `为${meta.label}选择标签`,
-                    tags: modal.tags ?? [],
-                  });
-                }}
-              />
-            </div>
-          ) : null}
-          {error ? (
-            <div className="field-error" role="alert">
-              {error}
-            </div>
-          ) : null}
-          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-            {isEdit && onDelete ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ color: 'var(--red)' }}
-                disabled={saving || deleting}
-                onClick={() => void remove()}
-              >
-                {deleting ? '删除中…' : '删除'}
-              </button>
-            ) : null}
-            <span style={{ marginRight: 'auto' }} />
-            <button type="button" className="btn btn-ghost" disabled={saving || deleting} onClick={onClose}>
-              取消
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={saving || deleting}
-              onClick={() => void submit()}
-            >
-              {saving ? '保存中…' : isEdit ? '保存修改' : '加入笔记'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function NoteTagRow({
   tags,
@@ -293,393 +41,6 @@ function NoteTagRow({
           调整标签
         </button>
       ) : null}
-    </div>
-  );
-}
-
-type SentenceNoteModalProps = {
-  sentence: SentenceNoteDto | null;
-  onClose: () => void;
-  onSaveSentence: (
-    sentenceId: string,
-    input: { text: string; translation: string | null; explanation: string | null },
-  ) => Promise<void>;
-  onDeleteSentence?: (sentenceId: string) => Promise<void>;
-  onEditTags?: (sentence: SentenceNoteDto) => void;
-  onAddChild?: (kind: SentenceChildKind) => void;
-  onEditChild?: (kind: SentenceChildKind, child: SentenceChildItem) => void;
-  onDeleteChild?: (kind: SentenceChildKind, child: SentenceChildItem) => Promise<void>;
-  onAnalyzeSegmentation?: () => Promise<void>;
-  onDeleteSegmentation?: (segmentation: NotebookSegmentationDto) => Promise<void>;
-};
-
-export function SentenceNoteModal(props: SentenceNoteModalProps) {
-  if (!props.sentence) return null;
-  return (
-    <SentenceNoteModalInner
-      key={props.sentence.id}
-      {...props}
-      sentence={props.sentence}
-    />
-  );
-}
-
-function SentenceNoteModalInner({
-  sentence,
-  onClose,
-  onSaveSentence,
-  onDeleteSentence,
-  onEditTags,
-  onAddChild,
-  onEditChild,
-  onDeleteChild,
-  onAnalyzeSegmentation,
-  onDeleteSegmentation,
-}: Omit<SentenceNoteModalProps, 'sentence'> & { sentence: SentenceNoteDto }) {
-  const [text, setText] = useState(sentence.text);
-  const [translation, setTranslation] = useState(sentence.translation ?? '');
-  const [explanation, setExplanation] = useState(sentence.explanation ?? '');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [busyChildId, setBusyChildId] = useState<string | null>(null);
-  const [analyzing, setAnalyzing] = useState(false);
-  const [busySegmentationId, setBusySegmentationId] = useState<string | null>(null);
-
-  async function save() {
-    const cleanText = text.replace(/\s+/g, ' ').trim();
-    if (!cleanText) {
-      setError('请填写句子');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      await onSaveSentence(sentence.id, {
-        text: cleanText,
-        translation: translation.replace(/\r\n/g, '\n').trim() || null,
-        explanation: explanation.replace(/\r\n/g, '\n').trim() || null,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '保存句子失败');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function removeSentence() {
-    if (!onDeleteSentence) return;
-    if (!window.confirm('确定删除这个句子吗？它的语篇衔接、断句、时态分析和语块也会一起删除。')) return;
-    setDeleting(true);
-    setError('');
-    try {
-      await onDeleteSentence(sentence.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '删除句子失败');
-      setDeleting(false);
-    }
-  }
-
-  async function removeChild(kind: SentenceChildKind, child: SentenceChildItem) {
-    if (!onDeleteChild) return;
-    const label = childKindLabel(kind);
-    if (!window.confirm(`确定删除这个${label}吗？`)) return;
-    setBusyChildId(child.id);
-    setError('');
-    try {
-      await onDeleteChild(kind, child);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : `删除${label}失败`);
-    } finally {
-      setBusyChildId(null);
-    }
-  }
-
-  async function analyzeSegmentation() {
-    if (!onAnalyzeSegmentation) return;
-    setAnalyzing(true);
-    setError('');
-    try {
-      await onAnalyzeSegmentation();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '断句分析失败');
-    } finally {
-      setAnalyzing(false);
-    }
-  }
-
-  async function removeSegmentation(segmentation: NotebookSegmentationDto) {
-    if (!onDeleteSegmentation) return;
-    if (!window.confirm('确定删除这条断句分析吗？')) return;
-    setBusySegmentationId(segmentation.id);
-    setError('');
-    try {
-      await onDeleteSegmentation(segmentation);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '删除断句失败');
-    } finally {
-      setBusySegmentationId(null);
-    }
-  }
-
-  const childSections: Array<{
-    kind: SentenceChildKind;
-    label: string;
-    descriptionLabel: string;
-    items: SentenceChildItem[];
-    empty: string;
-  }> = [
-    {
-      kind: 'cohesion',
-      label: '语篇衔接',
-      descriptionLabel: '衔接解释',
-      items: sentence.cohesions,
-      empty: '暂无',
-    },
-  ];
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sentence-note-modal-title"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !saving && !deleting) onClose();
-      }}
-    >
-      <div className="modal medium" style={{ maxWidth: 720 }}>
-        <div className="modal-head">
-          <div>
-            <h3 id="sentence-note-modal-title">句子笔记</h3>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={saving || deleting}
-            onClick={onClose}
-            aria-label="关闭"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="modal-body">
-          <div className="field">
-            <label htmlFor="sentence-note-text">句子</label>
-            <textarea
-              id="sentence-note-text"
-              className="textarea"
-              rows={3}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-          </div>
-          <div className="field mt-12">
-            <label htmlFor="sentence-note-translation">译文</label>
-            <textarea
-              id="sentence-note-translation"
-              className="textarea"
-              rows={3}
-              value={translation}
-              onChange={(e) => setTranslation(e.target.value)}
-            />
-          </div>
-          <MarkdownExplanationField
-            id="sentence-note-explanation"
-            label="句子理解（AI 解析）"
-            value={explanation}
-            onChange={setExplanation}
-            rows={6}
-            placeholder="保存到笔记本的句子理解内容会显示在这里…"
-          />
-          {sentence.sourceTitle ? (
-            <div className="small muted mt-8">来源：{sentence.sourceTitle}</div>
-          ) : null}
-          <div className="modal-section">
-            <NoteTagRow
-              tags={sentence.tags}
-              source={sentence.tagSource}
-              onEdit={() => onEditTags?.(sentence)}
-            />
-          </div>
-
-          {childSections.map((section) => (
-            <div className="modal-section sentence-child-section" key={section.kind}>
-              <div className="sentence-child-head">
-                <div className="modal-section-title" style={{ marginBottom: 0 }}>
-                  <span>二级分类 · {section.label}</span>
-                  <span className="badge badge-amber">
-                    {section.items.length}
-                  </span>
-                </div>
-                {onAddChild ? (
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    onClick={() => onAddChild(section.kind)}
-                  >
-                    <Plus size={13} /> 添加{section.label}
-                  </button>
-                ) : null}
-              </div>
-              {section.items.length ? (
-                <div className="sentence-child-list">
-                  {section.items.map((child) => (
-                    <div className="sentence-child-row" key={child.id} data-child-id={child.id}>
-                      <div className="sentence-child-main">
-                        <div className="sentence-child-text">{child.text}</div>
-                        <div className="sentence-child-desc">
-                          <span className="k">{section.descriptionLabel}</span>
-                          <Markdown className="sentence-child-md" text={child.description} />
-                        </div>
-                        {child.example ? (
-                          <div className="sentence-child-desc sentence-child-example">
-                            <span className="k">例句</span>
-                            <Markdown className="sentence-child-md" text={child.example} />
-                          </div>
-                        ) : null}
-                      </div>
-                      <div className="sentence-child-actions">
-                        {onEditChild ? (
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            disabled={busyChildId === child.id || saving || deleting}
-                            onClick={() => onEditChild(section.kind, child)}
-                          >
-                            <Pencil size={12} /> 编辑
-                          </button>
-                        ) : null}
-                        {onDeleteChild ? (
-                          <button
-                            type="button"
-                            className="icon-btn danger"
-                            title={`删除${section.label}`}
-                            aria-label={`删除${section.label}`}
-                            disabled={busyChildId === child.id || saving || deleting}
-                            onClick={() => void removeChild(section.kind, child)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="small muted sentence-child-empty">{section.empty}</div>
-              )}
-            </div>
-          ))}
-
-          <div className="modal-section sentence-child-section">
-            <div className="sentence-child-head">
-              <div className="modal-section-title" style={{ marginBottom: 0 }}>
-                <span>二级分类 · 断句</span>
-                <span className="badge badge-outline">{sentence.segmentations.length}</span>
-              </div>
-              {sentence.segmentations.length === 0 && onAnalyzeSegmentation ? (
-                <button
-                  type="button"
-                  className="btn btn-soft btn-sm"
-                  disabled={analyzing || saving || deleting}
-                  onClick={() => void analyzeSegmentation()}
-                >
-                  <Scissors size={13} /> {analyzing ? '分析中…' : '断句分析'}
-                </button>
-              ) : null}
-            </div>
-            {sentence.segmentations.length ? (
-              <div className="sentence-child-list">
-                {sentence.segmentations.map((segmentation) => (
-                  <div
-                    className="sentence-child-row"
-                    key={segmentation.id}
-                    data-segmentation-id={segmentation.id}
-                  >
-                    <div className="sentence-child-main">
-                      <div className="sentence-segmentation-text">
-                        {segmentation.parts.length
-                          ? segmentation.parts.map((part, index) => (
-                              <Fragment key={`${index}-${part}`}>
-                                {index > 0 ? (
-                                  <span className="seg-slash" aria-hidden="true">
-                                    {' / '}
-                                  </span>
-                                ) : null}
-                                {part}
-                              </Fragment>
-                            ))
-                          : segmentation.text}
-                      </div>
-                      <div className="sentence-child-desc">
-                        <span className="k">原句</span>
-                        {segmentation.text}
-                      </div>
-                    </div>
-                    {onDeleteSegmentation ? (
-                      <div className="sentence-child-actions">
-                        <button
-                          type="button"
-                          className="icon-btn danger"
-                          title="删除断句"
-                          aria-label="删除断句"
-                          disabled={
-                            busySegmentationId === segmentation.id || saving || deleting || analyzing
-                          }
-                          onClick={() => void removeSegmentation(segmentation)}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="small muted sentence-child-empty">
-                暂无
-              </div>
-            )}
-          </div>
-
-          {error ? (
-            <div className="field-error" role="alert">
-              {error}
-            </div>
-          ) : null}
-          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-            {onDeleteSentence ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ color: 'var(--red)' }}
-                disabled={saving || deleting}
-                onClick={() => void removeSentence()}
-              >
-                {deleting ? '删除中…' : '删除句子'}
-              </button>
-            ) : null}
-            <span style={{ marginRight: 'auto' }} />
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={saving || deleting}
-              onClick={onClose}
-            >
-              关闭
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={saving || deleting}
-              onClick={() => void save()}
-            >
-              {saving ? '保存中…' : '保存句子'}
-            </button>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -764,6 +125,7 @@ export type SentenceUnderstandingDraft = {
   focusText: string | null;
   translation: string;
   explanation: string;
+  category: string | null;
 };
 
 type SentenceUnderstandingModalProps = {
@@ -773,6 +135,9 @@ type SentenceUnderstandingModalProps = {
   initialFocusText: string;
   initialTranslation: string;
   initialExplanation: string;
+  initialCategory?: string | null;
+  items?: NotebookUnderstandingDto[];
+  onSelectItem?: (id: string) => void;
   loading?: boolean;
   error?: string;
   onAnalyze?: (focus: string) => void;
@@ -780,11 +145,13 @@ type SentenceUnderstandingModalProps = {
   onAdd?: (draft: SentenceUnderstandingDraft) => Promise<void>;
   onSave?: (draft: SentenceUnderstandingDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
+  deleteLabel?: string;
+  onOpenOther?: { label: string; onClick: () => void };
   onClose: () => void;
 };
 
 export function SentenceUnderstandingModal(props: SentenceUnderstandingModalProps) {
-  const key = `${props.mode}|${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialTranslation}|${props.initialExplanation}`;
+  const key = `${props.mode}|${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialTranslation}|${props.initialExplanation}|${props.initialCategory ?? ''}|${props.items?.find((item) => item.focus === props.initialFocus)?.id ?? ''}`;
   return <SentenceUnderstandingModalInner key={key} {...props} />;
 }
 
@@ -795,6 +162,9 @@ function SentenceUnderstandingModalInner({
   initialFocusText,
   initialTranslation,
   initialExplanation,
+  initialCategory = null,
+  items,
+  onSelectItem,
   loading = false,
   error,
   onAnalyze,
@@ -802,6 +172,8 @@ function SentenceUnderstandingModalInner({
   onAdd,
   onSave,
   onDelete,
+  deleteLabel = '删除句子理解',
+  onOpenOther,
   onClose,
 }: SentenceUnderstandingModalProps) {
   const [focusInput, setFocusInput] = useState(initialFocus);
@@ -812,6 +184,15 @@ function SentenceUnderstandingModalInner({
   const [done, setDone] = useState(false);
   const [localError, setLocalError] = useState('');
   const isCreate = mode === 'create';
+  const selectedItemId =
+    items?.find((item) => item.focus === initialFocus)?.id ??
+    items?.find((item) => item.focusText === initialFocusText)?.id ??
+    null;
+  const hasResult =
+    !loading &&
+    (Boolean(initialTranslation.trim()) ||
+      Boolean(initialExplanation.trim()) ||
+      Boolean(initialCategory));
 
   function startAnalysis() {
     if (loading || busy || !onAnalyze) return;
@@ -831,23 +212,20 @@ function SentenceUnderstandingModalInner({
     setBusy(true);
     setLocalError('');
     try {
+      const draft: SentenceUnderstandingDraft = {
+        focus: focusInput.trim(),
+        focusText: initialFocusText.trim() || null,
+        translation: cleanTranslation,
+        explanation: cleanExplanation,
+        category: initialCategory,
+      };
       if (isCreate) {
         if (!onAdd) return;
-        await onAdd({
-          focus: focusInput.trim(),
-          focusText: initialFocusText.trim() || null,
-          translation: cleanTranslation,
-          explanation: cleanExplanation,
-        });
+        await onAdd(draft);
         setDone(true);
       } else {
         if (!onSave) return;
-        await onSave({
-          focus: focusInput.trim(),
-          focusText: initialFocusText.trim() || null,
-          translation: cleanTranslation,
-          explanation: cleanExplanation,
-        });
+        await onSave(draft);
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '保存失败');
@@ -858,14 +236,14 @@ function SentenceUnderstandingModalInner({
 
   async function remove() {
     if (!onDelete || busy || deleting) return;
-    if (!window.confirm('确定删除这个句子笔记吗？')) return;
+    if (!window.confirm(`确定${deleteLabel}吗？`)) return;
     setDeleting(true);
     setLocalError('');
     try {
       await onDelete();
       onClose();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '删除句子失败');
+      setLocalError(err instanceof Error ? err.message : '删除失败');
       setDeleting(false);
     }
   }
@@ -903,6 +281,31 @@ function SentenceUnderstandingModalInner({
             <div className="sentence-explain-quote" lang="en">
               {sentence}
             </div>
+            {items && items.length > 1 && onSelectItem ? (
+              <div className="row wrap gap-6" style={{ marginTop: 10 }}>
+                {items.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`chip${entry.id === selectedItemId ? ' active' : ''}`}
+                    onClick={() => onSelectItem(entry.id)}
+                  >
+                    {entry.focus || '未指定焦点'}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            {onOpenOther ? (
+              <div style={{ marginTop: 10 }}>
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={onOpenOther.onClick}
+                >
+                  {onOpenOther.label}
+                </button>
+              </div>
+            ) : null}
           </div>
           <div className="field mt-12">
             <label htmlFor="sentence-understanding-focus">理解焦点</label>
@@ -931,11 +334,7 @@ function SentenceUnderstandingModalInner({
                   onClick={startAnalysis}
                   style={{ flex: 'none' }}
                 >
-                  {loading
-                    ? '分析中…'
-                    : initialTranslation.trim() || initialExplanation.trim()
-                      ? '重新分析'
-                      : '开始分析'}
+                  {loading ? '分析中…' : hasResult ? '重新分析' : '开始分析'}
                 </button>
               ) : null}
             </div>
@@ -955,8 +354,18 @@ function SentenceUnderstandingModalInner({
               {error}
             </div>
           ) : null}
-          {!loading ? (
+          {!loading && (hasResult || !isCreate) ? (
             <>
+              {hasResult || initialCategory ? (
+                <div className="field mt-12">
+                  <label>句子理解分类</label>
+                  <div>
+                    <span className={`badge ${initialCategory ? 'badge-outline' : 'badge-amber'}`}>
+                      {initialCategory || '未分类'}
+                    </span>
+                  </div>
+                </div>
+              ) : null}
               <div className="field mt-12">
                 <label htmlFor="sentence-understanding-translation">参考翻译</label>
                 <textarea
@@ -991,7 +400,7 @@ function SentenceUnderstandingModalInner({
                 disabled={busy || deleting}
                 onClick={() => void remove()}
               >
-                {deleting ? '删除中…' : '删除句子'}
+                {deleting ? '删除中…' : deleteLabel}
               </button>
             ) : null}
             <span style={{ marginRight: 'auto' }} />
@@ -1423,413 +832,6 @@ export function TenseAnalysisNoteModal({
                 onClick={() => void remove()}
               >
                 {deleting ? '删除中…' : '删除时态分析'}
-              </button>
-            ) : null}
-            <span style={{ marginRight: 'auto' }} />
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy || deleting}
-              onClick={onClose}
-            >
-              关闭
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || deleting}
-              onClick={() => void save()}
-            >
-              {busy ? '保存中…' : '保存修改'}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export type ChunkAnalysisDraft = {
-  analysis: string;
-  focusText: string | null;
-  category: string | null;
-};
-
-type ChunkAnalysisModalProps = {
-  sentence: string;
-  initialFocus: string;
-  initialFocusText: string;
-  initialCategory: string;
-  initialAnalysis: string;
-  loading?: boolean;
-  error?: string;
-  onAnalyze: (focus: string) => void;
-  onAdd: (draft: ChunkAnalysisDraft) => Promise<void>;
-  onClose: () => void;
-};
-
-export function ChunkAnalysisModal(props: ChunkAnalysisModalProps) {
-  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialCategory}|${props.initialAnalysis}`;
-  return <ChunkAnalysisModalInner key={key} {...props} />;
-}
-
-function ChunkAnalysisModalInner({
-  sentence,
-  initialFocus,
-  initialFocusText,
-  initialCategory,
-  initialAnalysis,
-  loading = false,
-  error,
-  onAnalyze,
-  onAdd,
-  onClose,
-}: ChunkAnalysisModalProps) {
-  const [focusInput, setFocusInput] = useState(initialFocus);
-  const [analysis, setAnalysis] = useState(initialAnalysis);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [localError, setLocalError] = useState('');
-  const hasResult = !loading && initialAnalysis.trim() !== '';
-
-  function startAnalysis() {
-    if (loading || busy) return;
-    setLocalError('');
-    setDone(false);
-    onAnalyze(focusInput.trim());
-  }
-
-  async function submit() {
-    if (busy || loading || done || !hasResult) return;
-    const cleanAnalysis = analysis.trim();
-    if (!cleanAnalysis) {
-      setLocalError('请填写语块分析');
-      return;
-    }
-    setBusy(true);
-    setLocalError('');
-    try {
-      await onAdd({
-        analysis: cleanAnalysis,
-        focusText: initialFocusText.trim() || null,
-        category: initialCategory.trim() || null,
-      });
-      setDone(true);
-    } catch (err) {
-      setLocalError(err instanceof Error ? err.message : '加入笔记失败');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chunk-analysis-modal-title"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
-      }}
-    >
-      <div className="modal medium" style={{ maxWidth: 640 }}>
-        <div className="modal-head">
-          <div>
-            <h3 id="chunk-analysis-modal-title">
-              语块 <span className="badge badge-ai">AI</span>
-            </h3>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="关闭"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="modal-body">
-          <div className="modal-section" style={{ marginTop: 0 }}>
-            <div className="modal-section-title">原句</div>
-            <div className="sentence-explain-quote" lang="en">
-              {sentence}
-            </div>
-          </div>
-          <div className="field mt-12">
-            <label htmlFor="chunk-analysis-focus">语块焦点</label>
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input
-                id="chunk-analysis-focus"
-                className="input"
-                value={focusInput}
-                maxLength={500}
-                disabled={loading || busy}
-                onChange={(e) => setFocusInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    startAnalysis();
-                  }
-                }}
-                placeholder="想聚焦的语块或结构，例如：in the wake of / 定语从句 / it is ... that ..."
-                style={{ flex: 1, minWidth: 0 }}
-              />
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                disabled={loading || busy}
-                onClick={startAnalysis}
-                style={{ flex: 'none' }}
-              >
-                {loading ? '分析中…' : hasResult ? '重新分析' : '开始分析'}
-              </button>
-            </div>
-            <div className="hint">
-              将向 AI 提问「语块：{focusInput.trim() || '这句话的语块'}」，只聚焦分析该语块在句中的用法。
-            </div>
-          </div>
-          {loading ? (
-            <div className="word-preview-loading">
-              <span className="spinner" /> 正在分析语块…
-            </div>
-          ) : null}
-          {error ? (
-            <div className="field-error" role="alert">
-              {error}
-            </div>
-          ) : null}
-          {hasResult ? (
-            <>
-              <div className="field mt-12">
-                <label>语块细分类</label>
-                <div>
-                  <span className={`badge ${initialCategory.trim() ? 'badge-outline' : 'badge-amber'}`}>
-                    {initialCategory.trim() || '未分类'}
-                  </span>
-                </div>
-              </div>
-              <MarkdownExplanationField
-                id="chunk-analysis-explanation"
-                label="语块分析"
-                value={analysis}
-                onChange={setAnalysis}
-                rows={8}
-                placeholder="AI 语块分析，支持 Markdown…"
-                emptyText="暂无语块分析"
-              />
-            </>
-          ) : null}
-          {localError ? (
-            <div className="field-error" role="alert">
-              {localError}
-            </div>
-          ) : null}
-          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-            <span style={{ marginRight: 'auto' }} />
-            <button
-              type="button"
-              className="btn btn-ghost"
-              disabled={busy}
-              onClick={onClose}
-            >
-              {done ? '关闭' : hasResult ? '取消' : '关闭'}
-            </button>
-            {hasResult ? (
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={loading || busy || done}
-                onClick={() => void submit()}
-              >
-                {done ? '已加入笔记' : busy ? '加入中…' : '加入笔记'}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-type ChunkAnalysisNoteModalProps = {
-  item: NotebookChunkAnalysisDto;
-  items?: NotebookChunkAnalysisDto[];
-  onSelect?: (id: string) => void;
-  onSave: (input: {
-    focus: string;
-    analysis: string;
-  }) => Promise<void>;
-  onDelete?: () => Promise<void>;
-  onEditTags?: () => void;
-  onOpenOther?: { label: string; onClick: () => void };
-  onClose: () => void;
-};
-
-export function ChunkAnalysisNoteModal({
-  item,
-  items,
-  onSelect,
-  onSave,
-  onDelete,
-  onEditTags,
-  onOpenOther,
-  onClose,
-}: ChunkAnalysisNoteModalProps) {
-  const [focus, setFocus] = useState(item.focus);
-  const [analysis, setAnalysis] = useState(item.analysis);
-  const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState('');
-
-  async function save() {
-    if (busy || deleting) return;
-    const cleanAnalysis = analysis.trim();
-    if (!cleanAnalysis) {
-      setError('请填写语块分析');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      await onSave({
-        focus: focus.trim(),
-        analysis: cleanAnalysis,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    if (!onDelete || busy || deleting) return;
-    if (!window.confirm('确定删除这条语块分析吗？')) return;
-    setDeleting(true);
-    setError('');
-    try {
-      await onDelete();
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '删除失败');
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chunk-analysis-note-modal-title"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy && !deleting) onClose();
-      }}
-    >
-      <div className="modal medium" style={{ maxWidth: 640 }}>
-        <div className="modal-head">
-          <div>
-            <h3 id="chunk-analysis-note-modal-title">
-              语块 <span className="badge badge-ai">AI</span>
-            </h3>
-          </div>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={busy || deleting}
-            onClick={onClose}
-            aria-label="关闭"
-          >
-            <X size={16} />
-          </button>
-        </div>
-        <div className="modal-body">
-          <div className="modal-section" style={{ marginTop: 0 }}>
-            <div className="modal-section-title">原句</div>
-            <div className="sentence-explain-quote" lang="en">
-              {item.text}
-            </div>
-            {items && items.length > 1 && onSelect ? (
-              <div className="row wrap gap-6" style={{ marginTop: 10 }}>
-                {items.map((entry) => (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    className={`chip${entry.id === item.id ? ' active' : ''}`}
-                    onClick={() => onSelect(entry.id)}
-                  >
-                    {entry.focus || '未指定焦点'}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            {onOpenOther ? (
-              <div style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-soft btn-sm"
-                  onClick={onOpenOther.onClick}
-                >
-                  {onOpenOther.label}
-                </button>
-              </div>
-            ) : null}
-          </div>
-          <div className="field mt-12">
-            <label htmlFor="chunk-analysis-note-focus">语块焦点</label>
-            <input
-              id="chunk-analysis-note-focus"
-              className="input"
-              value={focus}
-              maxLength={500}
-              onChange={(e) => setFocus(e.target.value)}
-              placeholder="语块焦点…"
-            />
-          </div>
-          <div className="field mt-12">
-            <label>语块细分类</label>
-            <div>
-              <span className={`badge ${item.category ? 'badge-outline' : 'badge-amber'}`}>
-                {item.category || '未分类'}
-              </span>
-            </div>
-          </div>
-          <MarkdownExplanationField
-            id="chunk-analysis-note-analysis"
-            label="分析内容"
-            value={analysis}
-            onChange={setAnalysis}
-            rows={8}
-            placeholder="语块分析，支持 Markdown…"
-            emptyText="暂无语块分析"
-          />
-          <div className="modal-section">
-            <NoteTagRow
-              tags={item.tags}
-              source={item.tagSource}
-              onEdit={onEditTags ? () => onEditTags() : undefined}
-            />
-          </div>
-          {item.sourceTitle ? (
-            <div className="small muted mt-8">来源：{item.sourceTitle}</div>
-          ) : null}
-          {error ? (
-            <div className="field-error" role="alert">
-              {error}
-            </div>
-          ) : null}
-          <div className="modal-foot" style={{ padding: '16px 0 0' }}>
-            {onDelete ? (
-              <button
-                type="button"
-                className="btn btn-ghost"
-                style={{ color: 'var(--red)' }}
-                disabled={busy || deleting}
-                onClick={() => void remove()}
-              >
-                {deleting ? '删除中…' : '删除语块'}
               </button>
             ) : null}
             <span style={{ marginRight: 'auto' }} />

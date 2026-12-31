@@ -54,7 +54,6 @@ describe('prompt template rendering', () => {
       'paragraph_translate',
       'sentence_translate',
       'sentence_tense',
-      'sentence_chunk',
       'sentence_segmentation',
       'knowledge_generate',
     ]);
@@ -128,7 +127,7 @@ describe('prompt version management service (DB + RLS)', () => {
     expect(v1.enabled).toBe(false);
     expect(p1.activeVersionId).toBeNull();
     expect(p1.effective.source).toBe('default');
-    expect((await resolvePrompt(userA, 'sentence_explain')).version).toBe('default-2');
+    expect((await resolvePrompt(userA, 'sentence_explain')).version).toBe('default-3');
 
     let updated = await updatePromptVersion(userA, 'sentence_explain', v1.id, {
       enabled: true,

@@ -91,9 +91,41 @@ export type WordPreviewDto = {
   lookup: WordLookupDto | null;
 };
 
+export type DueWordCardDto = {
+  kind: 'word';
+  cardId: string;
+  materialId: string;
+  lemma: string;
+  phonetic: string | null;
+  pos: string | null;
+  definition: string | null;
+  userDefinition: string | null;
+  context: string | null;
+  sourceTitle: string | null;
+};
+
+export type DueSentenceCardDto = {
+  kind: 'sentence';
+  cardId: string;
+  materialId: string;
+  text: string;
+  translation: string | null;
+  understandings: Array<{
+    id: string;
+    focus: string;
+    category: string | null;
+    explanation: string | null;
+  }>;
+  context: string | null;
+  sourceTitle: string | null;
+};
+
+export type DueCardDto = DueWordCardDto | DueSentenceCardDto;
+
 export type SentenceExplanationDto = {
   sentence: string;
   focus: string;
+  category: string | null;
   translation: string;
   explanation: string;
   focusText: string | null;
@@ -104,23 +136,6 @@ export type SentenceTenseAnalysisDto = {
   focus: string;
   focusText: string | null;
   analysis: string;
-};
-
-export type SentenceChunkAnalysisDto = {
-  sentence: string;
-  focus: string;
-  focusText: string | null;
-  category: string | null;
-  analysis: string;
-};
-
-export type ReaderCohesionDto = {
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
 };
 
 export type ReaderSegmentationDto = {
@@ -153,14 +168,12 @@ export type ReaderDataDto = {
   content: ContentDto;
   words: ReaderWordDto[];
   sentences: SentenceNoteDto[];
-  cohesions: ReaderCohesionDto[];
   segmentations: ReaderSegmentationDto[];
   knowledge: ReaderKnowledgeDto[];
   annotations: ReaderAnnotationDto[];
   counts: {
     words: number;
     sentences: number;
-    cohesions: number;
     segmentations: number;
     knowledge: number;
     annotations: number;
@@ -185,35 +198,18 @@ export type NotebookWordDto = {
   tagSource: TagSource;
 };
 
-export type NotebookCohesionDto = {
-  id: string;
-  contentId: string | null;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-  sourceTitle: string | null;
-  tags: TagItemDto[];
-  tagSource: TagSource;
-};
-
 export type SentenceNoteDto = {
   id: string;
   contentId: string | null;
   text: string;
   translation: string | null;
-  explanation: string | null;
-  focus: string;
-  focusText: string | null;
   sourceTitle: string | null;
   context: string | null;
   tags: TagItemDto[];
   tagSource: TagSource;
-  cohesions: NotebookCohesionDto[];
+  understandings: NotebookUnderstandingDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
-  chunkAnalyses: NotebookChunkAnalysisDto[];
 };
 
 export type NotebookSentenceDto = SentenceNoteDto;
@@ -244,16 +240,17 @@ export type NotebookTenseAnalysisDto = {
   tagSource: TagSource;
 };
 
-export type NotebookChunkAnalysisDto = {
+export type NotebookUnderstandingDto = {
   id: string;
   contentId: string | null;
   sentenceId: string;
   text: string;
+  translation: string | null;
   focus: string;
   focusText: string | null;
   categoryId: string | null;
   category: string | null;
-  analysis: string;
+  explanation: string | null;
   context: string | null;
   sourceTitle: string | null;
   tags: TagItemDto[];
@@ -275,9 +272,8 @@ export type NotebookKnowledgeDto = {
 export type NotebookDataDto = {
   words: NotebookWordDto[];
   sentences: NotebookSentenceDto[];
-  cohesions: NotebookCohesionDto[];
+  understandings: NotebookUnderstandingDto[];
   segmentations: NotebookSegmentationDto[];
   tenseAnalyses: NotebookTenseAnalysisDto[];
-  chunkAnalyses: NotebookChunkAnalysisDto[];
   knowledge: NotebookKnowledgeDto[];
 };

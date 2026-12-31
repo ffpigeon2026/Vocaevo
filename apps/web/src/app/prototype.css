@@ -1343,8 +1343,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .sentence-mark:hover { background: #dfeaf7; }
 .sentence-mark .word.saved { background: linear-gradient(transparent 62%, rgba(185, 109, 21, 0.32) 62%); }
-.focus-mark,
-.cohesion-mark {
+.focus-mark {
   background: #b9d6f3;
   text-decoration: underline;
   text-decoration-color: #2f6fb0;
@@ -1352,10 +1351,6 @@ h1, h2, h3, h4, p { margin: 0; }
   text-underline-offset: 3px;
   border-radius: 2px;
 }
-.cohesion-mark { cursor: pointer; }
-.cohesion-mark:hover { background: #a9cdf0; }
-.cohesion-mark.active { background: #9bc3eb; }
-.cohesion-mark .word.saved { background: linear-gradient(transparent 62%, rgba(185, 109, 21, 0.32) 62%); }
 .segmentation-mark {
   background: transparent;
   color: inherit;
@@ -1402,68 +1397,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .segmentation-toggle:focus-visible {
   outline: 2px solid rgba(124, 92, 191, 0.35);
   outline-offset: 2px;
-}
-.cohesion-context-mark {
-  background: rgba(47, 125, 90, 0.12);
-  border-radius: 4px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
-}
-.cohesion-popover {
-  width: min(680px, calc(100vw - 24px));
-}
-.note-popover-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-.note-popover-col {
-  min-width: 0;
-}
-.note-popover-example {
-  margin-top: 4px;
-  padding: 8px 10px;
-  max-height: 32vh;
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-2);
-  font-family: var(--font-read);
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--ink);
-  white-space: normal;
-  word-break: break-word;
-}
-@media (max-width: 760px) {
-  .note-popover-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.cohesion-popover-head {
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-}
-.cohesion-popover-head:active { cursor: grabbing; }
-.cohesion-popover-text {
-  font-family: var(--font-read);
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--ink);
-  word-break: break-word;
-}
-.cohesion-popover-desc {
-  margin-top: 6px;
-  max-height: 32vh;
-  overflow-y: auto;
-  font-size: 13px;
-  line-height: 1.75;
-  color: var(--ink);
-  white-space: normal;
-  word-break: break-word;
 }
 
 .reader-paragraph { margin-bottom: 20px; }
@@ -1681,23 +1614,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .sentence-book-card .sb-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--ink-3); }
 .sentence-book-card .sb-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
 
-.saved-cohesion-text {
-  font-family: var(--font-read);
-  font-size: 13.5px;
-  font-weight: 650;
-  line-height: 1.55;
-  color: var(--ink);
-  word-break: break-word;
-}
-.saved-cohesion-desc {
-  margin-top: 3px;
-  white-space: pre-wrap;
-  word-break: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 .saved-segmentation-text {
   font-family: var(--font-read);
   font-size: 13px;
@@ -1903,25 +1819,6 @@ h1, h2, h3, h4, p { margin: 0; }
   .note-editor-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-.cohesion-card { cursor: pointer; transition: background 0.12s; }
-.cohesion-card:hover { background: var(--surface-2); }
-.cohesion-card-text {
-  font-family: var(--font-read);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.5;
-  color: #7c3f17;
-  word-break: break-word;
-}
-.cohesion-card-desc {
-  margin-top: 8px;
-  max-height: calc(1.75em * 5);
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.75;
-  color: var(--ink-2);
-  word-break: break-word;
 }
 .markdown-hint {
   margin-left: 6px;
@@ -2474,6 +2371,7 @@ h1, h2, h3, h4, p { margin: 0; }
 }
 .flashcard .fc-tag { position: absolute; top: 16px; left: 18px; display: flex; gap: 6px; }
 .flashcard .fc-word { font-family: var(--font-read); font-size: 44px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.flashcard .fc-sentence-main { font-family: var(--font-read); font-size: 28px; font-weight: 600; line-height: 1.55; color: var(--ink); max-width: 680px; word-break: break-word; }
 .flashcard .fc-phon { font-size: 14px; color: var(--ink-3); margin-top: 8px; font-family: var(--font-mono); }
 .flashcard .fc-sentence { margin-top: 22px; padding: 12px 18px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); font-family: var(--font-read); font-size: 15.5px; line-height: 1.75; color: var(--ink-2); max-width: 560px; }
 .flashcard .fc-sentence b { color: var(--brand-700); font-weight: 700; }
@@ -2486,6 +2384,8 @@ h1, h2, h3, h4, p { margin: 0; }
 .fc-def-row .def { font-size: 15px; font-weight: 600; }
 .fc-block .k { font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); font-weight: 650; margin-bottom: 3px; }
 .fc-block .v { font-family: var(--font-read); font-size: 13.5px; line-height: 1.65; color: var(--ink-2); }
+.flashcard .fc-answer-md { font-size: 13.5px; line-height: 1.75; color: var(--ink-2); max-width: 560px; word-break: break-word; }
+.flashcard .fc-answer-md .md-content { margin: 0; }
 .fc-block .coll { font-size: 12px; color: var(--ink-3); }
 .rate-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .rate-btn {

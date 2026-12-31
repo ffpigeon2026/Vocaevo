@@ -3,10 +3,8 @@ export type MaterialType =
   | 'word'
   | 'sentence'
   | 'knowledge'
-  | 'cohesion'
   | 'segmentation'
-  | 'tense'
-  | 'chunk';
+  | 'tense';
 
 export type TagSource = 'ai' | 'user';
 

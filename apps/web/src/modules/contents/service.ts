@@ -1,6 +1,5 @@
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import {
-  cohesionItems,
   contentAnnotations,
   contents,
   knowledgeItems,
@@ -525,27 +524,13 @@ export async function setContentCategory(
 export async function getReaderData(userId: string, contentId: string) {
   const item = await getContentListItem(userId, contentId);
   if (!item) return null;
-  const [words, cohesions, segmentations, knowledge, annotations, counts] = await Promise.all([
+  const [words, segmentations, knowledge, annotations, counts] = await Promise.all([
     withUserTx(userId, async (tx) =>
       tx
         .select()
         .from(lexiconItems)
         .where(and(eq(lexiconItems.userId, userId), eq(lexiconItems.contentId, contentId)))
         .orderBy(desc(lexiconItems.createdAt)),
-    ),
-    withUserTx(userId, async (tx) =>
-      tx
-        .select({
-          id: cohesionItems.id,
-          sentenceId: cohesionItems.sentenceId,
-          text: cohesionItems.text,
-          description: cohesionItems.description,
-          example: cohesionItems.example,
-          context: cohesionItems.context,
-        })
-        .from(cohesionItems)
-        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
-        .orderBy(desc(cohesionItems.createdAt)),
     ),
     withUserTx(userId, async (tx) =>
       tx
@@ -598,10 +583,6 @@ export async function getReaderData(userId: string, contentId: string) {
         .select({ value: count() })
         .from(sentenceItems)
         .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)));
-      const [co] = await tx
-        .select({ value: count() })
-        .from(cohesionItems)
-        .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)));
       const [sg] = await tx
         .select({ value: count() })
         .from(segmentationItems)
@@ -622,7 +603,6 @@ export async function getReaderData(userId: string, contentId: string) {
       return {
         words: Number(w?.value ?? 0),
         sentences: Number(s?.value ?? 0),
-        cohesions: Number(co?.value ?? 0),
         segmentations: Number(sg?.value ?? 0),
         knowledge: Number(k?.value ?? 0),
         annotations: Number(a?.value ?? 0),
@@ -630,5 +610,5 @@ export async function getReaderData(userId: string, contentId: string) {
     }),
   ]);
   const sentences = await listSentenceNotesForContent(userId, contentId);
-  return { content: item, words, sentences, cohesions, segmentations, knowledge, annotations, counts };
+  return { content: item, words, sentences, segmentations, knowledge, annotations, counts };
 }

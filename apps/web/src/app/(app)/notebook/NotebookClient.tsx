@@ -5,24 +5,16 @@ import { useRouter } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import {
-  ChildNoteModal,
-  ChunkAnalysisNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
   TenseAnalysisNoteModal,
-  type ChildNoteDraft,
-  type ChildNoteModalState,
-  type SentenceChildKind,
 } from '@/components/SentenceNotes';
 import { Markdown } from '@/components/Markdown';
-import { hasSentenceUnderstanding } from '@/shared/sentence-understanding';
 import { TagPicker } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import type {
-  NotebookCohesionDto,
   NotebookDataDto,
   NotebookSegmentationDto,
-  SentenceNoteDto,
   TagItemDto,
 } from '@/shared/dto';
 
@@ -35,7 +27,7 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 
 type PickerTarget =
   | {
-      kind: 'word' | 'sentence' | 'knowledge' | 'cohesion' | 'segmentation' | 'tense' | 'chunk';
+      kind: 'word' | 'knowledge' | 'segmentation' | 'tense';
       id: string;
       title: string;
       selectedIds: string[];
@@ -70,32 +62,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   const [statusFilter, setStatusFilter] = useState('all');
   const [sentenceQuery, setSentenceQuery] = useState('');
   const [sentenceCategory, setSentenceCategory] = useState<
-    'sentences' | 'cohesions' | 'segmentations' | 'tense' | 'chunk'
+    'sentences' | 'segmentations' | 'tense'
   >('sentences');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
   const [wordId, setWordId] = useState<string | null>(null);
-  const [sentenceId, setSentenceId] = useState<string | null>(null);
+  const [understandingViewId, setUnderstandingViewId] = useState<string | null>(null);
   const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
   const [tenseViewId, setTenseViewId] = useState<string | null>(null);
-  const [chunkViewId, setChunkViewId] = useState<string | null>(null);
   const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
-  const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
-  const [childModalContext, setChildModalContext] = useState<string | null>(null);
 
   const word = data.words.find((w) => w.id === wordId) ?? null;
-  const sentence = data.sentences.find((s) => s.id === sentenceId) ?? null;
   const knowledge = data.knowledge.find((k) => k.id === knowledgeId) ?? null;
 
-  const cohesionEntries = useMemo(
-    () =>
-      data.sentences.flatMap((parent) =>
-        parent.cohesions.map((cohesion) => ({ cohesion, parent })),
-      ),
-    [data.sentences],
-  );
   const segmentationEntries = useMemo(
     () =>
       data.sentences.flatMap((parent) =>
@@ -107,7 +88,11 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     segmentationEntries.find(({ segmentation }) => segmentation.id === segmentationViewId) ??
     null;
   const tenseView = data.tenseAnalyses.find((item) => item.id === tenseViewId) ?? null;
-  const chunkView = data.chunkAnalyses.find((item) => item.id === chunkViewId) ?? null;
+  const understandingView =
+    data.understandings.find((item) => item.id === understandingViewId) ?? null;
+  const understandingSiblings = understandingView
+    ? (data.sentences.find((s) => s.id === understandingView.sentenceId)?.understandings ?? [])
+    : [];
 
   const filteredWords = useMemo(() => {
     const q = wordQuery.trim().toLowerCase();
@@ -118,30 +103,15 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     });
   }, [data.words, statusFilter, wordQuery]);
 
-  const sentenceUnderstandings = useMemo(
-    () => data.sentences.filter(hasSentenceUnderstanding),
-    [data.sentences],
-  );
-
-  const filteredSentences = useMemo(() => {
+  const filteredUnderstandings = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return sentenceUnderstandings;
-    return sentenceUnderstandings.filter((sentence) =>
-      `${sentence.text} ${sentence.translation ?? ''} ${sentence.explanation ?? ''} ${sentence.sourceTitle ?? ''} ${sentence.tags.map((tag) => tag.name).join(' ')}`
+    if (!q) return data.understandings;
+    return data.understandings.filter((item) =>
+      `${item.text} ${item.translation ?? ''} ${item.focus} ${item.category ?? ''} ${item.explanation ?? ''} ${item.sourceTitle ?? ''} ${item.tags.map((tag) => tag.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
-  }, [sentenceUnderstandings, sentenceQuery]);
-
-  const filteredCohesionEntries = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    return cohesionEntries.filter(({ cohesion, parent }) => {
-      if (!q) return true;
-      return `${cohesion.text} ${cohesion.description} ${cohesion.context ?? ''} ${parent.text} ${cohesion.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [cohesionEntries, sentenceQuery]);
+  }, [data.understandings, sentenceQuery]);
 
   const filteredSegmentationEntries = useMemo(() => {
     const q = sentenceQuery.trim().toLowerCase();
@@ -162,16 +132,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         .includes(q),
     );
   }, [data.tenseAnalyses, sentenceQuery]);
-
-  const filteredChunkEntries = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return data.chunkAnalyses;
-    return data.chunkAnalyses.filter((item) =>
-      `${item.text} ${item.focus} ${item.category ?? ''} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [data.chunkAnalyses, sentenceQuery]);
 
   const knowledgeTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -228,88 +188,27 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     setKnowledgeId(null);
   }
 
-  function openChildEdit(
-    kind: SentenceChildKind,
-    child: NotebookCohesionDto,
-    parent: SentenceNoteDto,
-  ) {
-    setChildModal({
-      kind,
-      mode: 'edit',
-      id: child.id,
-      contentId: parent.contentId,
-      sentenceId: child.sentenceId,
-      sentenceText: parent.text,
-      initialText: child.text,
-      initialDescription: child.description,
-      initialExample: child.example ?? parent.context ?? parent.text,
-      tags: child.tags,
-      tagSource: child.tagSource,
-    });
-    setChildModalContext(parent.context ?? null);
-  }
-
-  async function saveChildNote(draft: ChildNoteDraft) {
-    if (!childModal) return;
-    const endpoint = '/api/cohesions';
-    if (childModal.mode === 'create') {
-      if (!childModal.contentId) throw new Error('缺少所属文章');
-      await clientFetch(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          contentId: childModal.contentId,
-          text: draft.text,
-          description: draft.description,
-          example: draft.example,
-          context: childModalContext ?? undefined,
-          sentenceId: childModal.sentenceId,
-          sentenceText: childModal.sentenceText,
-        }),
-      });
-      toast('已添加语篇衔接，已归属到句子笔记');
-    } else {
-      if (!childModal.id) throw new Error('缺少要修改的笔记');
-      await clientFetch(`${endpoint}/${childModal.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          text: draft.text,
-          description: draft.description,
-          example: draft.example,
-        }),
-      });
-      toast('已保存语篇衔接');
-    }
-    router.refresh();
-  }
-
-  async function deleteChildNote(_kind: SentenceChildKind, child: { id: string }) {
-    await clientFetch(`/api/cohesions/${child.id}`, { method: 'DELETE' });
-    toast('已删除语篇衔接');
-    router.refresh();
-  }
-
-  async function saveSentenceNote(
+  async function saveUnderstandingNote(
     id: string,
     input: {
-      text: string;
       translation: string | null;
       explanation: string | null;
       focus: string;
       focusText: string | null;
     },
   ) {
-    await clientFetch(`/api/sentences/${id}`, {
+    await clientFetch(`/api/understandings/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     });
-    toast('已保存句子');
+    toast('已保存句子理解');
     router.refresh();
   }
 
-  async function deleteSentenceNote(id: string) {
-    await clientFetch(`/api/sentences/${id}`, { method: 'DELETE' });
-    setSentenceId(null);
-    toast('已删除句子及它的语篇衔接、断句、时态分析和语块');
+  async function deleteUnderstandingNote(id: string) {
+    await clientFetch(`/api/understandings/${id}`, { method: 'DELETE' });
+    setUnderstandingViewId(null);
+    toast('已删除句子理解');
     router.refresh();
   }
 
@@ -335,25 +234,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     await clientFetch(`/api/tense-analyses/${id}`, { method: 'DELETE' });
     setTenseViewId(null);
     toast('已删除时态分析');
-    router.refresh();
-  }
-
-  async function saveChunkNote(
-    id: string,
-    input: { focus: string; analysis: string },
-  ) {
-    await clientFetch(`/api/chunk-analyses/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(input),
-    });
-    toast('已保存语块');
-    router.refresh();
-  }
-
-  async function deleteChunkNote(id: string) {
-    await clientFetch(`/api/chunk-analyses/${id}`, { method: 'DELETE' });
-    setChunkViewId(null);
-    toast('已删除语块');
     router.refresh();
   }
 
@@ -453,14 +333,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 className={`tab${sentenceCategory === 'sentences' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('sentences')}
               >
-                句子理解 <span className="badge">{sentenceUnderstandings.length}</span>
-              </button>
-              <button
-                type="button"
-                className={`tab${sentenceCategory === 'cohesions' ? ' active' : ''}`}
-                onClick={() => setSentenceCategory('cohesions')}
-              >
-                语篇衔接 <span className="badge">{cohesionEntries.length}</span>
+                句子理解 <span className="badge">{data.understandings.length}</span>
               </button>
               <button
                 type="button"
@@ -476,13 +349,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               >
                 时态分析 <span className="badge">{data.tenseAnalyses.length}</span>
               </button>
-              <button
-                type="button"
-                className={`tab${sentenceCategory === 'chunk' ? ' active' : ''}`}
-                onClick={() => setSentenceCategory('chunk')}
-              >
-                语块 <span className="badge">{data.chunkAnalyses.length}</span>
-              </button>
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 280 }}>
               <Search size={14} />
@@ -491,14 +357,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 type="search"
                 placeholder={
                   sentenceCategory === 'sentences'
-                    ? '搜索句子理解、译文或解析…'
-                    : sentenceCategory === 'cohesions'
-                      ? '搜索语篇衔接焦点、解释或所属句子…'
-                      : sentenceCategory === 'tense'
+                    ? '搜索句子理解、细分类、焦点、译文或解析…'
+                    : sentenceCategory === 'tense'
                         ? '搜索时态分析、焦点、原句或解析…'
-                        : sentenceCategory === 'chunk'
-                          ? '搜索语块、细分类、焦点、原句或解析…'
-                          : '搜索断句、切分或所属句子…'
+                        : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
                 onChange={(e) => setSentenceQuery(e.target.value)}
@@ -507,90 +369,42 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           </div>
 
           {sentenceCategory === 'sentences' ? (
-            sentenceUnderstandings.length === 0 ? (
+            data.understandings.length === 0 ? (
               <div className="card card-pad lib-empty">暂无内容</div>
-            ) : filteredSentences.length === 0 ? (
+            ) : filteredUnderstandings.length === 0 ? (
               <div className="card card-pad lib-empty">没有符合条件的内容</div>
             ) : (
               <div className="col gap-12">
-                {filteredSentences.map((s) => (
+                {filteredUnderstandings.map((item) => (
                   <article
-                    key={s.id}
-                    className="card card-pad sentence-note-card"
-                    onClick={() => setSentenceId(s.id)}
+                    key={item.id}
+                    className="card card-pad sentence-note-card sentence-child-card"
+                    onClick={() => setUnderstandingViewId(item.id)}
                   >
-                    <div className="sentence-note-quote">{s.text}</div>
-                    {s.translation ? (
+                    <div className="sentence-note-quote">{item.text}</div>
+                    {item.translation ? (
                       <div className="sentence-note-trans">
                         <div className="k">译文</div>
-                        {s.translation}
+                        {item.translation}
                       </div>
                     ) : null}
-                    {s.explanation ? (
+                    {item.focus ? (
+                      <div className="sentence-note-explain">
+                        <div className="k">理解焦点</div>
+                        <div>焦点：{item.focus}</div>
+                      </div>
+                    ) : null}
+                    {item.explanation ? (
                       <div className="sentence-note-explain">
                         <div className="k">句子理解</div>
-                        <Markdown text={s.explanation} />
+                        <Markdown text={item.explanation} />
                       </div>
                     ) : null}
-                    <div
-                      className="sb-meta"
-                      style={{
-                        marginTop: 10,
-                        display: 'flex',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span className="badge badge-green">句子理解</span>
-                      <span className="small muted">{s.sourceTitle ?? '来源未知'}</span>
-                      <span className="small muted">
-                        语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length} · 时态{' '}
-                        {s.tenseAnalyses.length} · 语块 {s.chunkAnalyses.length}
-                      </span>
-                      {s.tags.map((t) => (
-                        <span className="tag-pill" key={t.id} title={t.path}>
-                          {t.name}
-                        </span>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )
-          ) : sentenceCategory === 'cohesions' ? (
-            cohesionEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">
-                暂无内容
-              </div>
-            ) : filteredCohesionEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的内容</div>
-            ) : (
-              <div className="col gap-12">
-                {filteredCohesionEntries.map(({ cohesion, parent }) => (
-                  <article
-                    key={cohesion.id}
-                    className="card card-pad cohesion-card sentence-child-card"
-                    onClick={() => openChildEdit('cohesion', cohesion, parent)}
-                  >
-                  <div className="cohesion-card-text">{cohesion.text}</div>
-                  <Markdown className="cohesion-card-desc" text={cohesion.description} />
-                    <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
                     <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span className="badge badge-amber">语篇衔接</span>
-                      <span className="small muted">{cohesion.sourceTitle ?? '来源未知'}</span>
-                      <button
-                        type="button"
-                        className="link"
-                        style={{ border: 0, background: 'transparent', padding: 0, fontFamily: 'inherit', fontSize: 'inherit', cursor: 'pointer' }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSentenceId(parent.id);
-                        }}
-                      >
-                        句子理解
-                      </button>
-                      {cohesion.tags.map((t) => (
+                      <span className="badge badge-green">句子理解</span>
+                      <span className="badge badge-outline">分类：{item.category ?? '未分类'}</span>
+                      <span className="small muted">{item.sourceTitle ?? '来源未知'}</span>
+                      {item.tags.map((t) => (
                         <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
                       ))}
                     </div>
@@ -598,7 +412,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : sentenceCategory === 'segmentations' ? (
+          ) : null}
+          {sentenceCategory === 'segmentations' ? (
             segmentationEntries.length === 0 ? (
               <div className="card card-pad lib-empty">
                 暂无内容
@@ -639,7 +454,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : sentenceCategory === 'tense' ? (
+          ) : null}
+          {sentenceCategory === 'tense' ? (
             data.tenseAnalyses.length === 0 ? (
               <div className="card card-pad lib-empty">暂无内容</div>
             ) : filteredTenseEntries.length === 0 ? (
@@ -674,41 +490,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ))}
               </div>
             )
-          ) : data.chunkAnalyses.length === 0 ? (
-            <div className="card card-pad lib-empty">暂无内容</div>
-          ) : filteredChunkEntries.length === 0 ? (
-            <div className="card card-pad lib-empty">没有符合条件的内容</div>
-          ) : (
-            <div className="col gap-12">
-              {filteredChunkEntries.map((item) => (
-                <article
-                  key={item.id}
-                  className="card card-pad sentence-child-card"
-                  onClick={() => setChunkViewId(item.id)}
-                >
-                  <div className="sentence-note-quote">{item.text}</div>
-                  {item.focus ? (
-                    <div className="sentence-note-explain">
-                      <div className="k">语块焦点</div>
-                      <div>语块：{item.focus}</div>
-                    </div>
-                  ) : null}
-                  <div className="sentence-note-explain">
-                    <div className="k">语块分析</div>
-                    <Markdown text={item.analysis} />
-                  </div>
-                  <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span className="badge badge-green">语块</span>
-                    <span className="badge badge-outline">语块细分类：{item.category ?? '未分类'}</span>
-                    <span className="small muted">{item.sourceTitle ?? '来源未知'}</span>
-                    {item.tags.map((t) => (
-                      <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+          ) : null}
         </section>
       ) : null}
 
@@ -829,18 +611,20 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         </div>
       ) : null}
 
-      {sentence ? (
+      {understandingView ? (
         <SentenceUnderstandingModal
-          key={sentence.id}
+          key={`${understandingView.sentenceId}-${understandingView.id}`}
           mode="view"
-          sentence={sentence.text}
-          initialFocus={sentence.focus ?? ''}
-          initialFocusText={sentence.focusText ?? ''}
-          initialTranslation={sentence.translation ?? ''}
-          initialExplanation={sentence.explanation ?? ''}
+          sentence={understandingView.text}
+          initialFocus={understandingView.focus}
+          initialFocusText={understandingView.focusText ?? ''}
+          initialTranslation={understandingView.translation ?? ''}
+          initialExplanation={understandingView.explanation ?? ''}
+          initialCategory={understandingView.category ?? null}
+          items={understandingSiblings}
+          onSelectItem={(itemId) => setUnderstandingViewId(itemId)}
           onSave={async (draft) => {
-            await saveSentenceNote(sentence.id, {
-              text: sentence.text,
+            await saveUnderstandingNote(understandingView.id, {
               translation: draft.translation || null,
               explanation: draft.explanation || null,
               focus: draft.focus,
@@ -848,9 +632,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             });
           }}
           onDelete={async () => {
-            await deleteSentenceNote(sentence.id);
+            await deleteUnderstandingNote(understandingView.id);
           }}
-          onClose={() => setSentenceId(null)}
+          deleteLabel="删除句子理解"
+          onClose={() => setUnderstandingViewId(null)}
         />
       ) : null}
 
@@ -886,28 +671,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             })
           }
           onClose={() => setTenseViewId(null)}
-        />
-      ) : null}
-
-      {chunkView ? (
-        <ChunkAnalysisNoteModal
-          key={chunkView.id}
-          item={chunkView}
-          onSave={async (input) => {
-            await saveChunkNote(chunkView.id, input);
-          }}
-          onDelete={async () => {
-            await deleteChunkNote(chunkView.id);
-          }}
-          onEditTags={() =>
-            setPicker({
-              kind: 'chunk',
-              id: chunkView.id,
-              title: '为语块选择标签',
-              selectedIds: chunkView.tags.map((t) => t.id),
-            })
-          }
-          onClose={() => setChunkViewId(null)}
         />
       ) : null}
 
@@ -964,30 +727,6 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           </div>
         </div>
       ) : null}
-
-      {/* Child note modal for 语篇衔接 */}
-      <ChildNoteModal
-        modal={childModal}
-        context={childModalContext ?? undefined}
-        onClose={() => setChildModal(null)}
-        onSubmit={saveChildNote}
-        onDelete={
-          childModal?.mode === 'edit' && childModal.id
-            ? async () => {
-                if (!childModal.id) return;
-                await deleteChildNote(childModal.kind, { id: childModal.id });
-              }
-            : undefined
-        }
-        onEditTags={(target) =>
-          setPicker({
-            kind: target.kind,
-            id: target.id,
-            title: target.title,
-            selectedIds: target.tags.map((t) => t.id),
-          })
-        }
-      />
 
       <TagPicker
         open={!!picker}

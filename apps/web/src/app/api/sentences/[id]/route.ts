@@ -10,6 +10,7 @@ const updateSchema = z
     explanation: z.string().max(10000).nullable().optional(),
     focus: z.string().max(500).optional(),
     focusText: z.string().max(500).nullable().optional(),
+    category: z.string().max(60).nullable().optional(),
   })
   .refine(
     (value) =>
@@ -17,7 +18,8 @@ const updateSchema = z
       value.translation !== undefined ||
       value.explanation !== undefined ||
       value.focus !== undefined ||
-      value.focusText !== undefined,
+      value.focusText !== undefined ||
+      value.category !== undefined,
     { message: '没有可保存的修改' },
   );
 

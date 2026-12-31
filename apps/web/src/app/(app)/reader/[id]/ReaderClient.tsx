@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import Link from 'next/link';
@@ -21,8 +20,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  LayoutTemplate,
-  Link2,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -33,26 +30,17 @@ import {
 } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
 import { CategoryMultiSelect } from '@/components/CategoryMultiSelect';
-import { Markdown } from '@/components/Markdown';
 import { TagPicker, type ClientTag } from '@/components/TagPicker';
 import {
-  ChildNoteModal,
-  ChunkAnalysisModal,
-  ChunkAnalysisNoteModal,
   SegmentationNoteModal,
   SentenceUnderstandingModal,
   TenseAnalysisModal,
   TenseAnalysisNoteModal,
-  type ChildNoteDraft,
-  type ChildNoteModalState,
-  type ChunkAnalysisDraft,
   type SentenceUnderstandingDraft,
-  type SentenceChildKind,
   type TenseAnalysisDraft,
 } from '@/components/SentenceNotes';
 import { toast } from '@/components/toast';
 import { resolveAnnotationRange } from '@/modules/reader/annotations';
-import { findCohesionMatchRanges, resolveCohesionContextRange } from '@/modules/reader/cohesions';
 import { findPhraseMatchRanges } from '@/modules/reader/phrases';
 import { buildWordMatcher, escapeRegex, findWordMatchRanges } from '@/modules/reader/highlight';
 import { findSegmentationMatchRanges } from '@/modules/reader/segmentation';
@@ -70,7 +58,6 @@ import type {
   ReaderDataDto,
   ReaderWordDto,
   SentenceExplanationDto,
-  SentenceChunkAnalysisDto,
   SentenceTenseAnalysisDto,
   WordPreviewDto,
 } from '@/shared/dto';
@@ -104,6 +91,7 @@ type SentenceExplanationState = {
   context: string;
   focus: string;
   focusText: string;
+  category: string | null;
   loading: boolean;
   error: string;
   translation: string;
@@ -126,22 +114,6 @@ type TenseAnalysisState = {
   error: string;
   analysis: string;
 };
-type ChunkAnalysisState = {
-  sentence: string;
-  context: string;
-  focus: string;
-  focusText: string;
-  category: string | null;
-  loading: boolean;
-  error: string;
-  analysis: string;
-};
-type CohesionPopoverState = {
-  cohesionId: string;
-  left: number;
-  top?: number;
-  bottom?: number;
-};
 type PopupState = {
   x: number;
   y: number;
@@ -150,21 +122,13 @@ type PopupState = {
   sentenceText: string;
   anchor: SelectionAnchor | null;
 };
-type NoteTagTarget =
-  | {
-      kind: 'sentence' | 'cohesion';
-      id: string;
-      title: string;
-      selectedIds: string[];
-    }
-  | null;
 type KnowledgeBlock = { type: string; text: string };
 type ResolvedAnnotation = { id: string; start: number; end: number };
 type FocusHighlightInput = {
   id: string;
   sentenceId: string;
   text: string;
-  kind: 'sentence' | 'tense' | 'chunk';
+  kind: 'sentence' | 'tense';
   title: string;
 };
 type AnnotationModalState =
@@ -192,15 +156,12 @@ function ParagraphText({
   text,
   sentences,
   words,
-  cohesions = [],
   segmentations = [],
   annotations = [],
   focusHighlights = [],
-  activeCohesionId = null,
   activeAnnotationId = null,
   hoveredAnnotationId = null,
   revealedSegmentationIds = {},
-  onCohesionClick,
   onSentenceClick,
   onAnnotationClick,
   onWordClick,
@@ -209,15 +170,12 @@ function ParagraphText({
   text: string;
   sentences: Array<{ id: string; text: string }>;
   words: Array<{ id: string; lemma: string }>;
-  cohesions?: Array<{ id: string; sentenceId?: string; text: string; context?: string | null }>;
   segmentations?: Array<{ id: string; text: string; parts: string[] }>;
   annotations?: ResolvedAnnotation[];
   focusHighlights?: FocusHighlightInput[];
-  activeCohesionId?: string | null;
   activeAnnotationId?: string | null;
   hoveredAnnotationId?: string | null;
   revealedSegmentationIds?: Record<string, boolean>;
-  onCohesionClick?: (cohesionId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onSentenceClick?: (sentenceId: string, event: ReactMouseEvent<HTMLElement>) => void;
   onAnnotationClick?: (id: string) => void;
   onWordClick?: (lemma: string, event: ReactMouseEvent<HTMLElement>) => void;
@@ -247,15 +205,6 @@ function ParagraphText({
   }, [text, sentences]);
   const wordMatcher = useMemo(() => buildWordMatcher(words), [words]);
   const wordSpans = useMemo(() => findWordMatchRanges(text, wordMatcher), [text, wordMatcher]);
-  const cohesionSpans = useMemo(
-    () =>
-      findCohesionMatchRanges(
-        text,
-        cohesions,
-        new Map(sentenceSpans.map((span) => [span.id, { start: span.start, end: span.end }])),
-      ),
-    [text, cohesions, sentenceSpans],
-  );
   const segmentationSpans = useMemo(
     () => findSegmentationMatchRanges(text, segmentations),
     [text, segmentations],
@@ -264,7 +213,7 @@ function ParagraphText({
     if (!focusHighlights.length || !sentenceSpans.length) return [];
     const spans: Array<{
       id: string;
-      kind: 'sentence' | 'tense' | 'chunk';
+      kind: 'sentence' | 'tense';
       title: string;
       start: number;
       end: number;
@@ -287,26 +236,12 @@ function ParagraphText({
     }
     return spans;
   }, [focusHighlights, sentenceSpans, text]);
-  const activeCohesionContext = useMemo(
-    () =>
-      activeCohesionId
-        ? (cohesions.find((cohesion) => cohesion.id === activeCohesionId)?.context ?? null)
-        : null,
-    [activeCohesionId, cohesions],
-  );
-  const activeCohesionContextRange = useMemo(() => {
-    if (!activeCohesionId || !activeCohesionContext) return null;
-    if (!cohesionSpans.some((span) => span.id === activeCohesionId)) return null;
-    return resolveCohesionContextRange(text, activeCohesionContext);
-  }, [activeCohesionId, activeCohesionContext, cohesionSpans, text]);
 
   if (
     !sentenceSpans.length &&
     !wordSpans.length &&
-    !cohesionSpans.length &&
     !segmentationSpans.length &&
     !focusSpans.length &&
-    !activeCohesionContextRange &&
     !annotations.length
   ) {
     return <>{text}</>;
@@ -321,10 +256,6 @@ function ParagraphText({
     boundaries.add(span.start);
     boundaries.add(span.end);
   }
-  for (const span of cohesionSpans) {
-    boundaries.add(span.start);
-    boundaries.add(span.end);
-  }
   for (const span of segmentationSpans) {
     boundaries.add(span.start);
     boundaries.add(span.end);
@@ -333,10 +264,6 @@ function ParagraphText({
   for (const span of focusSpans) {
     boundaries.add(span.start);
     boundaries.add(span.end);
-  }
-  if (activeCohesionContextRange) {
-    boundaries.add(activeCohesionContextRange.start);
-    boundaries.add(activeCohesionContextRange.end);
   }
   for (const annotation of annotations) {
     boundaries.add(annotation.start);
@@ -355,19 +282,12 @@ function ParagraphText({
         const coveringWords = wordSpans
           .filter((span) => span.start <= start && span.end >= end)
           .sort((a, b) => a.end - a.start - (b.end - b.start));
-        const coveringCohesions = cohesionSpans.filter(
-          (cohesion) => cohesion.start <= start && cohesion.end >= end,
-        );
         const coveringSegmentations = segmentationSpans.filter(
           (segmentation) => segmentation.start <= start && segmentation.end >= end,
         );
         const coveringFocus = focusSpans.filter(
           (focus) => focus.start <= start && focus.end >= end,
         );
-        const inActiveCohesionContext =
-          activeCohesionContextRange !== null &&
-          activeCohesionContextRange.start <= start &&
-          activeCohesionContextRange.end >= end;
         const coveringSentences = sentenceSpans.filter(
           (sentence) => sentence.start <= start && sentence.end >= end,
         );
@@ -387,23 +307,6 @@ function ParagraphText({
                 if (window.getSelection()?.toString().trim()) return;
                 event.stopPropagation();
                 onWordClick?.(word.lemma, event);
-              }}
-            >
-              {node}
-            </mark>
-          );
-        }
-        for (const cohesion of coveringCohesions) {
-          node = (
-            <mark
-              key={`${cohesion.id}-${start}`}
-              className={`cohesion-mark${cohesion.id === activeCohesionId ? ' active' : ''}`}
-              data-cohesion-mark={cohesion.id}
-              title="语篇衔接焦点：点击查看衔接解释并高亮原文语境"
-              onClick={(event) => {
-                if (window.getSelection()?.toString().trim()) return;
-                event.stopPropagation();
-                onCohesionClick?.(cohesion.id, event);
               }}
             >
               {node}
@@ -464,16 +367,6 @@ function ParagraphText({
                 event.stopPropagation();
                 onAnnotationClick?.(annotation.id);
               }}
-            >
-              {node}
-            </mark>
-          );
-        }
-        if (inActiveCohesionContext) {
-          node = (
-            <mark
-              className="cohesion-context-mark"
-              data-cohesion-context={activeCohesionId ?? undefined}
             >
               {node}
             </mark>
@@ -560,7 +453,7 @@ export function ReaderClient({
   userName: string;
 }) {
   const router = useRouter();
-  const { content, words, sentences, cohesions, segmentations, knowledge } = data;
+  const { content, words, sentences, segmentations, knowledge } = data;
   const [dimensionSaving, setDimensionSaving] = useState<string | null>(null);
   const [popup, setPopup] = useState<PopupState | null>(null);
   const popupRef = useRef<HTMLDivElement>(null);
@@ -569,22 +462,11 @@ export function ReaderClient({
   const [wordPreview, setWordPreview] = useState<WordPreviewState | null>(null);
   const [sentenceExplanation, setSentenceExplanation] = useState<SentenceExplanationState | null>(null);
   const sentenceExplanationRequestRef = useRef(0);
-  const [cohesionPopover, setCohesionPopover] = useState<CohesionPopoverState | null>(null);
-  const cohesionPopoverRef = useRef<HTMLDivElement>(null);
-  const cohesionDragRef = useRef<{ startX: number; startY: number; baseLeft: number; baseTop: number } | null>(null);
-  const activeCohesion = cohesionPopover
-    ? (cohesions.find((cohesion) => cohesion.id === cohesionPopover.cohesionId) ?? null)
-    : null;
   const [segmentationPreview, setSegmentationPreview] =
     useState<SegmentationPreviewState | null>(null);
   const segmentationPreviewRequestRef = useRef(0);
   const [tenseAnalysis, setTenseAnalysis] = useState<TenseAnalysisState | null>(null);
   const tenseAnalysisRequestRef = useRef(0);
-  const [chunkAnalysis, setChunkAnalysis] = useState<ChunkAnalysisState | null>(null);
-  const chunkAnalysisRequestRef = useRef(0);
-  const [chunkModal, setChunkModal] = useState<{ sentenceId: string; itemId: string } | null>(
-    null,
-  );
   const [revealedSegmentations, setRevealedSegmentations] = useState<Record<string, boolean>>({});
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
@@ -608,10 +490,8 @@ export function ReaderClient({
   const [savingAnnotation, setSavingAnnotation] = useState(false);
   const [deletingAnnotationId, setDeletingAnnotationId] = useState<string | null>(null);
   const [sentenceModalId, setSentenceModalId] = useState<string | null>(null);
+  const [understandingModalItemId, setUnderstandingModalItemId] = useState<string | null>(null);
   const [tenseModal, setTenseModal] = useState<{ sentenceId: string; itemId: string } | null>(null);
-  const [childModal, setChildModal] = useState<ChildNoteModalState | null>(null);
-  const [childModalContext, setChildModalContext] = useState<string | null>(null);
-  const [notePicker, setNotePicker] = useState<NoteTagTarget>(null);
   const railRef = useRef<HTMLElement>(null);
   const cardRefs = useRef(new Map<string, HTMLDivElement>());
   const [layoutTick, setLayoutTick] = useState(0);
@@ -632,17 +512,6 @@ export function ReaderClient({
   const focusHighlights = useMemo<FocusHighlightInput[]>(() => {
     const list: FocusHighlightInput[] = [];
     for (const sentence of sentences) {
-      const sentenceFocus =
-        (sentence.focusText ?? '').trim() || (sentence.focus ?? '').trim();
-      if (sentenceFocus) {
-        list.push({
-          id: `sentence-${sentence.id}`,
-          sentenceId: sentence.id,
-          text: sentenceFocus,
-          kind: 'sentence',
-          title: `句子理解焦点：${sentenceFocus}`,
-        });
-      }
       for (const item of sentence.tenseAnalyses) {
         const textValue = (item.focusText ?? '').trim();
         if (!textValue) continue;
@@ -654,15 +523,15 @@ export function ReaderClient({
           title: `时态焦点：${item.focus || textValue}`,
         });
       }
-      for (const item of sentence.chunkAnalyses) {
+      for (const item of sentence.understandings) {
         const textValue = (item.focusText ?? '').trim() || (item.focus ?? '').trim();
         if (!textValue) continue;
         list.push({
-          id: `chunk-${item.id}`,
+          id: `understanding-${item.id}`,
           sentenceId: sentence.id,
           text: textValue,
-          kind: 'chunk',
-          title: `语块焦点：${item.focus || textValue}`,
+          kind: 'sentence',
+          title: `句子理解焦点：${item.focus || textValue}`,
         });
       }
     }
@@ -671,6 +540,11 @@ export function ReaderClient({
   const activeSentence = sentenceModalId
     ? (sentences.find((sentence) => sentence.id === sentenceModalId) ?? null)
     : null;
+  const activeUnderstandingItems = activeSentence?.understandings ?? [];
+  const activeUnderstanding =
+    activeUnderstandingItems.find((item) => item.id === understandingModalItemId) ??
+    activeUnderstandingItems[0] ??
+    null;
   const tenseModalSentence = tenseModal
     ? (sentences.find((sentence) => sentence.id === tenseModal.sentenceId) ?? null)
     : null;
@@ -678,15 +552,6 @@ export function ReaderClient({
   const tenseModalItem = tenseModal
     ? (tenseModalItems.find((item) => item.id === tenseModal.itemId) ??
       tenseModalItems[0] ??
-      null)
-    : null;
-  const chunkModalSentence = chunkModal
-    ? (sentences.find((sentence) => sentence.id === chunkModal.sentenceId) ?? null)
-    : null;
-  const chunkModalItems = chunkModalSentence?.chunkAnalyses ?? [];
-  const chunkModalItem = chunkModal
-    ? (chunkModalItems.find((item) => item.id === chunkModal.itemId) ??
-      chunkModalItems[0] ??
       null)
     : null;
   const showAnnotations = annotationsVisible && annotations.length > 0;
@@ -805,32 +670,11 @@ export function ReaderClient({
     };
   }, [wordPopover]);
 
-  useEffect(() => {
-    if (!cohesionPopover) return;
-    function handleMouseDown(event: MouseEvent) {
-      const target = event.target as Element | null;
-      if (!target) return;
-      if (cohesionPopoverRef.current?.contains(target)) return;
-      if (target.closest('.cohesion-mark')) return;
-      setCohesionPopover(null);
-    }
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setCohesionPopover(null);
-    }
-    document.addEventListener('mousedown', handleMouseDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleMouseDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [cohesionPopover]);
-
   const handleWordClick = useCallback(
     (lemma: string, event: ReactMouseEvent<HTMLElement>) => {
       const word = words.find((item) => item.lemma.toLowerCase() === lemma.toLowerCase());
       if (!word) return;
       setPopup(null);
-      setCohesionPopover(null);
       const rect = event.currentTarget.getBoundingClientRect();
       const width = 320;
       const margin = 12;
@@ -847,106 +691,32 @@ export function ReaderClient({
     [words],
   );
 
-  const handleCohesionClick = useCallback(
-    (cohesionId: string) => {
-      const sentence = sentences.find((item) =>
-        item.cohesions.some((cohesion) => cohesion.id === cohesionId),
-      );
-      const cohesion = sentence?.cohesions.find((item) => item.id === cohesionId);
-      if (!sentence || !cohesion) return;
-      setWordPopover(null);
-      setPopup(null);
-      setCohesionPopover(null);
-      setChildModal({
-        kind: 'cohesion',
-        mode: 'edit',
-        id: cohesion.id,
-        contentId: sentence.contentId ?? content.id,
-        sentenceId: cohesion.sentenceId,
-        sentenceText: sentence.text,
-        initialText: cohesion.text,
-        initialDescription: cohesion.description,
-        initialExample: cohesion.example ?? sentence.context ?? sentence.text,
-        tags: cohesion.tags,
-        tagSource: cohesion.tagSource,
-      });
-      setChildModalContext(sentence.context ?? null);
-    },
-    [content.id, sentences],
-  );
-
   const handleSentenceClick = useCallback(
     (sentenceId: string) => {
       const sentence = sentences.find((item) => item.id === sentenceId);
       if (!sentence) return;
       setPopup(null);
       setWordPopover(null);
-      setCohesionPopover(null);
       // 已保存时态分析的句子：点击后打开对应的时态分析弹窗。
       if (sentence.tenseAnalyses.length > 0) {
         setSentenceModalId(null);
-        setChunkModal(null);
+        setUnderstandingModalItemId(null);
         setTenseModal({ sentenceId: sentence.id, itemId: sentence.tenseAnalyses[0]!.id });
         return;
       }
-      // 已保存语块的句子：点击后打开对应的语块弹窗。
-      if (sentence.chunkAnalyses.length > 0) {
-        setSentenceModalId(null);
+      // 已保存句子理解的句子：点击后打开对应的句子理解弹窗。
+      if (sentence.understandings.length > 0) {
         setTenseModal(null);
-        setChunkModal({ sentenceId: sentence.id, itemId: sentence.chunkAnalyses[0]!.id });
+        setSentenceModalId(sentence.id);
+        setUnderstandingModalItemId(sentence.understandings[0]!.id);
         return;
       }
       setTenseModal(null);
-      setChunkModal(null);
       setSentenceModalId(sentenceId);
+      setUnderstandingModalItemId(null);
     },
     [sentences],
   );
-
-  function handleCohesionPopoverDragStart(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
-    const target = event.target as Element | null;
-    if (target?.closest('button')) return;
-    const popover = cohesionPopoverRef.current;
-    if (!popover) return;
-    event.preventDefault();
-    const rect = popover.getBoundingClientRect();
-    cohesionDragRef.current = {
-      startX: event.clientX,
-      startY: event.clientY,
-      baseLeft: rect.left,
-      baseTop: rect.top,
-    };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function handleCohesionPopoverDragMove(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = cohesionDragRef.current;
-    const popover = cohesionPopoverRef.current;
-    if (!drag || !popover) return;
-    const margin = 8;
-    const maxLeft = Math.max(margin, window.innerWidth - popover.offsetWidth - margin);
-    const maxTop = Math.max(margin, window.innerHeight - popover.offsetHeight - margin);
-    const left = Math.min(
-      Math.max(margin, drag.baseLeft + (event.clientX - drag.startX)),
-      maxLeft,
-    );
-    const top = Math.min(
-      Math.max(margin, drag.baseTop + (event.clientY - drag.startY)),
-      maxTop,
-    );
-    setCohesionPopover((current) =>
-      current ? { ...current, left, top, bottom: undefined } : current,
-    );
-  }
-
-  function handleCohesionPopoverDragEnd(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!cohesionDragRef.current) return;
-    cohesionDragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  }
 
   useEffect(() => {
     if (!activeAnnotationId) return;
@@ -1017,7 +787,6 @@ export function ReaderClient({
       return;
     }
     e.preventDefault();
-    setCohesionPopover(null);
     const target = e.target as HTMLElement;
     const paragraph = target.closest('p');
     let context = text;
@@ -1070,60 +839,6 @@ export function ReaderClient({
     clearSelection();
   }
 
-  function openChildCreate(kind: SentenceChildKind) {
-    if (!popup) return;
-    setChildModal({
-      kind,
-      mode: 'create',
-      contentId: content.id,
-      sentenceText: popup.sentenceText || popup.text,
-      initialText: popup.text,
-      initialDescription: '',
-      initialExample: popup.sentenceText || popup.context || popup.text,
-    });
-    setChildModalContext(popup.context);
-    clearSelection();
-  }
-
-  async function saveChildNote(draft: ChildNoteDraft) {
-    if (!childModal) return;
-    const endpoint = '/api/cohesions';
-    if (childModal.mode === 'create') {
-      if (!childModal.contentId) throw new Error('缺少所属文章');
-      await clientFetch(endpoint, {
-        method: 'POST',
-        body: JSON.stringify({
-          contentId: childModal.contentId,
-          text: draft.text,
-          description: draft.description,
-          example: draft.example,
-          context: childModalContext ?? undefined,
-          sentenceId: childModal.sentenceId,
-          sentenceText: childModal.sentenceText,
-        }),
-      });
-      toast('已添加语篇衔接，已归属到句子笔记');
-    } else {
-      if (!childModal.id) throw new Error('缺少要修改的笔记');
-      await clientFetch(`${endpoint}/${childModal.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          text: draft.text,
-          description: draft.description,
-          example: draft.example,
-        }),
-      });
-      toast('已保存语篇衔接');
-    }
-    router.refresh();
-  }
-
-  async function deleteChildNote(_kind: SentenceChildKind, child: { id: string }) {
-    await clientFetch(`/api/cohesions/${child.id}`, { method: 'DELETE' });
-    toast('已删除语篇衔接');
-    router.refresh();
-  }
-
   async function saveSentenceNote(
     sentenceId: string,
     input: {
@@ -1142,10 +857,27 @@ export function ReaderClient({
     router.refresh();
   }
 
-  async function deleteSentenceNote(sentenceId: string) {
-    await clientFetch(`/api/sentences/${sentenceId}`, { method: 'DELETE' });
-    setSentenceModalId(null);
-    toast('已删除句子及它的语篇衔接、断句、时态分析和语块');
+  async function saveUnderstandingNote(
+    id: string,
+    input: {
+      translation: string | null;
+      explanation: string | null;
+      focus: string;
+      focusText: string | null;
+    },
+  ) {
+    await clientFetch(`/api/understandings/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+    toast('已保存句子理解');
+    router.refresh();
+  }
+
+  async function deleteUnderstandingNote(id: string) {
+    await clientFetch(`/api/understandings/${id}`, { method: 'DELETE' });
+    setUnderstandingModalItemId(null);
+    toast('已删除句子理解');
     router.refresh();
   }
 
@@ -1165,16 +897,6 @@ export function ReaderClient({
     await clientFetch(`/api/tense-analyses/${id}`, { method: 'DELETE' });
     setTenseModal(null);
     toast('已删除时态分析');
-    router.refresh();
-  }
-
-  async function saveNoteTags(ids: string[]) {
-    if (!notePicker) return;
-    await clientFetch(`/api/materials/${notePicker.kind}/${notePicker.id}/tags`, {
-      method: 'PATCH',
-      body: JSON.stringify({ tagIds: ids }),
-    });
-    toast('已保存标签');
     router.refresh();
   }
 
@@ -1304,6 +1026,7 @@ export function ReaderClient({
         context,
         focus: result.focus || focus,
         focusText: result.focusText ?? '',
+        category: result.category ?? null,
         loading: false,
         error: '',
         translation: result.translation,
@@ -1334,6 +1057,7 @@ export function ReaderClient({
       context,
       focus,
       focusText: '',
+      category: null,
       loading: true,
       error: '',
       translation: '',
@@ -1349,6 +1073,7 @@ export function ReaderClient({
       ...sentenceExplanation,
       focus,
       focusText: '',
+      category: null,
       loading: true,
       error: '',
       translation: '',
@@ -1363,6 +1088,7 @@ export function ReaderClient({
     setSentenceExplanation({
       ...sentenceExplanation,
       focusText: '',
+      category: null,
       loading: true,
       error: '',
       translation: '',
@@ -1388,6 +1114,7 @@ export function ReaderClient({
           context,
           focus: draft.focus,
           focusText: draft.focusText,
+          category: draft.category,
           translation: draft.translation,
           explanation: draft.explanation,
         }),
@@ -1485,119 +1212,6 @@ export function ReaderClient({
     } catch (err) {
       throw err instanceof Error ? err : new Error('加入笔记失败');
     }
-  }
-
-  async function requestChunkAnalysis(sentence: string, context: string, focus: string) {
-    const requestId = ++chunkAnalysisRequestRef.current;
-    try {
-      const result = await clientFetch<SentenceChunkAnalysisDto>('/api/sentences/chunk', {
-        method: 'POST',
-        body: JSON.stringify({ contentId: content.id, sentence, context, focus }),
-      });
-      if (requestId !== chunkAnalysisRequestRef.current) return;
-      setChunkAnalysis({
-        sentence: result.sentence || sentence,
-        context,
-        focus: result.focus || focus,
-        focusText: result.focusText ?? '',
-        category: result.category ?? null,
-        loading: false,
-        error: '',
-        analysis: result.analysis,
-      });
-    } catch (err) {
-      if (requestId !== chunkAnalysisRequestRef.current) return;
-      setChunkAnalysis((current) =>
-        current
-          ? {
-              ...current,
-              loading: false,
-              error: err instanceof Error ? err.message : '语块分析失败',
-            }
-          : current,
-      );
-    }
-  }
-
-  function openChunkAnalysis() {
-    if (!popup) return;
-    const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
-    const context = popup.context?.trim() || sentence;
-    const focus = popup.text;
-    clearSelection();
-    setChunkAnalysis({
-      sentence,
-      context,
-      focus,
-      focusText: '',
-      category: null,
-      loading: true,
-      error: '',
-      analysis: '',
-    });
-    void requestChunkAnalysis(sentence, context, focus);
-  }
-
-  function analyzeChunk(focus: string) {
-    if (!chunkAnalysis || chunkAnalysis.loading) return;
-    const { sentence, context } = chunkAnalysis;
-    setChunkAnalysis({
-      ...chunkAnalysis,
-      focus,
-      focusText: '',
-      category: null,
-      loading: true,
-      error: '',
-      analysis: '',
-    });
-    void requestChunkAnalysis(sentence, context, focus);
-  }
-
-  function closeChunkAnalysis() {
-    chunkAnalysisRequestRef.current += 1;
-    setChunkAnalysis(null);
-  }
-
-  async function saveChunkToNotebook(draft: ChunkAnalysisDraft) {
-    if (!chunkAnalysis) return;
-    const { sentence, context, focus, category } = chunkAnalysis;
-    try {
-      const result = await clientFetch<{ id: string; existed: boolean }>('/api/chunk-analyses', {
-        method: 'POST',
-        body: JSON.stringify({
-          contentId: content.id,
-          text: sentence,
-          context,
-          focus,
-          focusText: draft.focusText,
-          category: draft.category ?? category,
-          analysis: draft.analysis,
-        }),
-      });
-      toast(result.existed ? '已更新该句的语块' : '已加入笔记「语块」');
-      router.refresh();
-    } catch (err) {
-      throw err instanceof Error ? err : new Error('加入笔记失败');
-    }
-  }
-
-  async function saveChunkNote(
-    id: string,
-    input: { focus: string; analysis: string },
-  ) {
-    await clientFetch(`/api/chunk-analyses/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(input),
-    });
-    toast('已保存语块');
-    router.refresh();
-  }
-
-  async function deleteChunkNote(id: string) {
-    await clientFetch(`/api/chunk-analyses/${id}`, { method: 'DELETE' });
-    setChunkModal(null);
-    toast('已删除语块');
-    router.refresh();
   }
 
   async function refreshExistingWord() {
@@ -1896,15 +1510,12 @@ export function ReaderClient({
                         text={p}
                         sentences={sentences}
                         words={words}
-                        cohesions={cohesions}
                         focusHighlights={focusHighlights}
                         segmentations={segmentations}
                         annotations={showAnnotations ? annotationsByParagraph.get(i) ?? [] : []}
-                        activeCohesionId={activeCohesion?.id ?? null}
                         activeAnnotationId={activeAnnotationId}
                         hoveredAnnotationId={hoveredAnnotationId}
                         revealedSegmentationIds={revealedSegmentations}
-                        onCohesionClick={handleCohesionClick}
                         onSentenceClick={handleSentenceClick}
                         onAnnotationClick={handleAnnotationMarkClick}
                         onWordClick={handleWordClick}
@@ -2148,8 +1759,8 @@ export function ReaderClient({
                   <div>
                     <div className="small" style={{ lineHeight: 1.6 }}>“{s.text}”</div>
                     <div className="xsmall muted" style={{ marginTop: 2 }}>
-                      语篇衔接 {s.cohesions.length} · 断句 {s.segmentations.length} · 时态{' '}
-                      {s.tenseAnalyses.length} · 语块 {s.chunkAnalyses.length}
+                      句子理解 {s.understandings.length} · 断句 {s.segmentations.length} · 时态{' '}
+                      {s.tenseAnalyses.length}
                     </div>
                   </div>
                 </div>
@@ -2419,58 +2030,6 @@ export function ReaderClient({
         })()
       ) : null}
 
-      {activeCohesion && cohesionPopover ? (
-        <div
-          ref={cohesionPopoverRef}
-          className="word-popover cohesion-popover"
-          role="dialog"
-          aria-label={`语篇衔接：${activeCohesion.text}`}
-          style={{
-            left: cohesionPopover.left,
-            ...(cohesionPopover.top !== undefined
-              ? { top: cohesionPopover.top }
-              : { bottom: cohesionPopover.bottom }),
-          }}
-        >
-          <div
-            className="word-popover-head cohesion-popover-head"
-            title="按住拖动悬浮窗"
-            onPointerDown={handleCohesionPopoverDragStart}
-            onPointerMove={handleCohesionPopoverDragMove}
-            onPointerUp={handleCohesionPopoverDragEnd}
-            onPointerCancel={handleCohesionPopoverDragEnd}
-          >
-            <div className="word-popover-heading">
-              <span className="badge badge-outline">语篇衔接</span>
-              <span className="cohesion-popover-text">{activeCohesion.text}</span>
-            </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setCohesionPopover(null)}
-              aria-label="关闭"
-            >
-              <X size={15} />
-            </button>
-          </div>
-          <div className="word-popover-body">
-            <div className="note-popover-grid">
-              <div className="note-popover-col">
-                <div className="word-popover-label">衔接解释</div>
-                <Markdown className="cohesion-popover-desc" text={activeCohesion.description} />
-              </div>
-              <div className="note-popover-col">
-                <div className="word-popover-label">例句</div>
-                <Markdown
-                  className="note-popover-example"
-                  text={activeCohesion.example || activeCohesion.context || '暂无例句'}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {popup ? (
         <div ref={popupRef} className="selection-pop" style={{ left: popup.x, top: popup.y }} role="dialog" aria-label="选区操作">
           <div className="sp-head">
@@ -2487,9 +2046,6 @@ export function ReaderClient({
               </button>
             </div>
             <div className="sp-group">
-              <button type="button" className="btn btn-soft btn-sm" onClick={() => openChildCreate('cohesion')}>
-                <Link2 size={13} /> 添加语篇衔接
-              </button>
               <button
                 type="button"
                 className="btn btn-soft btn-sm"
@@ -2503,13 +2059,6 @@ export function ReaderClient({
                 onClick={openTenseAnalysis}
               >
                 <Clock size={13} /> 时态分析
-              </button>
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={openChunkAnalysis}
-              >
-                <LayoutTemplate size={13} /> 语块
               </button>
               <button
                 type="button"
@@ -2544,26 +2093,62 @@ export function ReaderClient({
 
       {activeSentence ? (
         <SentenceUnderstandingModal
-          key={activeSentence.id}
+          key={`${activeSentence.id}-${activeUnderstanding?.id ?? 'new'}`}
           mode="view"
           sentence={activeSentence.text}
-          initialFocus={activeSentence.focus ?? ''}
-          initialFocusText={activeSentence.focusText ?? ''}
+          initialFocus={activeUnderstanding?.focus ?? ''}
+          initialFocusText={activeUnderstanding?.focusText ?? ''}
           initialTranslation={activeSentence.translation ?? ''}
-          initialExplanation={activeSentence.explanation ?? ''}
+          initialExplanation={activeUnderstanding?.explanation ?? ''}
+          initialCategory={activeUnderstanding?.category ?? null}
+          items={activeUnderstandingItems}
+          onSelectItem={(itemId) => setUnderstandingModalItemId(itemId)}
           onSave={async (draft) => {
-            await saveSentenceNote(activeSentence.id, {
-              text: activeSentence.text,
-              translation: draft.translation || null,
-              explanation: draft.explanation || null,
-              focus: draft.focus,
-              focusText: draft.focusText,
-            });
+            if (activeUnderstanding) {
+              await saveUnderstandingNote(activeUnderstanding.id, {
+                translation: draft.translation || null,
+                explanation: draft.explanation || null,
+                focus: draft.focus,
+                focusText: draft.focusText,
+              });
+            } else {
+              await saveSentenceNote(activeSentence.id, {
+                text: activeSentence.text,
+                translation: draft.translation || null,
+                explanation: draft.explanation || null,
+                focus: draft.focus,
+                focusText: draft.focusText,
+              });
+            }
           }}
-          onDelete={async () => {
-            await deleteSentenceNote(activeSentence.id);
+          onDelete={
+            activeUnderstanding
+              ? async () => {
+                  await deleteUnderstandingNote(activeUnderstanding.id);
+                }
+              : undefined
+          }
+          deleteLabel="删除句子理解"
+          onOpenOther={
+            activeSentence.tenseAnalyses.length > 0
+              ? {
+                  label: `查看时态分析（${activeSentence.tenseAnalyses.length}）`,
+                  onClick: () => {
+                    const sentenceId = activeSentence.id;
+                    setSentenceModalId(null);
+                    setUnderstandingModalItemId(null);
+                    setTenseModal({
+                      sentenceId,
+                      itemId: activeSentence.tenseAnalyses[0]!.id,
+                    });
+                  },
+                }
+              : undefined
+          }
+          onClose={() => {
+            setSentenceModalId(null);
+            setUnderstandingModalItemId(null);
           }}
-          onClose={() => setSentenceModalId(null)}
         />
       ) : null}
 
@@ -2582,16 +2167,14 @@ export function ReaderClient({
             await deleteTenseNote(tenseModalItem.id);
           }}
           onOpenOther={
-            tenseModal && tenseModalSentence && tenseModalSentence.chunkAnalyses.length > 0
+            tenseModal && tenseModalSentence && tenseModalSentence.understandings.length > 0
               ? {
-                  label: `查看语块（${tenseModalSentence.chunkAnalyses.length}）`,
+                  label: `查看句子理解（${tenseModalSentence.understandings.length}）`,
                   onClick: () => {
                     const sentenceId = tenseModal.sentenceId;
                     setTenseModal(null);
-                    setChunkModal({
-                      sentenceId,
-                      itemId: tenseModalSentence.chunkAnalyses[0]!.id,
-                    });
+                    setSentenceModalId(sentenceId);
+                    setUnderstandingModalItemId(tenseModalSentence.understandings[0]!.id);
                   },
                 }
               : undefined
@@ -2599,72 +2182,6 @@ export function ReaderClient({
           onClose={() => setTenseModal(null)}
         />
       ) : null}
-
-      {chunkModalItem ? (
-        <ChunkAnalysisNoteModal
-          key={chunkModalItem.id}
-          item={chunkModalItem}
-          items={chunkModalItems}
-          onSelect={(itemId) =>
-            setChunkModal((current) => (current ? { ...current, itemId } : current))
-          }
-          onSave={async (input) => {
-            await saveChunkNote(chunkModalItem.id, input);
-          }}
-          onDelete={async () => {
-            await deleteChunkNote(chunkModalItem.id);
-          }}
-          onOpenOther={
-            chunkModal && chunkModalSentence && chunkModalSentence.tenseAnalyses.length > 0
-              ? {
-                  label: `查看时态分析（${chunkModalSentence.tenseAnalyses.length}）`,
-                  onClick: () => {
-                    const sentenceId = chunkModal.sentenceId;
-                    setChunkModal(null);
-                    setTenseModal({
-                      sentenceId,
-                      itemId: chunkModalSentence.tenseAnalyses[0]!.id,
-                    });
-                  },
-                }
-              : undefined
-          }
-          onClose={() => setChunkModal(null)}
-        />
-      ) : null}
-
-      <ChildNoteModal
-        modal={childModal}
-        context={childModalContext ?? undefined}
-        onClose={() => setChildModal(null)}
-        onSubmit={saveChildNote}
-        onDelete={
-          childModal?.mode === 'edit' && childModal.id
-            ? async () => {
-                if (!childModal.id) return;
-                await deleteChildNote(childModal.kind, { id: childModal.id });
-              }
-            : undefined
-        }
-        onEditTags={(target) =>
-          setNotePicker({
-            kind: target.kind,
-            id: target.id,
-            title: target.title,
-            selectedIds: target.tags.map((t) => t.id),
-          })
-        }
-      />
-
-      <TagPicker
-        open={!!notePicker}
-        title={notePicker?.title}
-        subtitle="来自统一标签树 · 可多选；AI 初始推荐，可手动调整"
-        selectedIds={notePicker?.selectedIds ?? []}
-        onClose={() => setNotePicker(null)}
-        onSave={saveNoteTags}
-        onChanged={() => router.refresh()}
-      />
 
       {annotationModal ? (
         <div
@@ -2843,6 +2360,7 @@ export function ReaderClient({
           initialFocusText={sentenceExplanation.focusText}
           initialTranslation={sentenceExplanation.translation}
           initialExplanation={sentenceExplanation.explanation}
+          initialCategory={sentenceExplanation.category}
           loading={sentenceExplanation.loading}
           error={sentenceExplanation.error}
           onAnalyze={analyzeSentenceExplanation}
@@ -2863,21 +2381,6 @@ export function ReaderClient({
           onAnalyze={analyzeTense}
           onAdd={saveTenseAnalysisToNotebook}
           onClose={closeTenseAnalysis}
-        />
-      ) : null}
-
-      {chunkAnalysis ? (
-        <ChunkAnalysisModal
-          sentence={chunkAnalysis.sentence}
-          initialFocus={chunkAnalysis.focus}
-          initialFocusText={chunkAnalysis.focusText}
-          initialCategory={chunkAnalysis.category ?? ''}
-          initialAnalysis={chunkAnalysis.analysis}
-          loading={chunkAnalysis.loading}
-          error={chunkAnalysis.error}
-          onAnalyze={analyzeChunk}
-          onAdd={saveChunkToNotebook}
-          onClose={closeChunkAnalysis}
         />
       ) : null}
 

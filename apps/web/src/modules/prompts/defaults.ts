@@ -3,7 +3,6 @@ export type PromptKey =
   | 'sentence_translate'
   | 'sentence_explain'
   | 'sentence_tense'
-  | 'sentence_chunk'
   | 'sentence_segmentation'
   | 'paragraph_translate'
   | 'knowledge_generate';
@@ -56,13 +55,17 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     name: '句子理解',
     group: '阅读',
     description:
-      '阅读器中选中句子后右键「句子理解」，可直接带入选中文字作为理解焦点，让大模型围绕该焦点解释句意、结构、语法、关键词和语境，并标出句中一个理解焦点片段。',
+      '阅读器中选中句子或短语后右键「句子理解」，可直接带入选中文字作为理解焦点，让大模型围绕该焦点解释句意、结构、语法、关键词和语境，标出句中一个理解焦点片段，并从字典「句子理解分类」中选择一个细分类。',
     variables: [
       { name: 'sentence', description: '需要解释的英文句子' },
       { name: 'context', description: '句子所在段落' },
       {
         name: 'focus',
         description: '用户想围绕理解的理解焦点（例如选中的短语或从句结构）；未指定时由 AI 自行选取关键焦点',
+      },
+      {
+        name: 'categories',
+        description: '字典「句子理解分类」中的可选细分类，用顿号分隔',
       },
     ],
     sampleValues: {
@@ -71,12 +74,13 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
       context:
         'The company said its systems were breached in an incident that raised serious concerns about security.',
       focus: 'its systems were breached',
+      categories: '词汇搭配、固定表达、句型框架、交际功能、篇章组织、其他',
     },
     defaultSystemPrompt:
-      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and does not understand it. Explain the sentence in clear, natural Simplified Chinese, focusing on the learner\'s 理解焦点 when one is provided in the user message. Return strict JSON: {"translation":"...","explanation":"...","focusText":"..."}. translation must be an accurate, natural Chinese translation of the sentence. explanation should explain the sentence meaning, sentence structure and grammar, key words or phrases, and how the context helps; if a 理解焦点 is provided (and is not the placeholder "（未指定，请自行选择关键焦点）"), center the explanation on that focus: explain its meaning or grammar role in this sentence, why it matters for understanding, and how it connects to the rest of the sentence, mentioning other parts only as needed; if no focus is provided, choose one key focus yourself and explain around it. Return that focus or the exact part of the sentence realizing it as focusText: an exact contiguous substring copied from the sentence, preserving original casing and punctuation; if no suitable substring exists, return an empty string. Use short paragraphs or bullet points separated by newlines, and do not invent facts beyond the sentence and context.',
+      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and does not understand it. Explain the sentence in clear, natural Simplified Chinese, focusing on the learner\'s 理解焦点 when one is provided in the user message. Return strict JSON: {"category":"...","translation":"...","explanation":"...","focusText":"..."}. category must be exactly one label chosen from this 句子理解分类 list: {{categories}}. Pick the single best-fitting category name (copy it verbatim without extra words); if no category fits, use "其他" when it is in the list, otherwise return an empty string. translation must be an accurate, natural Chinese translation of the sentence. explanation should explain the sentence meaning, sentence structure and grammar, key words or phrases, and how the context helps; if a 理解焦点 is provided (and is not the placeholder "（未指定，请自行选择关键焦点）"), center the explanation on that focus: explain its meaning or grammar role in this sentence, why it matters for understanding, and how it connects to the rest of the sentence, mentioning other parts only as needed; if no focus is provided, choose one key focus yourself and explain around it. Return that focus or the exact part of the sentence realizing it as focusText: an exact contiguous substring copied from the sentence, preserving original casing and punctuation; if no suitable substring exists, return an empty string. Use short paragraphs or bullet points separated by newlines, and do not invent facts beyond the sentence and context.',
     defaultUserPrompt:
-      '英文句子：{{sentence}}\n所在段落：{{context}}\n理解焦点：{{focus}}\n这个句子我不理解，请围绕理解焦点解释这句话。',
-    defaultVersion: 2,
+      '英文句子：{{sentence}}\n所在段落：{{context}}\n理解焦点：{{focus}}\n句子理解分类候选：{{categories}}\n这个句子我不理解，请围绕理解焦点解释这句话。',
+    defaultVersion: 3,
   },
   {
     key: 'paragraph_translate',
@@ -139,38 +143,6 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     defaultUserPrompt:
       '英文句子：{{sentence}}\n所在段落：{{context}}\n为什么要用：{{focus}}',
     defaultVersion: 1,
-  },
-  {
-    key: 'sentence_chunk',
-    name: '语块',
-    group: '句子与笔记',
-    description:
-      '阅读器中选中句子或短语后右键「语块」，输入想聚焦的语块 / 结构（如「in the wake of」「定语从句」），让大模型围绕「语块：xxxx」结合本句语境解释含义、用法、例句及其在本句中的表达重点，并从字典「语块细分类」中选择一个细分类。',
-    variables: [
-      { name: 'sentence', description: '需要分析语块的英文句子' },
-      { name: 'context', description: '句子所在段落' },
-      {
-        name: 'focus',
-        description: '用户想聚焦的语块或结构（如「in the wake of」「定语从句」）；未指定时为这句话的语块',
-      },
-      {
-        name: 'categories',
-        description: '字典「语块细分类」中的可选细分类，用顿号分隔',
-      },
-    ],
-    sampleValues: {
-      sentence:
-        'The company said its systems were breached in an incident that raised serious concerns about security.',
-      context:
-        'The company said its systems were breached in an incident that raised serious concerns about security.',
-      focus: 'in an incident that',
-      categories: '词汇搭配、固定表达、句型框架、交际功能、篇章组织、其他',
-    },
-    defaultSystemPrompt:
-      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and focused on a chunk (a word, phrase, collocation or grammatical structure) in it, asking 「语块：<focus>」. Explain the requested chunk in the context of this exact sentence, in natural Simplified Chinese. Return strict JSON: {"category":"...","analysis":"...","focusText":"..."}. category must be exactly one label chosen from this 语块细分类 list: {{categories}}. Pick the single best-fitting category name (copy it verbatim without extra words); if no category fits, use "其他" when it is in the list, otherwise return an empty string. analysis must be Simplified Chinese Markdown text: start with a bold line 「语块：<focus>」 using the learner\'s focus wording, then explain concisely in this order: (1) what the chunk means here, giving the most natural Chinese equivalent(s) or usage; (2) the exact chunk as it appears in the sentence, followed by a natural Chinese translation of that fragment in context; (3) the key usage notes that help understanding — core word sense(s) (especially when a word does not mean what a beginner might expect), collocation, grammar or register — only what is genuinely useful, not an exhaustive grammar survey; (4) 2-3 short, natural example sentences with Chinese translations; (5) what the chunk emphasizes or contributes in this specific sentence and context. Do not default to a sentence-structure breakdown (no main-clause skeleton, clause tree, reusable sentence template, or imitation sentence) unless the learner\'s focus explicitly asks for a grammatical structure; keep the answer focused on the requested chunk and easy to scan. Use short paragraphs, blockquote-style examples with "> ", and "- " bullet lists. focusText must be an exact contiguous substring copied from the sentence that realizes the requested chunk (e.g. "in the wake of", "in an incident that"); preserve original casing and punctuation; if nothing in the sentence realizes the focus, return an empty string. Do not invent facts beyond the sentence and context.',
-    defaultUserPrompt:
-      '英文句子：{{sentence}}\n所在段落：{{context}}\n语块：{{focus}}\n语块细分类候选：{{categories}}',
-    defaultVersion: 3,
   },
   {
     key: 'sentence_segmentation',

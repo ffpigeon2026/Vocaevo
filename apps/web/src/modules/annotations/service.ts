@@ -2,14 +2,12 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
-  cohesionItems,
   contentAnnotations,
   contents,
   dictionaryItems,
   knowledgeItems,
   lexiconItems,
   materialTags,
-  chunkItems,
   segmentationItems,
   sentenceItems,
   tags,
@@ -20,13 +18,12 @@ import { withUserTx, type Tx } from '@/db/tenant';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import { deriveSentenceFromContext } from '@/modules/contents/sentences';
 import {
-  listChunkCategoryItemsTx,
-  matchChunkCategory,
-  resolveChunkCategoryTx,
+  listUnderstandingCategoryItemsTx,
+  matchUnderstandingCategory,
+  resolveUnderstandingCategoryTx,
 } from '@/modules/dictionaries/init';
 import {
   generateKnowledge,
-  analyzeSentenceChunkDetailed,
   analyzeSentenceTenseDetailed,
   explainSentenceDetailed,
   lookupWordDetailed,
@@ -47,7 +44,6 @@ import {
 } from '@/modules/segmentation/text';
 import { addMaterialTag, suggestedMaterialTags } from '@/modules/tags/service';
 import {
-  suggestCohesionTagPaths,
   suggestKnowledgeTagPaths,
   suggestSegmentationTagPaths,
   suggestSentenceTagPaths,
@@ -57,7 +53,6 @@ import type {
   ReaderAnnotationDto,
   ReaderWordDto,
   SentenceExplanationDto,
-  SentenceChunkAnalysisDto,
   SentenceTenseAnalysisDto,
 } from '@/shared/dto';
 import { normalizeFocusText } from '@/shared/focus-text';
@@ -141,8 +136,6 @@ const sentenceExplanationCache = new Map<string, { result: SentenceExplanationDt
 const SENTENCE_EXPLANATION_TTL_MS = 10 * 60 * 1000;
 const sentenceTenseCache = new Map<string, { result: SentenceTenseAnalysisDto; expiresAt: number }>();
 const SENTENCE_TENSE_TTL_MS = 10 * 60 * 1000;
-const sentenceChunkCache = new Map<string, { result: SentenceChunkAnalysisDto; expiresAt: number }>();
-const SENTENCE_CHUNK_TTL_MS = 10 * 60 * 1000;
 
 function cacheSentenceExplanation(key: string, result: SentenceExplanationDto): void {
   if (sentenceExplanationCache.size >= 200) {
@@ -163,17 +156,6 @@ function cacheSentenceTense(key: string, result: SentenceTenseAnalysisDto): void
   sentenceTenseCache.set(key, {
     result,
     expiresAt: Date.now() + SENTENCE_TENSE_TTL_MS,
-  });
-}
-
-function cacheSentenceChunk(key: string, result: SentenceChunkAnalysisDto): void {
-  if (sentenceChunkCache.size >= 200) {
-    const oldest = sentenceChunkCache.keys().next().value;
-    if (oldest) sentenceChunkCache.delete(oldest);
-  }
-  sentenceChunkCache.set(key, {
-    result,
-    expiresAt: Date.now() + SENTENCE_CHUNK_TTL_MS,
   });
 }
 
@@ -515,26 +497,56 @@ export async function refreshWord(userId: string, id: string): Promise<ReaderWor
 
 const understandingSelect = {
   id: understandingItems.id,
+  contentId: understandingItems.contentId,
   sentenceId: understandingItems.sentenceId,
   text: understandingItems.text,
   focus: understandingItems.focus,
   focusText: understandingItems.focusText,
+  categoryId: understandingItems.categoryId,
   explanation: understandingItems.explanation,
+  context: understandingItems.context,
+  sourceTitle: understandingItems.sourceTitle,
 };
 
-async function findUnderstanding(tx: Tx, userId: string, sentenceId: string) {
+async function findUnderstanding(
+  tx: Tx,
+  userId: string,
+  sentenceId: string,
+  focus?: string,
+) {
+  const conditions = [
+    eq(understandingItems.userId, userId),
+    eq(understandingItems.sentenceId, sentenceId),
+  ];
+  if (focus !== undefined) conditions.push(eq(understandingItems.focus, focus));
   const [row] = await tx
     .select(understandingSelect)
     .from(understandingItems)
-    .where(
-      and(
-        eq(understandingItems.userId, userId),
-        eq(understandingItems.sentenceId, sentenceId),
-      ),
-    )
+    .where(and(...conditions))
     .orderBy(asc(understandingItems.createdAt))
     .limit(1);
   return row ?? null;
+}
+
+async function ensureSentenceCard(tx: Tx, userId: string, sentenceId: string): Promise<void> {
+  const empty = createEmptyCard(new Date());
+  await tx
+    .insert(cards)
+    .values({
+      userId,
+      materialType: 'sentence',
+      materialId: sentenceId,
+      state: empty.state,
+      due: empty.due,
+      stability: empty.stability,
+      difficulty: empty.difficulty,
+      scheduledDays: empty.scheduled_days,
+      learningSteps: empty.learning_steps,
+      reps: empty.reps,
+      lapses: empty.lapses,
+      lastReview: empty.last_review ?? null,
+    })
+    .onConflictDoNothing();
 }
 
 export async function addSentence(
@@ -547,13 +559,16 @@ export async function addSentence(
     explanation?: string | null;
     focus?: string;
     focusText?: string | null;
+    category?: string | null;
   },
 ): Promise<{
   id: string;
+  understandingId: string | null;
   translation: string | null;
   explanation: string | null;
   focus: string;
   focusText: string | null;
+  category: string | null;
   existed: boolean;
 }> {
   const text = input.text.replace(/\s+/g, ' ').trim();
@@ -578,16 +593,14 @@ export async function addSentence(
   else if (input.focusText !== undefined) providedFocusText = normalizeFocusText(input.focusText, text);
   else if (providedFocus !== undefined) providedFocusText = null;
   else providedFocusText = undefined;
+  const categoryProvided = input.category !== undefined;
 
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
 
   const existing = await withUserTx(userId, async (tx) => {
     const [row] = await tx
-      .select({
-        id: sentenceItems.id,
-        translation: sentenceItems.translation,
-      })
+      .select({ id: sentenceItems.id, translation: sentenceItems.translation })
       .from(sentenceItems)
       .where(
         and(
@@ -597,43 +610,47 @@ export async function addSentence(
         ),
       )
       .limit(1);
-    if (!row) return null;
-    const understanding = await findUnderstanding(tx, userId, row.id);
-    return { ...row, understanding };
+    return row ?? null;
   });
   if (existing) {
-    const existingUnderstanding = existing.understanding;
-    const nextTranslation =
-      providedTranslation !== undefined ? providedTranslation : existing.translation;
-    const nextExplanation =
-      providedExplanation !== undefined
-        ? providedExplanation
-        : (existingUnderstanding?.explanation ?? null);
-    const nextFocus =
-      providedFocus !== undefined ? providedFocus : (existingUnderstanding?.focus ?? '');
-    const nextFocusText =
-      providedFocusText !== undefined
-        ? providedFocusText
-        : (existingUnderstanding?.focusText ?? null);
-    const understandingTouched =
-      providedExplanation !== undefined ||
-      providedFocus !== undefined ||
-      providedFocusText !== undefined;
-    await withUserTx(userId, async (tx) => {
+    return withUserTx(userId, async (tx) => {
+      const resolvedCategory = categoryProvided
+        ? await resolveUnderstandingCategoryTx(tx, userId, input.category ?? null)
+        : undefined;
+      const existingUnderstanding = await findUnderstanding(tx, userId, existing.id, providedFocus);
+      const nextTranslation =
+        providedTranslation !== undefined ? providedTranslation : existing.translation;
+      const nextExplanation =
+        providedExplanation !== undefined
+          ? providedExplanation
+          : (existingUnderstanding?.explanation ?? null);
+      const nextFocus =
+        providedFocus !== undefined ? providedFocus : (existingUnderstanding?.focus ?? '');
+      const nextFocusText =
+        providedFocusText !== undefined
+          ? providedFocusText
+          : (existingUnderstanding?.focusText ?? null);
+      const nextCategoryId = categoryProvided
+        ? (resolvedCategory?.id ?? null)
+        : (existingUnderstanding?.categoryId ?? null);
+      const understandingTouched =
+        providedExplanation !== undefined ||
+        providedFocus !== undefined ||
+        providedFocusText !== undefined ||
+        categoryProvided;
       if (nextTranslation !== existing.translation) {
         await tx
           .update(sentenceItems)
-          .set({
-            translation: nextTranslation,
-            updatedAt: new Date(),
-          })
+          .set({ translation: nextTranslation, updatedAt: new Date() })
           .where(and(eq(sentenceItems.id, existing.id), eq(sentenceItems.userId, userId)));
       }
+      let understandingId = existingUnderstanding?.id ?? null;
       if (existingUnderstanding) {
         if (
           nextExplanation !== existingUnderstanding.explanation ||
           nextFocus !== existingUnderstanding.focus ||
-          nextFocusText !== existingUnderstanding.focusText
+          nextFocusText !== existingUnderstanding.focusText ||
+          nextCategoryId !== existingUnderstanding.categoryId
         ) {
           await tx
             .update(understandingItems)
@@ -641,6 +658,7 @@ export async function addSentence(
               explanation: nextExplanation,
               focus: nextFocus,
               focusText: nextFocusText,
+              categoryId: nextCategoryId,
               updatedAt: new Date(),
             })
             .where(
@@ -651,27 +669,35 @@ export async function addSentence(
             );
         }
       } else if (understandingTouched) {
-        await tx.insert(understandingItems).values({
-          userId,
-          contentId: input.contentId,
-          sentenceId: existing.id,
-          text,
-          focus: nextFocus,
-          focusText: nextFocusText,
-          explanation: nextExplanation,
-          context: input.context?.trim() || text,
-          sourceTitle: content.title,
-        });
+        const [inserted] = await tx
+          .insert(understandingItems)
+          .values({
+            userId,
+            contentId: input.contentId,
+            sentenceId: existing.id,
+            text,
+            focus: nextFocus,
+            focusText: nextFocusText,
+            categoryId: nextCategoryId,
+            explanation: nextExplanation,
+            context: input.context?.trim() || text,
+            sourceTitle: content.title,
+          })
+          .returning({ id: understandingItems.id });
+        understandingId = inserted?.id ?? null;
       }
+      await ensureSentenceCard(tx, userId, existing.id);
+      return {
+        id: existing.id,
+        understandingId,
+        translation: nextTranslation,
+        explanation: nextExplanation,
+        focus: nextFocus,
+        focusText: nextFocusText,
+        category: resolvedCategory?.name ?? null,
+        existed: true,
+      };
     });
-    return {
-      id: existing.id,
-      translation: nextTranslation,
-      explanation: nextExplanation,
-      focus: nextFocus,
-      focusText: nextFocusText,
-      existed: true,
-    };
   }
 
   let translation: string | null;
@@ -702,10 +728,16 @@ export async function addSentence(
   const explanation = providedExplanation ?? null;
   const focus = providedFocus ?? '';
   const focusText = providedFocusText ?? null;
-  const shouldCreateUnderstanding =
-    explanation !== null || focus !== '' || focusText !== null;
   return withUserTx(userId, async (tx) => {
     const context = input.context?.trim() || text;
+    const resolvedCategory = categoryProvided
+      ? await resolveUnderstandingCategoryTx(tx, userId, input.category ?? null)
+      : null;
+    const shouldCreateUnderstanding =
+      explanation !== null ||
+      focus !== '' ||
+      focusText !== null ||
+      resolvedCategory !== null;
     const [item] = await tx
       .insert(sentenceItems)
       .values({
@@ -718,18 +750,25 @@ export async function addSentence(
       })
       .returning({ id: sentenceItems.id });
     if (!item) throw new Error('保存句子失败');
+    await ensureSentenceCard(tx, userId, item.id);
+    let understandingId: string | null = null;
     if (shouldCreateUnderstanding) {
-      await tx.insert(understandingItems).values({
-        userId,
-        contentId: input.contentId,
-        sentenceId: item.id,
-        text,
-        focus,
-        focusText,
-        explanation,
-        context,
-        sourceTitle: content.title,
-      });
+      const [understanding] = await tx
+        .insert(understandingItems)
+        .values({
+          userId,
+          contentId: input.contentId,
+          sentenceId: item.id,
+          text,
+          focus,
+          focusText,
+          categoryId: resolvedCategory?.id ?? null,
+          explanation,
+          context,
+          sourceTitle: content.title,
+        })
+        .returning({ id: understandingItems.id });
+      understandingId = understanding?.id ?? null;
     }
     const paths = suggestSentenceTagPaths(text);
     const tagIds = await suggestedMaterialTags(tx, userId, paths);
@@ -738,10 +777,12 @@ export async function addSentence(
     }
     return {
       id: item.id,
+      understandingId,
       translation,
       explanation,
       focus,
       focusText,
+      category: resolvedCategory?.name ?? null,
       existed: false,
     };
   });
@@ -768,9 +809,10 @@ function normalizeSentenceFocus(raw: string | null | undefined): string {
 }
 
 /**
- * Resolves the sentence note that owns a cohesion. Prefers an explicit
- * sentenceId (notebook editing), otherwise reuses an identical sentence note
- * for the article or creates one from the containing sentence text/context.
+ * Resolves the sentence note that owns a sentence child note. Prefers an
+ * explicit sentenceId (notebook editing), otherwise reuses an identical
+ * sentence note for the article or creates one from the containing
+ * sentence text/context.
  */
 async function ensureParentSentence(
   tx: Tx,
@@ -796,6 +838,7 @@ async function ensureParentSentence(
       )
       .limit(1);
     if (!owned) throw new Error('所属句子不存在');
+    await ensureSentenceCard(tx, userId, owned.id);
     return owned;
   }
 
@@ -819,7 +862,10 @@ async function ensureParentSentence(
       ),
     )
     .limit(1);
-  if (existing) return existing;
+  if (existing) {
+    await ensureSentenceCard(tx, userId, existing.id);
+    return existing;
+  }
 
   const [created] = await tx
     .insert(sentenceItems)
@@ -833,6 +879,7 @@ async function ensureParentSentence(
     })
     .returning({ id: sentenceItems.id, text: sentenceItems.text });
   if (!created) throw new Error('保存所属句子失败');
+  await ensureSentenceCard(tx, userId, created.id);
   const paths = suggestSentenceTagPaths(sentenceText);
   const tagIds = await suggestedMaterialTags(tx, userId, paths);
   for (const tagId of tagIds) {
@@ -850,6 +897,7 @@ export async function updateSentence(
     explanation?: string | null;
     focus?: string;
     focusText?: string | null;
+    category?: string | null;
   },
 ): Promise<{
   id: string;
@@ -864,7 +912,8 @@ export async function updateSentence(
     input.translation === undefined &&
     input.explanation === undefined &&
     input.focus === undefined &&
-    input.focusText === undefined
+    input.focusText === undefined &&
+    input.category === undefined
   ) {
     throw new Error('没有可保存的修改');
   }
@@ -885,6 +934,7 @@ export async function updateSentence(
   }
   const explanation = normalizeSentenceExplanation(input.explanation);
   const focus = input.focus === undefined ? undefined : normalizeSentenceFocus(input.focus);
+  const categoryProvided = input.category !== undefined;
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
       .select({
@@ -900,6 +950,9 @@ export async function updateSentence(
       .limit(1);
     if (!existing) throw new Error('句子不存在');
     const understanding = await findUnderstanding(tx, userId, existing.id);
+    const resolvedCategory = categoryProvided
+      ? await resolveUnderstandingCategoryTx(tx, userId, input.category ?? null)
+      : undefined;
     const targetText = text ?? existing.text;
     const focusSnippet = focus ? normalizeFocusText(focus, targetText) : null;
     let focusText: string | null | undefined;
@@ -918,7 +971,10 @@ export async function updateSentence(
         .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)));
     }
     const understandingTouched =
-      explanation !== undefined || focus !== undefined || focusText !== undefined;
+      explanation !== undefined ||
+      focus !== undefined ||
+      focusText !== undefined ||
+      categoryProvided;
     if (understanding) {
       if (understandingTouched || (text !== undefined && text !== understanding.text)) {
         await tx
@@ -928,6 +984,7 @@ export async function updateSentence(
             ...(explanation !== undefined ? { explanation } : {}),
             ...(focus !== undefined ? { focus } : {}),
             ...(focusText !== undefined ? { focusText } : {}),
+            ...(categoryProvided ? { categoryId: resolvedCategory?.id ?? null } : {}),
             updatedAt: new Date(),
           })
           .where(
@@ -945,6 +1002,7 @@ export async function updateSentence(
         text: targetText,
         focus: focus ?? '',
         focusText: focusText ?? null,
+        categoryId: resolvedCategory?.id ?? null,
         explanation: explanation ?? null,
         context: existing.context,
         sourceTitle: existing.sourceTitle,
@@ -965,6 +1023,121 @@ export async function updateSentence(
   });
 }
 
+export async function updateUnderstanding(
+  userId: string,
+  id: string,
+  input: {
+    translation?: string | null;
+    explanation?: string | null;
+    focus?: string;
+    focusText?: string | null;
+    category?: string | null;
+  },
+): Promise<{
+  id: string;
+  sentenceId: string;
+  translation: string | null;
+  explanation: string | null;
+  focus: string;
+  focusText: string | null;
+  categoryId: string | null;
+  category: string | null;
+}> {
+  if (
+    input.translation === undefined &&
+    input.explanation === undefined &&
+    input.focus === undefined &&
+    input.focusText === undefined &&
+    input.category === undefined
+  ) {
+    throw new Error('没有可保存的修改');
+  }
+  let translation: string | null | undefined;
+  if (input.translation !== undefined) {
+    if (input.translation === null) {
+      translation = null;
+    } else {
+      const clean = input.translation.replace(/\r\n/g, '\n').trim();
+      if (clean.length > 5000) throw new Error('译文太长，最多 5000 个字符');
+      translation = clean || null;
+    }
+  }
+  const explanation = normalizeSentenceExplanation(input.explanation);
+  const focus = input.focus === undefined ? undefined : normalizeSentenceFocus(input.focus);
+  const categoryProvided = input.category !== undefined;
+  return withUserTx(userId, async (tx) => {
+    const [existing] = await tx
+      .select(understandingSelect)
+      .from(understandingItems)
+      .where(and(eq(understandingItems.id, id), eq(understandingItems.userId, userId)))
+      .limit(1);
+    if (!existing) throw new Error('句子理解不存在');
+    const [sentence] = await tx
+      .select({
+        id: sentenceItems.id,
+        text: sentenceItems.text,
+        translation: sentenceItems.translation,
+      })
+      .from(sentenceItems)
+      .where(
+        and(eq(sentenceItems.id, existing.sentenceId), eq(sentenceItems.userId, userId)),
+      )
+      .limit(1);
+    if (!sentence) throw new Error('句子不存在');
+    const focusSnippet =
+      focus !== undefined ? normalizeFocusText(focus, sentence.text) : null;
+    const focusText =
+      input.focusText !== undefined
+        ? normalizeFocusText(input.focusText, sentence.text)
+        : focus !== undefined
+          ? focusSnippet
+          : undefined;
+    const resolvedCategory = categoryProvided
+      ? await resolveUnderstandingCategoryTx(tx, userId, input.category ?? null)
+      : undefined;
+    const nextCategoryId = categoryProvided
+      ? (resolvedCategory?.id ?? null)
+      : existing.categoryId;
+    await tx
+      .update(understandingItems)
+      .set({
+        ...(focus !== undefined ? { focus } : {}),
+        ...(focusText !== undefined ? { focusText } : {}),
+        ...(explanation !== undefined ? { explanation } : {}),
+        ...(categoryProvided ? { categoryId: nextCategoryId } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(understandingItems.id, id), eq(understandingItems.userId, userId)));
+    if (translation !== undefined && translation !== sentence.translation) {
+      await tx
+        .update(sentenceItems)
+        .set({ translation, updatedAt: new Date() })
+        .where(and(eq(sentenceItems.id, sentence.id), eq(sentenceItems.userId, userId)));
+    }
+    return {
+      id: existing.id,
+      sentenceId: existing.sentenceId,
+      translation: translation !== undefined ? translation : sentence.translation,
+      explanation: explanation !== undefined ? explanation : existing.explanation,
+      focus: focus !== undefined ? focus : existing.focus,
+      focusText: focusText !== undefined ? focusText : existing.focusText,
+      categoryId: nextCategoryId ?? null,
+      category: categoryProvided ? (resolvedCategory?.name ?? null) : null,
+    };
+  });
+}
+
+export async function deleteUnderstanding(userId: string, id: string): Promise<{ id: string }> {
+  return withUserTx(userId, async (tx) => {
+    const [deleted] = await tx
+      .delete(understandingItems)
+      .where(and(eq(understandingItems.id, id), eq(understandingItems.userId, userId)))
+      .returning({ id: understandingItems.id });
+    if (!deleted) throw new Error('句子理解不存在');
+    return { id: deleted.id };
+  });
+}
+
 export async function deleteSentence(userId: string, id: string): Promise<{ id: string }> {
   return withUserTx(userId, async (tx) => {
     const [deleted] = await tx
@@ -972,143 +1145,15 @@ export async function deleteSentence(userId: string, id: string): Promise<{ id: 
       .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
       .returning({ id: sentenceItems.id });
     if (!deleted) throw new Error('句子不存在');
-    return { id: deleted.id };
-  });
-}
-
-function normalizeExample(raw: string | null | undefined): string | null {
-  if (raw === null || raw === undefined) return null;
-  const example = raw.replace(/\r\n/g, '\n').trim();
-  if (example.length > 5000) throw new Error('例句太长，最多 5000 个字符');
-  return example || null;
-}
-
-function normalizeCohesionText(raw: string): string {
-  const text = raw.replace(/\s+/g, ' ').trim();
-  if (!text) throw new Error('请填写衔接焦点');
-  if (text.length > 500) throw new Error('衔接焦点太长，最多 500 个字符');
-  return text;
-}
-
-function normalizeCohesionDescription(raw: string): string {
-  const description = raw.replace(/\r\n/g, '\n').trim();
-  if (!description) throw new Error('请填写衔接解释');
-  if (description.length > 5000) throw new Error('衔接解释太长，最多 5000 个字符');
-  return description;
-}
-
-const cohesionSelect = {
-  id: cohesionItems.id,
-  sentenceId: cohesionItems.sentenceId,
-  text: cohesionItems.text,
-  description: cohesionItems.description,
-  example: cohesionItems.example,
-  context: cohesionItems.context,
-};
-
-export async function addCohesion(
-  userId: string,
-  input: {
-    contentId: string;
-    text: string;
-    description: string;
-    example?: string;
-    context?: string;
-    sentenceId?: string;
-    sentenceText?: string;
-  },
-): Promise<{
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-}> {
-  const text = normalizeCohesionText(input.text);
-  const description = normalizeCohesionDescription(input.description);
-  const example = normalizeExample(input.example);
-  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
-  return withUserTx(userId, async (tx) => {
-    const content = await findContent(tx, userId, input.contentId);
-    if (!content) throw new Error('文章不存在');
-    const sentence = await ensureParentSentence(tx, userId, content, {
-      sentenceId: input.sentenceId,
-      sentenceText: input.sentenceText,
-      context: input.context,
-      childText: text,
-    });
-    const [item] = await tx
-      .insert(cohesionItems)
-      .values({
-        userId,
-        contentId: input.contentId,
-        sentenceId: sentence.id,
-        text,
-        description,
-        example,
-        context,
-        sourceTitle: content.title,
-      })
-      .returning(cohesionSelect);
-    if (!item) throw new Error('保存语篇衔接失败');
-    const paths = suggestCohesionTagPaths(text);
-    const tagIds = await suggestedMaterialTags(tx, userId, paths);
-    for (const tagId of tagIds) {
-      await addMaterialTag(tx, userId, 'cohesion', item.id, tagId, 'ai');
-    }
-    return item;
-  });
-}
-
-export async function updateCohesion(
-  userId: string,
-  id: string,
-  input: { text?: string; description?: string; example?: string },
-): Promise<{
-  id: string;
-  sentenceId: string;
-  text: string;
-  description: string;
-  example: string | null;
-  context: string | null;
-}> {
-  if (input.text === undefined && input.description === undefined && input.example === undefined) {
-    throw new Error('没有可保存的修改');
-  }
-  const text = input.text === undefined ? undefined : normalizeCohesionText(input.text);
-  const description =
-    input.description === undefined ? undefined : normalizeCohesionDescription(input.description);
-  const example = input.example === undefined ? undefined : normalizeExample(input.example);
-  return withUserTx(userId, async (tx) => {
-    const [existing] = await tx
-      .select({ id: cohesionItems.id })
-      .from(cohesionItems)
-      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
-      .limit(1);
-    if (!existing) throw new Error('语篇衔接不存在');
-    const [row] = await tx
-      .update(cohesionItems)
-      .set({
-        ...(text !== undefined ? { text } : {}),
-        ...(description !== undefined ? { description } : {}),
-        ...(example !== undefined ? { example } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
-      .returning(cohesionSelect);
-    if (!row) throw new Error('语篇衔接不存在');
-    return row;
-  });
-}
-
-export async function deleteCohesion(userId: string, id: string): Promise<{ id: string }> {
-  return withUserTx(userId, async (tx) => {
-    const [deleted] = await tx
-      .delete(cohesionItems)
-      .where(and(eq(cohesionItems.id, id), eq(cohesionItems.userId, userId)))
-      .returning({ id: cohesionItems.id });
-    if (!deleted) throw new Error('语篇衔接不存在');
+    await tx
+      .delete(cards)
+      .where(
+        and(
+          eq(cards.userId, userId),
+          eq(cards.materialType, 'sentence'),
+          eq(cards.materialId, id),
+        ),
+      );
     return { id: deleted.id };
   });
 }
@@ -1354,12 +1399,22 @@ export async function explainSentence(
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
+  const categoryItems = await withUserTx(userId, (tx) =>
+    listUnderstandingCategoryItemsTx(tx, userId),
+  );
+  const categoryNames = categoryItems.map((item) => item.name);
   const prompt = await resolvePrompt(userId, 'sentence_explain');
-  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}`;
+  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}|${categoryNames.join(',')}`;
   const cached = sentenceExplanationCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.result;
 
-  const { explanation, failure } = await explainSentenceDetailed(sentence, context, focus, prompt);
+  const { explanation, failure } = await explainSentenceDetailed(
+    sentence,
+    context,
+    focus,
+    prompt,
+    categoryNames,
+  );
   if (failure) {
     if (failure.code !== 'missing_api_key') {
       await writeRuntimeLog(userId, {
@@ -1379,9 +1434,11 @@ export async function explainSentence(
     throw new Error(failure.message);
   }
   if (!explanation) throw new Error('AI 未能生成句子解释，请稍后重试');
+  const category = matchUnderstandingCategory(explanation.category, categoryItems);
   const result: SentenceExplanationDto = {
     sentence,
     focus,
+    category: category?.name ?? null,
     translation: explanation.translation,
     explanation: explanation.explanation,
     focusText: explanation.focusText,
@@ -1440,70 +1497,6 @@ export async function analyzeSentenceTense(
     analysis: tense.analysis,
   };
   cacheSentenceTense(cacheKey, result);
-  return result;
-}
-
-/**
- * Directly asks the LLM to explain a selected sentence chunk in context and
- * classify it with one entry of the 语块细分类 dictionary. Cached briefly so
- * re-adding the same analysis does not call the model twice.
- */
-export async function analyzeSentenceChunk(
-  userId: string,
-  input: { contentId: string; sentence: string; context?: string; focus?: string },
-): Promise<SentenceChunkAnalysisDto> {
-  const sentence = input.sentence.replace(/\s+/g, ' ').trim();
-  if (!sentence) throw new Error('请选择要分析语块的句子');
-  if (sentence.length > 2000) throw new Error('句子太长，最多 2000 个字符');
-  const focus = (input.focus ?? '').replace(/\s+/g, ' ').trim();
-  if (focus.length > 500) throw new Error('语块焦点太长，最多 500 个字符');
-  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
-  if (!content) throw new Error('文章不存在');
-  const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
-  const categoryItems = await withUserTx(userId, (tx) =>
-    listChunkCategoryItemsTx(tx, userId),
-  );
-  const categoryNames = categoryItems.map((item) => item.name);
-  const prompt = await resolvePrompt(userId, 'sentence_chunk');
-  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}|${categoryNames.join(',')}`;
-  const cached = sentenceChunkCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.result;
-
-  const { chunk, failure } = await analyzeSentenceChunkDetailed(
-    sentence,
-    context,
-    focus,
-    prompt,
-    categoryNames,
-  );
-  if (failure) {
-    if (failure.code !== 'missing_api_key') {
-      await writeRuntimeLog(userId, {
-        level: 'warn',
-        category: 'ai',
-        event: 'sentence_chunk_analysis_failed',
-        message: `语块分析 AI 调用失败：${failure.message}`,
-        details: {
-          contentId: input.contentId,
-          text: sentence.slice(0, 180),
-          reasonCode: failure.code,
-          reasonMessage: failure.message,
-          httpStatus: failure.status ?? null,
-        },
-      });
-    }
-    throw new Error(failure.message);
-  }
-  if (!chunk) throw new Error('AI 未能生成语块分析，请稍后重试');
-  const category = matchChunkCategory(chunk.category, categoryItems);
-  const result: SentenceChunkAnalysisDto = {
-    sentence,
-    focus,
-    focusText: chunk.focusText ?? normalizeFocusText(focus, sentence),
-    category: category?.name ?? null,
-    analysis: chunk.analysis,
-  };
-  cacheSentenceChunk(cacheKey, result);
   return result;
 }
 
@@ -1663,191 +1656,6 @@ export async function deleteTenseAnalysis(userId: string, id: string): Promise<{
   });
 }
 
-const chunkItemSelect = {
-  id: chunkItems.id,
-  contentId: chunkItems.contentId,
-  sentenceId: chunkItems.sentenceId,
-  text: chunkItems.text,
-  focus: chunkItems.focus,
-  focusText: chunkItems.focusText,
-  categoryId: chunkItems.categoryId,
-  analysis: chunkItems.analysis,
-  context: chunkItems.context,
-  sourceTitle: chunkItems.sourceTitle,
-};
-
-function normalizeChunkFocus(raw: string | null | undefined): string {
-  const focus = (raw ?? '').replace(/\s+/g, ' ').trim();
-  if (focus.length > 500) throw new Error('语块焦点太长，最多 500 个字符');
-  return focus;
-}
-
-function normalizeChunkAnalysis(raw: string): string {
-  const clean = raw.replace(/\r\n/g, '\n').trim();
-  if (!clean) throw new Error('请填写语块分析');
-  if (clean.length > 10000) throw new Error('语块分析太长，最多 10000 个字符');
-  return clean;
-}
-
-/**
- * Saves a focused sentence-chunk analysis as an independent notebook entry.
- * Repeating the same sentence + focus updates the existing entry instead of
- * duplicating it.
- */
-export async function saveChunkAnalysis(
-  userId: string,
-  input: {
-    contentId: string;
-    text: string;
-    focus?: string;
-    focusText?: string | null;
-    category?: string | null;
-    analysis: string;
-    context?: string;
-  },
-) {
-  const text = input.text.replace(/\s+/g, ' ').trim();
-  if (!text) throw new Error('请选择要保存语块的句子');
-  if (text.length > 2000) throw new Error('句子太长，最多 2000 个字符');
-  const focus = normalizeChunkFocus(input.focus);
-  const focusText =
-    normalizeFocusText(input.focusText, text) ?? normalizeFocusText(focus, text);
-  const analysis = normalizeChunkAnalysis(input.analysis);
-  const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
-  if (!content) throw new Error('文章不存在');
-  const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
-
-  return withUserTx(userId, async (tx) => {
-    const resolvedCategory =
-      input.category === undefined
-        ? null
-        : await resolveChunkCategoryTx(tx, userId, input.category);
-    const [existing] = await tx
-      .select(chunkItemSelect)
-      .from(chunkItems)
-      .where(
-        and(
-          eq(chunkItems.userId, userId),
-          eq(chunkItems.contentId, input.contentId),
-          eq(chunkItems.text, text),
-          eq(chunkItems.focus, focus),
-        ),
-      )
-      .limit(1);
-    if (existing) {
-      const categoryId =
-        input.category === undefined
-          ? existing.categoryId
-          : (resolvedCategory?.id ?? null);
-      if (
-        existing.analysis !== analysis ||
-        existing.focusText !== focusText ||
-        existing.categoryId !== categoryId ||
-        (existing.context ?? '') !== context
-      ) {
-        await tx
-          .update(chunkItems)
-          .set({ analysis, focusText, categoryId, context, updatedAt: new Date() })
-          .where(and(eq(chunkItems.id, existing.id), eq(chunkItems.userId, userId)));
-      }
-      return { ...existing, analysis, focusText, categoryId, context, existed: true };
-    }
-
-    const sentence = await ensureParentSentence(tx, userId, content, {
-      sentenceText: text,
-      context,
-      childText: text,
-    });
-    const [item] = await tx
-      .insert(chunkItems)
-      .values({
-        userId,
-        contentId: input.contentId,
-        sentenceId: sentence.id,
-        text,
-        focus,
-        focusText,
-        categoryId: resolvedCategory?.id ?? null,
-        analysis,
-        context,
-        sourceTitle: content.title,
-      })
-      .returning(chunkItemSelect);
-    if (!item) throw new Error('保存语块失败');
-    const paths = suggestSentenceTagPaths(text);
-    const tagIds = await suggestedMaterialTags(tx, userId, paths);
-    for (const tagId of tagIds) {
-      await addMaterialTag(tx, userId, 'chunk', item.id, tagId, 'ai');
-    }
-    return { ...item, existed: false };
-  });
-}
-
-export async function updateChunkAnalysis(
-  userId: string,
-  id: string,
-  input: {
-    focus?: string;
-    focusText?: string | null;
-    category?: string | null;
-    analysis?: string;
-  },
-) {
-  if (
-    input.focus === undefined &&
-    input.focusText === undefined &&
-    input.category === undefined &&
-    input.analysis === undefined
-  ) {
-    throw new Error('没有可保存的修改');
-  }
-  const focus = input.focus === undefined ? undefined : normalizeChunkFocus(input.focus);
-  const analysis =
-    input.analysis === undefined ? undefined : normalizeChunkAnalysis(input.analysis);
-  return withUserTx(userId, async (tx) => {
-    const [existing] = await tx
-      .select({ id: chunkItems.id, text: chunkItems.text })
-      .from(chunkItems)
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .limit(1);
-    if (!existing) throw new Error('语块分析不存在');
-    const focusText =
-      input.focusText !== undefined
-        ? normalizeFocusText(input.focusText, existing.text)
-        : focus !== undefined
-          ? normalizeFocusText(focus, existing.text)
-          : undefined;
-    const category =
-      input.category === undefined
-        ? undefined
-        : await resolveChunkCategoryTx(tx, userId, input.category);
-    const [row] = await tx
-      .update(chunkItems)
-      .set({
-        ...(focus !== undefined ? { focus } : {}),
-        ...(focusText !== undefined ? { focusText } : {}),
-        ...(category !== undefined ? { categoryId: category?.id ?? null } : {}),
-        ...(analysis !== undefined ? { analysis } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .returning(chunkItemSelect);
-    if (!row) throw new Error('语块分析不存在');
-    return row;
-  });
-}
-
-export async function deleteChunkAnalysis(userId: string, id: string): Promise<{ id: string }> {
-  return withUserTx(userId, async (tx) => {
-    const [deleted] = await tx
-      .delete(chunkItems)
-      .where(and(eq(chunkItems.id, id), eq(chunkItems.userId, userId)))
-      .returning({ id: chunkItems.id });
-    if (!deleted) throw new Error('语块分析不存在');
-    return { id: deleted.id };
-  });
-}
-
 export async function saveKnowledge(
   userId: string,
   input: {
@@ -1958,26 +1766,14 @@ async function buildSentenceNotes(
   tx: Tx,
   userId: string,
   sentences: Array<typeof sentenceItems.$inferSelect>,
-  cohesions: Array<typeof cohesionItems.$inferSelect>,
   segmentations: Array<typeof segmentationItems.$inferSelect>,
   tenseAnalyses: Array<typeof tenseItems.$inferSelect>,
-  chunkAnalyses: Array<typeof chunkItems.$inferSelect>,
 ) {
-  const [
-    sentenceTags,
-    cohesionTags,
-    segmentationTags,
-    tenseTags,
-    chunkTags,
-    categoryRows,
-    understandingRows,
-  ] =
+  const [sentenceTags, segmentationTags, tenseTags, categoryRows, understandingRows] =
     await Promise.all([
       materialTagsMap(tx, userId, 'sentence'),
-      materialTagsMap(tx, userId, 'cohesion'),
       materialTagsMap(tx, userId, 'segmentation'),
       materialTagsMap(tx, userId, 'tense'),
-      materialTagsMap(tx, userId, 'chunk'),
       tx
         .select({ id: dictionaryItems.id, name: dictionaryItems.name })
         .from(dictionaryItems)
@@ -1986,20 +1782,38 @@ async function buildSentenceNotes(
         .select()
         .from(understandingItems)
         .where(eq(understandingItems.userId, userId))
-        .orderBy(asc(understandingItems.createdAt)),
+        .orderBy(desc(understandingItems.createdAt)),
     ]);
   const categoryNames = new Map(categoryRows.map((row) => [row.id, row.name]));
-  const understandingBySentence = new Map<string, (typeof understandingRows)[number]>();
-  for (const row of understandingRows) {
-    if (!understandingBySentence.has(row.sentenceId)) {
-      understandingBySentence.set(row.sentenceId, row);
-    }
+  const sentenceById = new Map(sentences.map((sentence) => [sentence.id, sentence]));
+  const understandingDtos = understandingRows
+    .filter((row) => sentenceById.has(row.sentenceId))
+    .map((item) => {
+      const sentence = sentenceById.get(item.sentenceId);
+      const parentTags = sentenceTags.get(item.sentenceId);
+      return {
+        id: item.id,
+        contentId: item.contentId,
+        sentenceId: item.sentenceId,
+        text: item.text,
+        translation: sentence?.translation ?? null,
+        focus: item.focus,
+        focusText: item.focusText,
+        categoryId: item.categoryId ?? null,
+        category: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
+        explanation: item.explanation,
+        context: item.context,
+        sourceTitle: item.sourceTitle,
+        tags: parentTags?.tags ?? [],
+        tagSource: parentTags?.source ?? ('ai' as TagSource),
+      };
+    });
+  const understandingBySentence = new Map<string, typeof understandingDtos>();
+  for (const item of understandingDtos) {
+    const list = understandingBySentence.get(item.sentenceId) ?? [];
+    list.push(item);
+    understandingBySentence.set(item.sentenceId, list);
   }
-  const cohesionDtos = cohesions.map((c) => ({
-    ...c,
-    tags: cohesionTags.get(c.id)?.tags ?? [],
-    tagSource: cohesionTags.get(c.id)?.source ?? ('ai' as TagSource),
-  }));
   const segmentationDtos = segmentations.map((s) => ({
     ...s,
     tags: segmentationTags.get(s.id)?.tags ?? [],
@@ -2010,19 +1824,6 @@ async function buildSentenceNotes(
     tags: tenseTags.get(item.id)?.tags ?? [],
     tagSource: tenseTags.get(item.id)?.source ?? ('ai' as TagSource),
   }));
-  const chunkDtos = chunkAnalyses.map((item) => ({
-    ...item,
-    categoryId: item.categoryId ?? null,
-    category: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
-    tags: chunkTags.get(item.id)?.tags ?? [],
-    tagSource: chunkTags.get(item.id)?.source ?? ('ai' as TagSource),
-  }));
-  const cohesionsBySentence = new Map<string, typeof cohesionDtos>();
-  for (const cohesion of cohesionDtos) {
-    const list = cohesionsBySentence.get(cohesion.sentenceId) ?? [];
-    list.push(cohesion);
-    cohesionsBySentence.set(cohesion.sentenceId, list);
-  }
   const segmentationsBySentence = new Map<string, typeof segmentationDtos>();
   for (const segmentation of segmentationDtos) {
     const list = segmentationsBySentence.get(segmentation.sentenceId) ?? [];
@@ -2035,99 +1836,55 @@ async function buildSentenceNotes(
     list.push(item);
     tenseBySentence.set(item.sentenceId, list);
   }
-  const chunkBySentence = new Map<string, typeof chunkDtos>();
-  for (const item of chunkDtos) {
-    const list = chunkBySentence.get(item.sentenceId) ?? [];
-    list.push(item);
-    chunkBySentence.set(item.sentenceId, list);
-  }
   return {
-    sentences: sentences.map((s) => {
-      const understanding = understandingBySentence.get(s.id);
-      return {
-        ...s,
-        explanation: understanding?.explanation ?? null,
-        focus: understanding?.focus ?? '',
-        focusText: understanding?.focusText ?? null,
-        tags: sentenceTags.get(s.id)?.tags ?? [],
-        tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
-        cohesions: cohesionsBySentence.get(s.id) ?? [],
-        segmentations: segmentationsBySentence.get(s.id) ?? [],
-        tenseAnalyses: tenseBySentence.get(s.id) ?? [],
-        chunkAnalyses: chunkBySentence.get(s.id) ?? [],
-      };
-    }),
-    cohesions: cohesionDtos,
+    sentences: sentences.map((s) => ({
+      ...s,
+      tags: sentenceTags.get(s.id)?.tags ?? [],
+      tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
+      understandings: understandingBySentence.get(s.id) ?? [],
+      segmentations: segmentationsBySentence.get(s.id) ?? [],
+      tenseAnalyses: tenseBySentence.get(s.id) ?? [],
+    })),
+    understandings: understandingDtos,
     segmentations: segmentationDtos,
     tenseAnalyses: tenseDtos,
-    chunkAnalyses: chunkDtos,
   };
 }
 
 export async function listSentenceNotesForContent(userId: string, contentId: string) {
   return withUserTx(userId, async (tx) => {
-    const [sentences, cohesions, segmentations, tenseAnalyses, chunkAnalyses] =
-      await Promise.all([
-        tx
-          .select()
-          .from(sentenceItems)
-          .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
-          .orderBy(desc(sentenceItems.createdAt)),
-        tx
-          .select()
-          .from(cohesionItems)
-          .where(and(eq(cohesionItems.userId, userId), eq(cohesionItems.contentId, contentId)))
-          .orderBy(desc(cohesionItems.createdAt)),
-        tx
-          .select()
-          .from(segmentationItems)
-          .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)))
-          .orderBy(desc(segmentationItems.createdAt)),
-        tx
-          .select()
-          .from(tenseItems)
-          .where(and(eq(tenseItems.userId, userId), eq(tenseItems.contentId, contentId)))
-          .orderBy(desc(tenseItems.createdAt)),
-        tx
-          .select()
-          .from(chunkItems)
-          .where(and(eq(chunkItems.userId, userId), eq(chunkItems.contentId, contentId)))
-          .orderBy(desc(chunkItems.createdAt)),
-      ]);
-    const tree = await buildSentenceNotes(
-      tx,
-      userId,
-      sentences,
-      cohesions,
-      segmentations,
-      tenseAnalyses,
-      chunkAnalyses,
-    );
+    const [sentences, segmentations, tenseAnalyses] = await Promise.all([
+      tx
+        .select()
+        .from(sentenceItems)
+        .where(and(eq(sentenceItems.userId, userId), eq(sentenceItems.contentId, contentId)))
+        .orderBy(desc(sentenceItems.createdAt)),
+      tx
+        .select()
+        .from(segmentationItems)
+        .where(and(eq(segmentationItems.userId, userId), eq(segmentationItems.contentId, contentId)))
+        .orderBy(desc(segmentationItems.createdAt)),
+      tx
+        .select()
+        .from(tenseItems)
+        .where(and(eq(tenseItems.userId, userId), eq(tenseItems.contentId, contentId)))
+        .orderBy(desc(tenseItems.createdAt)),
+    ]);
+    const tree = await buildSentenceNotes(tx, userId, sentences, segmentations, tenseAnalyses);
     return tree.sentences;
   });
 }
 
 export async function listNotebook(userId: string) {
   return withUserTx(userId, async (tx) => {
-    const [words, sentences, cohesions, segmentations, tenseAnalyses, chunkAnalyses, knowledge] =
-      await Promise.all([
-        tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
-        tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
-        tx.select().from(cohesionItems).where(eq(cohesionItems.userId, userId)).orderBy(desc(cohesionItems.createdAt)),
-        tx.select().from(segmentationItems).where(eq(segmentationItems.userId, userId)).orderBy(desc(segmentationItems.createdAt)),
-        tx.select().from(tenseItems).where(eq(tenseItems.userId, userId)).orderBy(desc(tenseItems.createdAt)),
-        tx.select().from(chunkItems).where(eq(chunkItems.userId, userId)).orderBy(desc(chunkItems.createdAt)),
-        tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
-      ]);
-    const tree = await buildSentenceNotes(
-      tx,
-      userId,
-      sentences,
-      cohesions,
-      segmentations,
-      tenseAnalyses,
-      chunkAnalyses,
-    );
+    const [words, sentences, segmentations, tenseAnalyses, knowledge] = await Promise.all([
+      tx.select().from(lexiconItems).where(eq(lexiconItems.userId, userId)).orderBy(desc(lexiconItems.updatedAt)),
+      tx.select().from(sentenceItems).where(eq(sentenceItems.userId, userId)).orderBy(desc(sentenceItems.createdAt)),
+      tx.select().from(segmentationItems).where(eq(segmentationItems.userId, userId)).orderBy(desc(segmentationItems.createdAt)),
+      tx.select().from(tenseItems).where(eq(tenseItems.userId, userId)).orderBy(desc(tenseItems.createdAt)),
+      tx.select().from(knowledgeItems).where(eq(knowledgeItems.userId, userId)).orderBy(desc(knowledgeItems.createdAt)),
+    ]);
+    const tree = await buildSentenceNotes(tx, userId, sentences, segmentations, tenseAnalyses);
     const [wordTags, knowledgeTags] = await Promise.all([
       materialTagsMap(tx, userId, 'word'),
       materialTagsMap(tx, userId, 'knowledge'),
@@ -2139,10 +1896,9 @@ export async function listNotebook(userId: string) {
         tagSource: wordTags.get(w.id)?.source ?? ('ai' as TagSource),
       })),
       sentences: tree.sentences,
-      cohesions: tree.cohesions,
+      understandings: tree.understandings,
       segmentations: tree.segmentations,
       tenseAnalyses: tree.tenseAnalyses,
-      chunkAnalyses: tree.chunkAnalyses,
       knowledge: knowledge.map((k) => ({
         ...k,
         tags: knowledgeTags.get(k.id)?.tags ?? [],

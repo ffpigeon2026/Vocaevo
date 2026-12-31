@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { dictionaries, dictionaryItems } from '@/db/schema';
 import type { Tx } from '@/db/tenant';
 import {
-  CHUNK_CATEGORY_DICTIONARY_KEY,
+  UNDERSTANDING_CATEGORY_DICTIONARY_KEY,
   DEFAULT_DICTIONARIES,
 } from './defaults';
 
@@ -51,12 +51,12 @@ export async function ensureDefaultDictionaries(tx: Tx, userId: string): Promise
   }
 }
 
-export type ChunkCategoryOption = { id: string; name: string };
+export type UnderstandingCategoryOption = { id: string; name: string };
 
-export async function listChunkCategoryItemsTx(
+export async function listUnderstandingCategoryItemsTx(
   tx: Tx,
   userId: string,
-): Promise<ChunkCategoryOption[]> {
+): Promise<UnderstandingCategoryOption[]> {
   await ensureDefaultDictionaries(tx, userId);
   const [dictionary] = await tx
     .select({ id: dictionaries.id })
@@ -64,7 +64,7 @@ export async function listChunkCategoryItemsTx(
     .where(
       and(
         eq(dictionaries.userId, userId),
-        eq(dictionaries.key, CHUNK_CATEGORY_DICTIONARY_KEY),
+        eq(dictionaries.key, UNDERSTANDING_CATEGORY_DICTIONARY_KEY),
       ),
     )
     .limit(1);
@@ -81,7 +81,7 @@ export async function listChunkCategoryItemsTx(
     .orderBy(asc(dictionaryItems.sortOrder), asc(dictionaryItems.name));
 }
 
-export function normalizeChunkCategoryName(raw: string | null | undefined): string {
+export function normalizeUnderstandingCategoryName(raw: string | null | undefined): string {
   const text = (raw ?? '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
   return text
@@ -90,11 +90,11 @@ export function normalizeChunkCategoryName(raw: string | null | undefined): stri
     .trim();
 }
 
-export function matchChunkCategory(
+export function matchUnderstandingCategory(
   rawName: string | null | undefined,
-  items: ChunkCategoryOption[],
-): ChunkCategoryOption | null {
-  const clean = normalizeChunkCategoryName(rawName);
+  items: UnderstandingCategoryOption[],
+): UnderstandingCategoryOption | null {
+  const clean = normalizeUnderstandingCategoryName(rawName);
   if (!clean) return null;
   if (!items.length) return null;
   const lower = clean.toLowerCase();
@@ -108,11 +108,11 @@ export function matchChunkCategory(
   return null;
 }
 
-export async function resolveChunkCategoryTx(
+export async function resolveUnderstandingCategoryTx(
   tx: Tx,
   userId: string,
   rawName: string | null | undefined,
-): Promise<ChunkCategoryOption | null> {
-  const items = await listChunkCategoryItemsTx(tx, userId);
-  return matchChunkCategory(rawName, items);
+): Promise<UnderstandingCategoryOption | null> {
+  const items = await listUnderstandingCategoryItemsTx(tx, userId);
+  return matchUnderstandingCategory(rawName, items);
 }

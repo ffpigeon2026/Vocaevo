@@ -69,18 +69,13 @@ const lookupSchema = z.object({
 const translateSchema = z.object({ translation: z.string().min(1) });
 
 const sentenceExplanationSchema = z.object({
+  category: flexibleText(' ', false),
   translation: flexibleText('\n', true),
   explanation: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
 
 const tenseAnalysisSchema = z.object({
-  analysis: flexibleText('\n', true),
-  focusText: flexibleText(' ', false),
-});
-
-const chunkAnalysisSchema = z.object({
-  category: flexibleText(' ', false),
   analysis: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
@@ -437,7 +432,6 @@ const PROMPT_TEST_SCHEMAS: Record<PromptKey, z.ZodTypeAny> = {
   word_lookup: lookupSchema,
   sentence_explain: sentenceExplanationSchema,
   sentence_tense: tenseAnalysisSchema,
-  sentence_chunk: chunkAnalysisSchema,
   paragraph_translate: translateParagraphsSchema,
   sentence_translate: translateSchema,
   sentence_segmentation: segmentationSchema,
@@ -544,6 +538,7 @@ export async function translateSentence(
 }
 
 export type SentenceExplanation = {
+  category: string;
   translation: string;
   explanation: string;
   focusText: string | null;
@@ -565,15 +560,18 @@ export async function explainSentenceDetailed(
   context = '',
   focus = '',
   prompt?: PromptTemplateConfig,
+  categories: string[] = [],
 ): Promise<SentenceExplanationDetailedResult> {
   const sentence = rawSentence.replace(/\s+/g, ' ').trim();
   if (!sentence) throw new Error('请选择要理解的句子');
   const cleanContext = context.replace(/\s+/g, ' ').trim();
   const cleanFocus = focus.replace(/\s+/g, ' ').trim();
+  const categoryList = categories.map((item) => item.trim()).filter(Boolean);
   const messages = buildPromptMessages('sentence_explain', prompt, {
     sentence,
     context: cleanContext,
     focus: cleanFocus || '（未指定，请自行选择关键焦点）',
+    categories: categoryList.length ? categoryList.join('、') : '（字典暂无细分类）',
   });
   const result = await callChatJson(
     messages.system,
@@ -585,6 +583,7 @@ export async function explainSentenceDetailed(
   const focusSnippet = cleanFocus ? normalizeFocusText(cleanFocus, sentence) : null;
   return {
     explanation: {
+      category: result.data.category.trim(),
       translation: result.data.translation,
       explanation: result.data.explanation,
       focusText: focusSnippet ?? normalizeFocusText(result.data.focusText, sentence),
@@ -632,57 +631,6 @@ export async function analyzeSentenceTenseDetailed(
   if (!result.ok) return { tense: null, failure: result.failure };
   return {
     tense: {
-      analysis: result.data.analysis,
-      focusText: normalizeFocusText(result.data.focusText, sentence),
-    },
-    failure: null,
-  };
-}
-
-export type SentenceChunkAnalysis = {
-  category: string;
-  analysis: string;
-  focusText: string | null;
-};
-
-export type SentenceChunkAnalysisDetailedResult = {
-  chunk: SentenceChunkAnalysis | null;
-  failure: LlmFailure | null;
-};
-
-/**
- * Asks the model to break down the sentence chunk/structure of a selected
- * sentence, focused on the learner's requested focus. Like tense analysis
- * this is a direct LLM call with no local fake analysis.
- */
-export async function analyzeSentenceChunkDetailed(
-  rawSentence: string,
-  context = '',
-  focus = '',
-  prompt?: PromptTemplateConfig,
-  categories: string[] = [],
-): Promise<SentenceChunkAnalysisDetailedResult> {
-  const sentence = rawSentence.replace(/\s+/g, ' ').trim();
-  if (!sentence) throw new Error('请选择要分析语块的句子');
-  const cleanContext = context.replace(/\s+/g, ' ').trim();
-  const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话的语块';
-  const categoryList = categories.map((item) => item.trim()).filter(Boolean);
-  const messages = buildPromptMessages('sentence_chunk', prompt, {
-    sentence,
-    context: cleanContext,
-    focus: cleanFocus,
-    categories: categoryList.length ? categoryList.join('、') : '（字典暂无细分类）',
-  });
-  const result = await callChatJson(
-    messages.system,
-    messages.user,
-    chunkAnalysisSchema,
-    25_000,
-  );
-  if (!result.ok) return { chunk: null, failure: result.failure };
-  return {
-    chunk: {
-      category: result.data.category.trim(),
       analysis: result.data.analysis,
       focusText: normalizeFocusText(result.data.focusText, sentence),
     },

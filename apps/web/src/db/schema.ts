@@ -152,6 +152,7 @@ export const understandingItems = pgTable(
     text: text('text').notNull(),
     focus: text('focus').notNull().default(''),
     focusText: text('focus_text'),
+    categoryId: uuid('category_id').references(() => dictionaryItems.id, { onDelete: 'set null' }),
     explanation: text('explanation'),
     context: text('context'),
     sourceTitle: text('source_title'),
@@ -162,30 +163,7 @@ export const understandingItems = pgTable(
     index('sentence_understanding_items_user_idx').on(t.userId, t.createdAt),
     index('sentence_understanding_items_content_idx').on(t.userId, t.contentId, t.createdAt),
     index('sentence_understanding_items_sentence_idx').on(t.userId, t.sentenceId),
-  ],
-);
-
-export const cohesionItems = pgTable(
-  'sentence_cohesion_items',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
-    sentenceId: uuid('sentence_id')
-      .notNull()
-      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
-    text: text('text').notNull(),
-    description: text('description').notNull().default(''),
-    example: text('example'),
-    context: text('context'),
-    sourceTitle: text('source_title'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('sentence_cohesion_items_user_idx').on(t.userId, t.createdAt),
-    index('sentence_cohesion_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('sentence_cohesion_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_understanding_items_category_idx').on(t.userId, t.categoryId),
   ],
 );
 
@@ -271,33 +249,6 @@ export const dictionaryItems = pgTable(
   (t) => [
     uniqueIndex('dictionary_items_user_dict_name_idx').on(t.userId, t.dictionaryId, t.name),
     index('dictionary_items_user_dict_idx').on(t.userId, t.dictionaryId, t.sortOrder),
-  ],
-);
-
-export const chunkItems = pgTable(
-  'sentence_chunk_items',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
-    sentenceId: uuid('sentence_id')
-      .notNull()
-      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
-    text: text('text').notNull(),
-    focus: text('focus').notNull().default(''),
-    focusText: text('focus_text'),
-    categoryId: uuid('category_id').references(() => dictionaryItems.id, { onDelete: 'set null' }),
-    analysis: text('analysis').notNull(),
-    context: text('context'),
-    sourceTitle: text('source_title'),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('sentence_chunk_items_user_idx').on(t.userId, t.createdAt),
-    index('sentence_chunk_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('sentence_chunk_items_sentence_idx').on(t.userId, t.sentenceId),
-    index('sentence_chunk_items_category_idx').on(t.userId, t.categoryId),
   ],
 );
 

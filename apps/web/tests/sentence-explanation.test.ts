@@ -25,6 +25,7 @@ describe('sentence understanding via LLM', () => {
       };
       sentMessages = body.messages;
       return llmResponse({
+        category: '固定表达',
         translation: '公司说其系统在一次引发安全担忧的事件中遭到入侵。',
         explanation: '主干是 The company said...；that 引导的宾语从句说明系统被入侵。',
         focusText: 'its systems were breached',
@@ -41,6 +42,7 @@ describe('sentence understanding via LLM', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.failure).toBeNull();
     expect(result.explanation).toEqual({
+      category: '固定表达',
       translation: '公司说其系统在一次引发安全担忧的事件中遭到入侵。',
       explanation: '主干是 The company said...；that 引导的宾语从句说明系统被入侵。',
       focusText: 'its systems were breached',

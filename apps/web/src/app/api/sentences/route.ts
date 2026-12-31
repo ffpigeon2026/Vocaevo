@@ -11,6 +11,7 @@ const schema = z.object({
   explanation: z.string().max(10000).nullable().optional(),
   focus: z.string().max(500).optional(),
   focusText: z.string().max(500).nullable().optional(),
+  category: z.string().max(60).nullable().optional(),
 });
 
 export async function POST(request: Request) {

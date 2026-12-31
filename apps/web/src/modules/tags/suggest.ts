@@ -81,14 +81,6 @@ export function suggestSentenceTagPaths(text: string): string[][] {
   return paths;
 }
 
-export function suggestCohesionTagPaths(text: string): string[][] {
-  const paths: string[][] = [['语言学习', '语法']];
-  if (/\b(and|but|or|so|yet|however|therefore|thus|meanwhile|moreover|furthermore|nevertheless|instead|otherwise)\b/i.test(text)) {
-    paths.push(['语言学习', '表达']);
-  }
-  return paths;
-}
-
 export function suggestSegmentationTagPaths(text: string): string[][] {
   return suggestSentenceTagPaths(text);
 }
