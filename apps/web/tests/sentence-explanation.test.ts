@@ -27,6 +27,7 @@ describe('sentence understanding via LLM', () => {
       return llmResponse({
         translation: '公司说其系统在一次引发安全担忧的事件中遭到入侵。',
         explanation: '主干是 The company said...；that 引导的宾语从句说明系统被入侵。',
+        focusText: 'its systems were breached',
       });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -34,6 +35,7 @@ describe('sentence understanding via LLM', () => {
     const result = await explainSentenceDetailed(
       '  The company   said its systems were breached. ',
       'The company said its systems were breached in an incident.',
+      'its systems were breached',
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -41,8 +43,11 @@ describe('sentence understanding via LLM', () => {
     expect(result.explanation).toEqual({
       translation: '公司说其系统在一次引发安全担忧的事件中遭到入侵。',
       explanation: '主干是 The company said...；that 引导的宾语从句说明系统被入侵。',
+      focusText: 'its systems were breached',
     });
     expect(sentMessages[0]?.content).toContain('strict JSON');
+    expect(sentMessages[0]?.content).toContain('focusText');
+    expect(sentMessages[1]?.content).toContain('理解焦点：its systems were breached');
     expect(sentMessages[1]?.content).toContain('The company said its systems were breached.');
     expect(sentMessages[1]?.content).toContain(
       '所在段落：The company said its systems were breached in an incident.',

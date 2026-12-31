@@ -760,6 +760,8 @@ function MarkdownExplanationField({
 }
 
 export type SentenceUnderstandingDraft = {
+  focus: string;
+  focusText: string | null;
   translation: string;
   explanation: string;
 };
@@ -767,10 +769,13 @@ export type SentenceUnderstandingDraft = {
 type SentenceUnderstandingModalProps = {
   mode: 'create' | 'view';
   sentence: string;
+  initialFocus: string;
+  initialFocusText: string;
   initialTranslation: string;
   initialExplanation: string;
   loading?: boolean;
   error?: string;
+  onAnalyze?: (focus: string) => void;
   onRetry?: () => void;
   onAdd?: (draft: SentenceUnderstandingDraft) => Promise<void>;
   onSave?: (draft: SentenceUnderstandingDraft) => Promise<void>;
@@ -779,23 +784,27 @@ type SentenceUnderstandingModalProps = {
 };
 
 export function SentenceUnderstandingModal(props: SentenceUnderstandingModalProps) {
-  const key = `${props.mode}|${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialTranslation}|${props.initialExplanation}`;
+  const key = `${props.mode}|${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialTranslation}|${props.initialExplanation}`;
   return <SentenceUnderstandingModalInner key={key} {...props} />;
 }
 
 function SentenceUnderstandingModalInner({
   mode,
   sentence,
+  initialFocus,
+  initialFocusText,
   initialTranslation,
   initialExplanation,
   loading = false,
   error,
+  onAnalyze,
   onRetry,
   onAdd,
   onSave,
   onDelete,
   onClose,
 }: SentenceUnderstandingModalProps) {
+  const [focusInput, setFocusInput] = useState(initialFocus);
   const [translation, setTranslation] = useState(initialTranslation);
   const [explanation, setExplanation] = useState(initialExplanation);
   const [busy, setBusy] = useState(false);
@@ -803,6 +812,13 @@ function SentenceUnderstandingModalInner({
   const [done, setDone] = useState(false);
   const [localError, setLocalError] = useState('');
   const isCreate = mode === 'create';
+
+  function startAnalysis() {
+    if (loading || busy || !onAnalyze) return;
+    setLocalError('');
+    setDone(false);
+    onAnalyze(focusInput.trim());
+  }
 
   async function submit() {
     if (busy || deleting || (isCreate && (loading || done))) return;
@@ -817,11 +833,21 @@ function SentenceUnderstandingModalInner({
     try {
       if (isCreate) {
         if (!onAdd) return;
-        await onAdd({ translation: cleanTranslation, explanation: cleanExplanation });
+        await onAdd({
+          focus: focusInput.trim(),
+          focusText: initialFocusText.trim() || null,
+          translation: cleanTranslation,
+          explanation: cleanExplanation,
+        });
         setDone(true);
       } else {
         if (!onSave) return;
-        await onSave({ translation: cleanTranslation, explanation: cleanExplanation });
+        await onSave({
+          focus: focusInput.trim(),
+          focusText: initialFocusText.trim() || null,
+          translation: cleanTranslation,
+          explanation: cleanExplanation,
+        });
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : '保存失败');
@@ -876,6 +902,47 @@ function SentenceUnderstandingModalInner({
             <div className="modal-section-title">原句</div>
             <div className="sentence-explain-quote" lang="en">
               {sentence}
+            </div>
+          </div>
+          <div className="field mt-12">
+            <label htmlFor="sentence-understanding-focus">理解焦点</label>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                id="sentence-understanding-focus"
+                className="input"
+                value={focusInput}
+                maxLength={500}
+                disabled={loading || busy}
+                onChange={(e) => setFocusInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && onAnalyze) {
+                    e.preventDefault();
+                    startAnalysis();
+                  }
+                }}
+                placeholder="想聚焦理解的词、短语或结构；留空由 AI 自动选择"
+                style={{ flex: 1, minWidth: 0 }}
+              />
+              {onAnalyze ? (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={loading || busy}
+                  onClick={startAnalysis}
+                  style={{ flex: 'none' }}
+                >
+                  {loading
+                    ? '分析中…'
+                    : initialTranslation.trim() || initialExplanation.trim()
+                      ? '重新分析'
+                      : '开始分析'}
+                </button>
+              ) : null}
+            </div>
+            <div className="hint">
+              {focusInput.trim()
+                ? `AI 将围绕「${focusInput.trim()}」解释这个句子。`
+                : '留空时由 AI 自动选择句中最值得关注的理解焦点。'}
             </div>
           </div>
           {isCreate && loading ? (

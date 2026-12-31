@@ -290,7 +290,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function saveSentenceNote(
     id: string,
-    input: { text: string; translation: string | null; explanation: string | null },
+    input: {
+      text: string;
+      translation: string | null;
+      explanation: string | null;
+      focus: string;
+      focusText: string | null;
+    },
   ) {
     await clientFetch(`/api/sentences/${id}`, {
       method: 'PATCH',
@@ -822,6 +828,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
           key={sentence.id}
           mode="view"
           sentence={sentence.text}
+          initialFocus={sentence.focus ?? ''}
+          initialFocusText={sentence.focusText ?? ''}
           initialTranslation={sentence.translation ?? ''}
           initialExplanation={sentence.explanation ?? ''}
           onSave={async (draft) => {
@@ -829,6 +837,8 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               text: sentence.text,
               translation: draft.translation || null,
               explanation: draft.explanation || null,
+              focus: draft.focus,
+              focusText: draft.focusText,
             });
           }}
           onDelete={async () => {

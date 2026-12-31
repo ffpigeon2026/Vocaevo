@@ -51,6 +51,8 @@ const EXPECTED_MIGRATIONS = [
   '0020_remove_analysis_translation.sql',
   '0021_rename_pattern_to_chunk.sql',
   '0022_dictionaries.sql',
+  '0023_sentence_focus_text.sql',
+  '0024_sentence_focus.sql',
 ];
 
 describe('cloud-migrate helpers', () => {

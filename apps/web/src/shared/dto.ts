@@ -91,8 +91,10 @@ export type WordPreviewDto = {
 
 export type SentenceExplanationDto = {
   sentence: string;
+  focus: string;
   translation: string;
   explanation: string;
+  focusText: string | null;
 };
 
 export type SentenceTenseAnalysisDto = {
@@ -199,6 +201,8 @@ export type SentenceNoteDto = {
   text: string;
   translation: string | null;
   explanation: string | null;
+  focus: string;
+  focusText: string | null;
   sourceTitle: string | null;
   context: string | null;
   tags: TagItemDto[];

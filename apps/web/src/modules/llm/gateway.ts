@@ -69,6 +69,7 @@ const translateSchema = z.object({ translation: z.string().min(1) });
 const sentenceExplanationSchema = z.object({
   translation: flexibleText('\n', true),
   explanation: flexibleText('\n', true),
+  focusText: flexibleText(' ', false),
 });
 
 const tenseAnalysisSchema = z.object({
@@ -520,6 +521,7 @@ export async function translateSentence(
 export type SentenceExplanation = {
   translation: string;
   explanation: string;
+  focusText: string | null;
 };
 
 export type SentenceExplanationDetailedResult = {
@@ -536,14 +538,17 @@ export type SentenceExplanationDetailedResult = {
 export async function explainSentenceDetailed(
   rawSentence: string,
   context = '',
+  focus = '',
   prompt?: PromptTemplateConfig,
 ): Promise<SentenceExplanationDetailedResult> {
   const sentence = rawSentence.replace(/\s+/g, ' ').trim();
   if (!sentence) throw new Error('请选择要理解的句子');
   const cleanContext = context.replace(/\s+/g, ' ').trim();
+  const cleanFocus = focus.replace(/\s+/g, ' ').trim();
   const messages = buildPromptMessages('sentence_explain', prompt, {
     sentence,
     context: cleanContext,
+    focus: cleanFocus || '（未指定，请自行选择关键焦点）',
   });
   const result = await callChatJson(
     messages.system,
@@ -552,7 +557,15 @@ export async function explainSentenceDetailed(
     25_000,
   );
   if (!result.ok) return { explanation: null, failure: result.failure };
-  return { explanation: result.data, failure: null };
+  const focusSnippet = cleanFocus ? normalizeFocusText(cleanFocus, sentence) : null;
+  return {
+    explanation: {
+      translation: result.data.translation,
+      explanation: result.data.explanation,
+      focusText: focusSnippet ?? normalizeFocusText(result.data.focusText, sentence),
+    },
+    failure: null,
+  };
 }
 
 export type SentenceTenseAnalysis = {

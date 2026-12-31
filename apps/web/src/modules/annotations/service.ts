@@ -516,11 +516,15 @@ export async function addSentence(
     context?: string;
     translation?: string | null;
     explanation?: string | null;
+    focus?: string;
+    focusText?: string | null;
   },
 ): Promise<{
   id: string;
   translation: string | null;
   explanation: string | null;
+  focus: string;
+  focusText: string | null;
   existed: boolean;
 }> {
   const text = input.text.replace(/\s+/g, ' ').trim();
@@ -538,6 +542,13 @@ export async function addSentence(
     }
   }
   const providedExplanation = normalizeSentenceExplanation(input.explanation);
+  const providedFocus = input.focus === undefined ? undefined : normalizeSentenceFocus(input.focus);
+  const focusSnippet = providedFocus ? normalizeFocusText(providedFocus, text) : null;
+  let providedFocusText: string | null | undefined;
+  if (focusSnippet) providedFocusText = focusSnippet;
+  else if (input.focusText !== undefined) providedFocusText = normalizeFocusText(input.focusText, text);
+  else if (providedFocus !== undefined) providedFocusText = null;
+  else providedFocusText = undefined;
 
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
@@ -548,6 +559,8 @@ export async function addSentence(
         id: sentenceItems.id,
         translation: sentenceItems.translation,
         explanation: sentenceItems.explanation,
+        focus: sentenceItems.focus,
+        focusText: sentenceItems.focusText,
       })
       .from(sentenceItems)
       .where(
@@ -565,9 +578,14 @@ export async function addSentence(
       providedTranslation !== undefined ? providedTranslation : existing.translation;
     const nextExplanation =
       providedExplanation !== undefined ? providedExplanation : existing.explanation;
+    const nextFocus = providedFocus !== undefined ? providedFocus : existing.focus;
+    const nextFocusText =
+      providedFocusText !== undefined ? providedFocusText : existing.focusText;
     if (
       nextTranslation !== existing.translation ||
-      nextExplanation !== existing.explanation
+      nextExplanation !== existing.explanation ||
+      nextFocus !== existing.focus ||
+      nextFocusText !== existing.focusText
     ) {
       await withUserTx(userId, async (tx) => {
         await tx
@@ -575,6 +593,8 @@ export async function addSentence(
           .set({
             translation: nextTranslation,
             explanation: nextExplanation,
+            focus: nextFocus,
+            focusText: nextFocusText,
             updatedAt: new Date(),
           })
           .where(and(eq(sentenceItems.id, existing.id), eq(sentenceItems.userId, userId)));
@@ -584,6 +604,8 @@ export async function addSentence(
       id: existing.id,
       translation: nextTranslation,
       explanation: nextExplanation,
+      focus: nextFocus,
+      focusText: nextFocusText,
       existed: true,
     };
   }
@@ -623,6 +645,8 @@ export async function addSentence(
         text,
         translation,
         explanation,
+        focus: providedFocus ?? '',
+        focusText: providedFocusText ?? null,
         context: input.context?.trim() || text,
         sourceTitle: content.title,
       })
@@ -633,7 +657,14 @@ export async function addSentence(
     for (const tagId of tagIds) {
       await addMaterialTag(tx, userId, 'sentence', item.id, tagId, 'ai');
     }
-    return { id: item.id, translation, explanation, existed: false };
+    return {
+      id: item.id,
+      translation,
+      explanation,
+      focus: providedFocus ?? '',
+      focusText: providedFocusText ?? null,
+      existed: false,
+    };
   });
 }
 
@@ -649,6 +680,12 @@ function normalizeSentenceExplanation(
   const clean = raw.replace(/\r\n/g, '\n').trim();
   if (clean.length > 10000) throw new Error('句子理解太长，最多 10000 个字符');
   return clean || null;
+}
+
+function normalizeSentenceFocus(raw: string | null | undefined): string {
+  const focus = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (focus.length > 500) throw new Error('理解焦点太长，最多 500 个字符');
+  return focus;
 }
 
 /**
@@ -732,17 +769,23 @@ export async function updateSentence(
     text?: string;
     translation?: string | null;
     explanation?: string | null;
+    focus?: string;
+    focusText?: string | null;
   },
 ): Promise<{
   id: string;
   text: string;
   translation: string | null;
   explanation: string | null;
+  focus: string;
+  focusText: string | null;
 }> {
   if (
     input.text === undefined &&
     input.translation === undefined &&
-    input.explanation === undefined
+    input.explanation === undefined &&
+    input.focus === undefined &&
+    input.focusText === undefined
   ) {
     throw new Error('没有可保存的修改');
   }
@@ -762,19 +805,29 @@ export async function updateSentence(
     }
   }
   const explanation = normalizeSentenceExplanation(input.explanation);
+  const focus = input.focus === undefined ? undefined : normalizeSentenceFocus(input.focus);
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
-      .select({ id: sentenceItems.id })
+      .select({ id: sentenceItems.id, text: sentenceItems.text })
       .from(sentenceItems)
       .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
       .limit(1);
     if (!existing) throw new Error('句子不存在');
+    const targetText = text ?? existing.text;
+    const focusSnippet = focus ? normalizeFocusText(focus, targetText) : null;
+    let focusText: string | null | undefined;
+    if (focusSnippet) focusText = focusSnippet;
+    else if (input.focusText !== undefined) focusText = normalizeFocusText(input.focusText, targetText);
+    else if (focus !== undefined) focusText = null;
+    else focusText = undefined;
     const [row] = await tx
       .update(sentenceItems)
       .set({
         ...(text !== undefined ? { text } : {}),
         ...(translation !== undefined ? { translation } : {}),
         ...(explanation !== undefined ? { explanation } : {}),
+        ...(focus !== undefined ? { focus } : {}),
+        ...(focusText !== undefined ? { focusText } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
@@ -783,6 +836,8 @@ export async function updateSentence(
         text: sentenceItems.text,
         translation: sentenceItems.translation,
         explanation: sentenceItems.explanation,
+        focus: sentenceItems.focus,
+        focusText: sentenceItems.focusText,
       });
     if (!row) throw new Error('句子不存在');
     return row;
@@ -1169,20 +1224,21 @@ export async function generateKnowledgeDraft(
  */
 export async function explainSentence(
   userId: string,
-  input: { contentId: string; sentence: string; context?: string },
+  input: { contentId: string; sentence: string; context?: string; focus?: string },
 ): Promise<SentenceExplanationDto> {
   const sentence = input.sentence.replace(/\s+/g, ' ').trim();
   if (!sentence) throw new Error('请选择要理解的句子');
   if (sentence.length > 2000) throw new Error('句子太长，最多 2000 个字符');
+  const focus = normalizeSentenceFocus(input.focus);
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
   const prompt = await resolvePrompt(userId, 'sentence_explain');
-  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}`;
+  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}`;
   const cached = sentenceExplanationCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.result;
 
-  const { explanation, failure } = await explainSentenceDetailed(sentence, context, prompt);
+  const { explanation, failure } = await explainSentenceDetailed(sentence, context, focus, prompt);
   if (failure) {
     if (failure.code !== 'missing_api_key') {
       await writeRuntimeLog(userId, {
@@ -1204,8 +1260,10 @@ export async function explainSentence(
   if (!explanation) throw new Error('AI 未能生成句子解释，请稍后重试');
   const result: SentenceExplanationDto = {
     sentence,
+    focus,
     translation: explanation.translation,
     explanation: explanation.explanation,
+    focusText: explanation.focusText,
   };
   cacheSentenceExplanation(cacheKey, result);
   return result;

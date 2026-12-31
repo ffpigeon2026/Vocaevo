@@ -132,6 +132,8 @@ export const sentenceItems = pgTable(
     text: text('text').notNull(),
     translation: text('translation'),
     explanation: text('explanation'),
+    focus: text('focus').notNull().default(''),
+    focusText: text('focus_text'),
     context: text('context'),
     sourceTitle: text('source_title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

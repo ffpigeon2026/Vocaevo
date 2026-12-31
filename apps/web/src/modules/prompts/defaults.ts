@@ -56,22 +56,27 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     name: '句子理解',
     group: '阅读',
     description:
-      '阅读器中选中句子后右键「句子理解」，直接调用大模型解释句意、结构、语法、关键词和语境。',
+      '阅读器中选中句子后右键「句子理解」，可直接带入选中文字作为理解焦点，让大模型围绕该焦点解释句意、结构、语法、关键词和语境，并标出句中一个理解焦点片段。',
     variables: [
       { name: 'sentence', description: '需要解释的英文句子' },
       { name: 'context', description: '句子所在段落' },
+      {
+        name: 'focus',
+        description: '用户想围绕理解的理解焦点（例如选中的短语或从句结构）；未指定时由 AI 自行选取关键焦点',
+      },
     ],
     sampleValues: {
       sentence:
         'The company said its systems were breached in an incident that raised serious concerns about security.',
       context:
         'The company said its systems were breached in an incident that raised serious concerns about security.',
+      focus: 'its systems were breached',
     },
     defaultSystemPrompt:
-      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and does not understand it. Explain the sentence in clear, natural Simplified Chinese. Return strict JSON: {"translation":"...","explanation":"..."}. translation must be an accurate, natural Chinese translation of the sentence. explanation should explain the sentence meaning, sentence structure and grammar, key words or phrases, and how the context helps; use short paragraphs or bullet points separated by newlines, and do not invent facts beyond the sentence and context.',
+      'You are a patient English reading tutor for Chinese learners. The learner selected an English sentence and does not understand it. Explain the sentence in clear, natural Simplified Chinese, focusing on the learner\'s 理解焦点 when one is provided in the user message. Return strict JSON: {"translation":"...","explanation":"...","focusText":"..."}. translation must be an accurate, natural Chinese translation of the sentence. explanation should explain the sentence meaning, sentence structure and grammar, key words or phrases, and how the context helps; if a 理解焦点 is provided (and is not the placeholder "（未指定，请自行选择关键焦点）"), center the explanation on that focus: explain its meaning or grammar role in this sentence, why it matters for understanding, and how it connects to the rest of the sentence, mentioning other parts only as needed; if no focus is provided, choose one key focus yourself and explain around it. Return that focus or the exact part of the sentence realizing it as focusText: an exact contiguous substring copied from the sentence, preserving original casing and punctuation; if no suitable substring exists, return an empty string. Use short paragraphs or bullet points separated by newlines, and do not invent facts beyond the sentence and context.',
     defaultUserPrompt:
-      '英文句子：{{sentence}}\n所在段落：{{context}}\n这个句子我不理解，请解释这句话。',
-    defaultVersion: 1,
+      '英文句子：{{sentence}}\n所在段落：{{context}}\n理解焦点：{{focus}}\n这个句子我不理解，请围绕理解焦点解释这句话。',
+    defaultVersion: 2,
   },
   {
     key: 'paragraph_translate',

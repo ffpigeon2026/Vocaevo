@@ -261,6 +261,7 @@ describe('sentence notes with second-level cohesions', () => {
     const text = 'A sentence saved from sentence understanding.';
     const translation = '从句子理解加入笔记本的译文。';
     const explanation = 'AI 解析：主干结构清晰，从句补充说明语境。';
+    const focus = 'sentence understanding';
 
     const created = await addSentence(userA, {
       contentId: contentA,
@@ -268,15 +269,21 @@ describe('sentence notes with second-level cohesions', () => {
       context: 'A sentence saved from sentence understanding. Context paragraph.',
       translation,
       explanation,
+      focus,
+      focusText: focus,
     });
     expect(created.existed).toBe(false);
     expect(created.translation).toBe(translation);
     expect(created.explanation).toBe(explanation);
+    expect(created.focus).toBe(focus);
+    expect(created.focusText).toBe(focus);
 
     const notes = await listSentenceNotesForContent(userA, contentA);
     const saved = notes.find((item) => item.id === created.id);
     expect(saved?.translation).toBe(translation);
     expect(saved?.explanation).toBe(explanation);
+    expect(saved?.focus).toBe(focus);
+    expect(saved?.focusText).toBe(focus);
 
     const again = await addSentence(userA, {
       contentId: contentA,
@@ -288,13 +295,18 @@ describe('sentence notes with second-level cohesions', () => {
     expect(again.existed).toBe(true);
     expect(again.translation).toBe('更新后的译文');
     expect(again.explanation).toBe('更新后的解析');
+    expect(again.focus).toBe(focus);
+    expect(again.focusText).toBe(focus);
     const notesAfter = await listSentenceNotesForContent(userA, contentA);
     expect(notesAfter.filter((item) => item.text === text)).toHaveLength(1);
 
     const updated = await updateSentence(userA, created.id, {
       explanation: '手动修改后的解析',
+      focus: 'saved from sentence understanding',
     });
     expect(updated.explanation).toBe('手动修改后的解析');
+    expect(updated.focus).toBe('saved from sentence understanding');
+    expect(updated.focusText).toBe('saved from sentence understanding');
     const cleared = await updateSentence(userA, created.id, { explanation: '   ' });
     expect(cleared.explanation).toBeNull();
     await expect(

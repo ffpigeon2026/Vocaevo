@@ -102,6 +102,8 @@ type WordPreviewState = {
 type SentenceExplanationState = {
   sentence: string;
   context: string;
+  focus: string;
+  focusText: string;
   loading: boolean;
   error: string;
   translation: string;
@@ -162,7 +164,7 @@ type FocusHighlightInput = {
   id: string;
   sentenceId: string;
   text: string;
-  kind: 'tense' | 'chunk';
+  kind: 'sentence' | 'tense' | 'chunk';
   title: string;
 };
 type AnnotationModalState =
@@ -262,7 +264,7 @@ function ParagraphText({
     if (!focusHighlights.length || !sentenceSpans.length) return [];
     const spans: Array<{
       id: string;
-      kind: 'tense' | 'chunk';
+      kind: 'sentence' | 'tense' | 'chunk';
       title: string;
       start: number;
       end: number;
@@ -630,6 +632,17 @@ export function ReaderClient({
   const focusHighlights = useMemo<FocusHighlightInput[]>(() => {
     const list: FocusHighlightInput[] = [];
     for (const sentence of sentences) {
+      const sentenceFocus =
+        (sentence.focusText ?? '').trim() || (sentence.focus ?? '').trim();
+      if (sentenceFocus) {
+        list.push({
+          id: `sentence-${sentence.id}`,
+          sentenceId: sentence.id,
+          text: sentenceFocus,
+          kind: 'sentence',
+          title: `句子理解焦点：${sentenceFocus}`,
+        });
+      }
       for (const item of sentence.tenseAnalyses) {
         const textValue = (item.focusText ?? '').trim();
         if (!textValue) continue;
@@ -1113,7 +1126,13 @@ export function ReaderClient({
 
   async function saveSentenceNote(
     sentenceId: string,
-    input: { text: string; translation: string | null; explanation: string | null },
+    input: {
+      text: string;
+      translation: string | null;
+      explanation: string | null;
+      focus: string;
+      focusText: string | null;
+    },
   ) {
     await clientFetch(`/api/sentences/${sentenceId}`, {
       method: 'PATCH',
@@ -1272,17 +1291,19 @@ export function ReaderClient({
     }
   }
 
-  async function requestSentenceExplanation(sentence: string, context: string) {
+  async function requestSentenceExplanation(sentence: string, context: string, focus: string) {
     const requestId = ++sentenceExplanationRequestRef.current;
     try {
       const result = await clientFetch<SentenceExplanationDto>('/api/sentences/explain', {
         method: 'POST',
-        body: JSON.stringify({ contentId: content.id, sentence, context }),
+        body: JSON.stringify({ contentId: content.id, sentence, context, focus }),
       });
       if (requestId !== sentenceExplanationRequestRef.current) return;
       setSentenceExplanation({
         sentence: result.sentence || sentence,
         context,
+        focus: result.focus || focus,
+        focusText: result.focusText ?? '',
         loading: false,
         error: '',
         translation: result.translation,
@@ -1306,29 +1327,48 @@ export function ReaderClient({
     if (!popup) return;
     const sentence = (popup.sentenceText || popup.text).replace(/\s+/g, ' ').trim();
     const context = popup.context?.trim() || sentence;
+    const focus = popup.text;
     clearSelection();
     setSentenceExplanation({
       sentence,
       context,
+      focus,
+      focusText: '',
       loading: true,
       error: '',
       translation: '',
       explanation: '',
     });
-    void requestSentenceExplanation(sentence, context);
+    void requestSentenceExplanation(sentence, context, focus);
   }
 
-  function retrySentenceExplanation() {
+  function analyzeSentenceExplanation(focus: string) {
     if (!sentenceExplanation || sentenceExplanation.loading) return;
     const { sentence, context } = sentenceExplanation;
     setSentenceExplanation({
       ...sentenceExplanation,
+      focus,
+      focusText: '',
       loading: true,
       error: '',
       translation: '',
       explanation: '',
     });
-    void requestSentenceExplanation(sentence, context);
+    void requestSentenceExplanation(sentence, context, focus);
+  }
+
+  function retrySentenceExplanation() {
+    if (!sentenceExplanation || sentenceExplanation.loading) return;
+    const { sentence, context, focus } = sentenceExplanation;
+    setSentenceExplanation({
+      ...sentenceExplanation,
+      focusText: '',
+      loading: true,
+      error: '',
+      translation: '',
+      explanation: '',
+    });
+    void requestSentenceExplanation(sentence, context, focus);
   }
 
   function closeSentenceExplanation() {
@@ -1346,6 +1386,8 @@ export function ReaderClient({
           contentId: content.id,
           text: sentence,
           context,
+          focus: draft.focus,
+          focusText: draft.focusText,
           translation: draft.translation,
           explanation: draft.explanation,
         }),
@@ -2487,6 +2529,8 @@ export function ReaderClient({
           key={activeSentence.id}
           mode="view"
           sentence={activeSentence.text}
+          initialFocus={activeSentence.focus ?? ''}
+          initialFocusText={activeSentence.focusText ?? ''}
           initialTranslation={activeSentence.translation ?? ''}
           initialExplanation={activeSentence.explanation ?? ''}
           onSave={async (draft) => {
@@ -2494,6 +2538,8 @@ export function ReaderClient({
               text: activeSentence.text,
               translation: draft.translation || null,
               explanation: draft.explanation || null,
+              focus: draft.focus,
+              focusText: draft.focusText,
             });
           }}
           onDelete={async () => {
@@ -2775,10 +2821,13 @@ export function ReaderClient({
         <SentenceUnderstandingModal
           mode="create"
           sentence={sentenceExplanation.sentence}
+          initialFocus={sentenceExplanation.focus}
+          initialFocusText={sentenceExplanation.focusText}
           initialTranslation={sentenceExplanation.translation}
           initialExplanation={sentenceExplanation.explanation}
           loading={sentenceExplanation.loading}
           error={sentenceExplanation.error}
+          onAnalyze={analyzeSentenceExplanation}
           onRetry={retrySentenceExplanation}
           onAdd={saveSentenceExplanationToNotebook}
           onClose={closeSentenceExplanation}
