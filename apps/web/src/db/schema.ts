@@ -108,6 +108,7 @@ export const lexiconItems = pgTable(
     phonetic: text('phonetic'),
     pos: text('pos'),
     definition: text('definition'),
+    confusables: text('confusables'),
     level: text('level'),
     status: text('status').notNull().default('learning'),
     userDefinition: text('user_definition'),
@@ -131,15 +132,37 @@ export const sentenceItems = pgTable(
     contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
     text: text('text').notNull(),
     translation: text('translation'),
-    explanation: text('explanation'),
-    focus: text('focus').notNull().default(''),
-    focusText: text('focus_text'),
     context: text('context'),
     sourceTitle: text('source_title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('sentences_user_idx').on(t.userId, t.createdAt)],
+);
+
+export const understandingItems = pgTable(
+  'understanding_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    contentId: uuid('content_id').references(() => contents.id, { onDelete: 'set null' }),
+    sentenceId: uuid('sentence_id')
+      .notNull()
+      .references(() => sentenceItems.id, { onDelete: 'cascade' }),
+    text: text('text').notNull(),
+    focus: text('focus').notNull().default(''),
+    focusText: text('focus_text'),
+    explanation: text('explanation'),
+    context: text('context'),
+    sourceTitle: text('source_title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('understanding_items_user_idx').on(t.userId, t.createdAt),
+    index('understanding_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('understanding_items_sentence_idx').on(t.userId, t.sentenceId),
+  ],
 );
 
 export const cohesionItems = pgTable(

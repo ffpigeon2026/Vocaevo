@@ -13,7 +13,7 @@ async function main() {
   try {
     await sql.unsafe(`
       drop table if exists "life_phases", "reviews", "cards", "knowledge_items",
-        "dictionary_items", "dictionaries", "segmentation_items", "cohesion_items", "chunk_items", "sentence_items", "lexicon_items", "material_tags", "tags", "contents",
+        "dictionary_items", "dictionaries", "segmentation_items", "cohesion_items", "chunk_items", "tense_items", "understanding_items", "sentence_items", "lexicon_items", "material_tags", "tags", "contents",
         "sessions", "users", "_migrations" cascade;
     `);
     console.log('dropped local tables; run db:migrate and db:seed next');

@@ -14,6 +14,7 @@ import {
   sentenceItems,
   tags,
   tenseItems,
+  understandingItems,
 } from '@/db/schema';
 import { withUserTx, type Tx } from '@/db/tenant';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
@@ -210,6 +211,7 @@ function toReaderWord(row: typeof lexiconItems.$inferSelect): ReaderWordDto {
     id: row.id,
     lemma: row.lemma,
     definition: row.definition,
+    confusables: row.confusables,
     phonetic: row.phonetic,
     pos: row.pos,
     status: row.status,
@@ -271,6 +273,7 @@ export async function previewWord(
               phonetic: lookup.phonetic || row.phonetic,
               pos: lookup.pos || row.pos,
               definition: lookup.definition,
+              confusables: lookup.confusables.trim() || row.confusables,
               level: lookup.level || '通用',
               updatedAt: new Date(),
             })
@@ -406,6 +409,7 @@ export async function addWord(
         phonetic: lookedUp.phonetic,
         pos: lookedUp.pos,
         definition: lookedUp.definition,
+        confusables: lookedUp.confusables.trim() || null,
         level: pendingFallback ? WORD_PENDING_LEVEL : lookedUp.level,
         status: 'learning',
         context,
@@ -487,6 +491,7 @@ export async function refreshWord(userId: string, id: string): Promise<ReaderWor
         phonetic: lookup.phonetic || row.phonetic,
         pos: lookup.pos || row.pos,
         definition: lookup.definition,
+        confusables: lookup.confusables.trim() || row.confusables,
         level: lookup.level || row.level || '通用',
         updatedAt: new Date(),
       })
@@ -506,6 +511,30 @@ export async function refreshWord(userId: string, id: string): Promise<ReaderWor
     previewLookupCache.delete(key);
   }
   return toReaderWord(updated);
+}
+
+const understandingSelect = {
+  id: understandingItems.id,
+  sentenceId: understandingItems.sentenceId,
+  text: understandingItems.text,
+  focus: understandingItems.focus,
+  focusText: understandingItems.focusText,
+  explanation: understandingItems.explanation,
+};
+
+async function findUnderstanding(tx: Tx, userId: string, sentenceId: string) {
+  const [row] = await tx
+    .select(understandingSelect)
+    .from(understandingItems)
+    .where(
+      and(
+        eq(understandingItems.userId, userId),
+        eq(understandingItems.sentenceId, sentenceId),
+      ),
+    )
+    .orderBy(asc(understandingItems.createdAt))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function addSentence(
@@ -558,9 +587,6 @@ export async function addSentence(
       .select({
         id: sentenceItems.id,
         translation: sentenceItems.translation,
-        explanation: sentenceItems.explanation,
-        focus: sentenceItems.focus,
-        focusText: sentenceItems.focusText,
       })
       .from(sentenceItems)
       .where(
@@ -571,35 +597,73 @@ export async function addSentence(
         ),
       )
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const understanding = await findUnderstanding(tx, userId, row.id);
+    return { ...row, understanding };
   });
   if (existing) {
+    const existingUnderstanding = existing.understanding;
     const nextTranslation =
       providedTranslation !== undefined ? providedTranslation : existing.translation;
     const nextExplanation =
-      providedExplanation !== undefined ? providedExplanation : existing.explanation;
-    const nextFocus = providedFocus !== undefined ? providedFocus : existing.focus;
+      providedExplanation !== undefined
+        ? providedExplanation
+        : (existingUnderstanding?.explanation ?? null);
+    const nextFocus =
+      providedFocus !== undefined ? providedFocus : (existingUnderstanding?.focus ?? '');
     const nextFocusText =
-      providedFocusText !== undefined ? providedFocusText : existing.focusText;
-    if (
-      nextTranslation !== existing.translation ||
-      nextExplanation !== existing.explanation ||
-      nextFocus !== existing.focus ||
-      nextFocusText !== existing.focusText
-    ) {
-      await withUserTx(userId, async (tx) => {
+      providedFocusText !== undefined
+        ? providedFocusText
+        : (existingUnderstanding?.focusText ?? null);
+    const understandingTouched =
+      providedExplanation !== undefined ||
+      providedFocus !== undefined ||
+      providedFocusText !== undefined;
+    await withUserTx(userId, async (tx) => {
+      if (nextTranslation !== existing.translation) {
         await tx
           .update(sentenceItems)
           .set({
             translation: nextTranslation,
-            explanation: nextExplanation,
-            focus: nextFocus,
-            focusText: nextFocusText,
             updatedAt: new Date(),
           })
           .where(and(eq(sentenceItems.id, existing.id), eq(sentenceItems.userId, userId)));
-      });
-    }
+      }
+      if (existingUnderstanding) {
+        if (
+          nextExplanation !== existingUnderstanding.explanation ||
+          nextFocus !== existingUnderstanding.focus ||
+          nextFocusText !== existingUnderstanding.focusText
+        ) {
+          await tx
+            .update(understandingItems)
+            .set({
+              explanation: nextExplanation,
+              focus: nextFocus,
+              focusText: nextFocusText,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(understandingItems.id, existingUnderstanding.id),
+                eq(understandingItems.userId, userId),
+              ),
+            );
+        }
+      } else if (understandingTouched) {
+        await tx.insert(understandingItems).values({
+          userId,
+          contentId: input.contentId,
+          sentenceId: existing.id,
+          text,
+          focus: nextFocus,
+          focusText: nextFocusText,
+          explanation: nextExplanation,
+          context: input.context?.trim() || text,
+          sourceTitle: content.title,
+        });
+      }
+    });
     return {
       id: existing.id,
       translation: nextTranslation,
@@ -636,7 +700,12 @@ export async function addSentence(
   }
 
   const explanation = providedExplanation ?? null;
+  const focus = providedFocus ?? '';
+  const focusText = providedFocusText ?? null;
+  const shouldCreateUnderstanding =
+    explanation !== null || focus !== '' || focusText !== null;
   return withUserTx(userId, async (tx) => {
+    const context = input.context?.trim() || text;
     const [item] = await tx
       .insert(sentenceItems)
       .values({
@@ -644,14 +713,24 @@ export async function addSentence(
         contentId: input.contentId,
         text,
         translation,
-        explanation,
-        focus: providedFocus ?? '',
-        focusText: providedFocusText ?? null,
-        context: input.context?.trim() || text,
+        context,
         sourceTitle: content.title,
       })
       .returning({ id: sentenceItems.id });
     if (!item) throw new Error('保存句子失败');
+    if (shouldCreateUnderstanding) {
+      await tx.insert(understandingItems).values({
+        userId,
+        contentId: input.contentId,
+        sentenceId: item.id,
+        text,
+        focus,
+        focusText,
+        explanation,
+        context,
+        sourceTitle: content.title,
+      });
+    }
     const paths = suggestSentenceTagPaths(text);
     const tagIds = await suggestedMaterialTags(tx, userId, paths);
     for (const tagId of tagIds) {
@@ -661,8 +740,8 @@ export async function addSentence(
       id: item.id,
       translation,
       explanation,
-      focus: providedFocus ?? '',
-      focusText: providedFocusText ?? null,
+      focus,
+      focusText,
       existed: false,
     };
   });
@@ -808,11 +887,19 @@ export async function updateSentence(
   const focus = input.focus === undefined ? undefined : normalizeSentenceFocus(input.focus);
   return withUserTx(userId, async (tx) => {
     const [existing] = await tx
-      .select({ id: sentenceItems.id, text: sentenceItems.text })
+      .select({
+        id: sentenceItems.id,
+        text: sentenceItems.text,
+        translation: sentenceItems.translation,
+        contentId: sentenceItems.contentId,
+        context: sentenceItems.context,
+        sourceTitle: sentenceItems.sourceTitle,
+      })
       .from(sentenceItems)
       .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
       .limit(1);
     if (!existing) throw new Error('句子不存在');
+    const understanding = await findUnderstanding(tx, userId, existing.id);
     const targetText = text ?? existing.text;
     const focusSnippet = focus ? normalizeFocusText(focus, targetText) : null;
     let focusText: string | null | undefined;
@@ -820,27 +907,61 @@ export async function updateSentence(
     else if (input.focusText !== undefined) focusText = normalizeFocusText(input.focusText, targetText);
     else if (focus !== undefined) focusText = null;
     else focusText = undefined;
-    const [row] = await tx
-      .update(sentenceItems)
-      .set({
-        ...(text !== undefined ? { text } : {}),
-        ...(translation !== undefined ? { translation } : {}),
-        ...(explanation !== undefined ? { explanation } : {}),
-        ...(focus !== undefined ? { focus } : {}),
-        ...(focusText !== undefined ? { focusText } : {}),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)))
-      .returning({
-        id: sentenceItems.id,
-        text: sentenceItems.text,
-        translation: sentenceItems.translation,
-        explanation: sentenceItems.explanation,
-        focus: sentenceItems.focus,
-        focusText: sentenceItems.focusText,
+    if (text !== undefined || translation !== undefined) {
+      await tx
+        .update(sentenceItems)
+        .set({
+          ...(text !== undefined ? { text } : {}),
+          ...(translation !== undefined ? { translation } : {}),
+          updatedAt: new Date(),
+        })
+        .where(and(eq(sentenceItems.id, id), eq(sentenceItems.userId, userId)));
+    }
+    const understandingTouched =
+      explanation !== undefined || focus !== undefined || focusText !== undefined;
+    if (understanding) {
+      if (understandingTouched || (text !== undefined && text !== understanding.text)) {
+        await tx
+          .update(understandingItems)
+          .set({
+            ...(text !== undefined ? { text } : {}),
+            ...(explanation !== undefined ? { explanation } : {}),
+            ...(focus !== undefined ? { focus } : {}),
+            ...(focusText !== undefined ? { focusText } : {}),
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(understandingItems.id, understanding.id),
+              eq(understandingItems.userId, userId),
+            ),
+          );
+      }
+    } else if (understandingTouched) {
+      await tx.insert(understandingItems).values({
+        userId,
+        contentId: existing.contentId,
+        sentenceId: existing.id,
+        text: targetText,
+        focus: focus ?? '',
+        focusText: focusText ?? null,
+        explanation: explanation ?? null,
+        context: existing.context,
+        sourceTitle: existing.sourceTitle,
       });
-    if (!row) throw new Error('句子不存在');
-    return row;
+    }
+    return {
+      id: existing.id,
+      text: targetText,
+      translation: translation !== undefined ? translation : existing.translation,
+      explanation:
+        explanation !== undefined
+          ? explanation
+          : (understanding?.explanation ?? null),
+      focus: focus !== undefined ? focus : (understanding?.focus ?? ''),
+      focusText:
+        focusText !== undefined ? focusText : (understanding?.focusText ?? null),
+    };
   });
 }
 
@@ -1842,7 +1963,15 @@ async function buildSentenceNotes(
   tenseAnalyses: Array<typeof tenseItems.$inferSelect>,
   chunkAnalyses: Array<typeof chunkItems.$inferSelect>,
 ) {
-  const [sentenceTags, cohesionTags, segmentationTags, tenseTags, chunkTags, categoryRows] =
+  const [
+    sentenceTags,
+    cohesionTags,
+    segmentationTags,
+    tenseTags,
+    chunkTags,
+    categoryRows,
+    understandingRows,
+  ] =
     await Promise.all([
       materialTagsMap(tx, userId, 'sentence'),
       materialTagsMap(tx, userId, 'cohesion'),
@@ -1853,8 +1982,19 @@ async function buildSentenceNotes(
         .select({ id: dictionaryItems.id, name: dictionaryItems.name })
         .from(dictionaryItems)
         .where(eq(dictionaryItems.userId, userId)),
+      tx
+        .select()
+        .from(understandingItems)
+        .where(eq(understandingItems.userId, userId))
+        .orderBy(asc(understandingItems.createdAt)),
     ]);
   const categoryNames = new Map(categoryRows.map((row) => [row.id, row.name]));
+  const understandingBySentence = new Map<string, (typeof understandingRows)[number]>();
+  for (const row of understandingRows) {
+    if (!understandingBySentence.has(row.sentenceId)) {
+      understandingBySentence.set(row.sentenceId, row);
+    }
+  }
   const cohesionDtos = cohesions.map((c) => ({
     ...c,
     tags: cohesionTags.get(c.id)?.tags ?? [],
@@ -1902,15 +2042,21 @@ async function buildSentenceNotes(
     chunkBySentence.set(item.sentenceId, list);
   }
   return {
-    sentences: sentences.map((s) => ({
-      ...s,
-      tags: sentenceTags.get(s.id)?.tags ?? [],
-      tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
-      cohesions: cohesionsBySentence.get(s.id) ?? [],
-      segmentations: segmentationsBySentence.get(s.id) ?? [],
-      tenseAnalyses: tenseBySentence.get(s.id) ?? [],
-      chunkAnalyses: chunkBySentence.get(s.id) ?? [],
-    })),
+    sentences: sentences.map((s) => {
+      const understanding = understandingBySentence.get(s.id);
+      return {
+        ...s,
+        explanation: understanding?.explanation ?? null,
+        focus: understanding?.focus ?? '',
+        focusText: understanding?.focusText ?? null,
+        tags: sentenceTags.get(s.id)?.tags ?? [],
+        tagSource: sentenceTags.get(s.id)?.source ?? ('ai' as TagSource),
+        cohesions: cohesionsBySentence.get(s.id) ?? [],
+        segmentations: segmentationsBySentence.get(s.id) ?? [],
+        tenseAnalyses: tenseBySentence.get(s.id) ?? [],
+        chunkAnalyses: chunkBySentence.get(s.id) ?? [],
+      };
+    }),
     cohesions: cohesionDtos,
     segmentations: segmentationDtos,
     tenseAnalyses: tenseDtos,

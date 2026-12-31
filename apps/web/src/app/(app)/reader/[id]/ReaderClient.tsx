@@ -2249,6 +2249,12 @@ export function ReaderClient({
                           <div className="word-popover-meta">词汇等级：{w.level}</div>
                         ) : null}
                       </div>
+                      {w.confusables ? (
+                        <div className="modal-section">
+                          <div className="modal-section-title">易混形近词</div>
+                          <div className="word-preview-text">{w.confusables}</div>
+                        </div>
+                      ) : null}
                       <div className="small muted">
                         遇见 {w.encounterCount} 次 · 已在词条本中
                       </div>
@@ -2295,6 +2301,12 @@ export function ReaderClient({
                         <div className="modal-section">
                           <div className="modal-section-title">常见搭配</div>
                           <div className="word-preview-text">{lookup.collocations}</div>
+                        </div>
+                      ) : null}
+                      {lookup.confusables ? (
+                        <div className="modal-section">
+                          <div className="modal-section-title">易混形近词</div>
+                          <div className="word-preview-text">{lookup.confusables}</div>
                         </div>
                       ) : null}
                     </div>
@@ -2392,6 +2404,12 @@ export function ReaderClient({
                   <>
                     <div className="word-popover-label word-popover-label-gap">笔记</div>
                     <div className="word-popover-note">{w.note}</div>
+                  </>
+                ) : null}
+                {w.confusables ? (
+                  <>
+                    <div className="word-popover-label word-popover-label-gap">易混形近词</div>
+                    <div className="word-popover-note">{w.confusables}</div>
                   </>
                 ) : null}
                 {w.level ? <div className="word-popover-meta">词汇等级：{w.level}</div> : null}

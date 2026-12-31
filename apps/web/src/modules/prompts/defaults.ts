@@ -37,7 +37,7 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
     name: '查词 / 词条释义',
     group: '阅读',
     description:
-      '选中单词或短语后查询音标、词性、中文释义、词汇等级、语境义、例句和常见搭配。',
+      '选中单词或短语后查询音标、词性、中文释义、词汇等级、语境义、例句、常见搭配和易混形近词。',
     variables: [
       { name: 'word', description: '待查询的单词或短语' },
       { name: 'context', description: '该词所在的句子或段落' },
@@ -47,9 +47,9 @@ export const PROMPT_DEFINITIONS: PromptDefinition[] = [
       context: 'The committee has oversight of the budget.',
     },
     defaultSystemPrompt:
-      'You are an English-Chinese learner dictionary. Return strict JSON with keys word, phonetic, pos, definition, level, sense, example, collocations. Use concise Chinese definitions. level should mention common exams such as CET4/CET6/雅思/托福 when appropriate.',
+      'You are an English-Chinese learner dictionary. Return strict JSON with keys word, phonetic, pos, definition, level, sense, example, collocations, confusables. Use concise Chinese definitions. level should mention common exams such as CET4/CET6/雅思/托福 when appropriate. confusables is for easily confused similar-looking English words (形近词): for a single word, list 2-4 real English words with similar spelling that learners often mix up, one per line in the format "word（中文释义）：简短的拼写/词性/用法区别"; for multi-word phrases or when none are suitable, return an empty string. Do not repeat the queried word itself.',
     defaultUserPrompt: 'Word/phrase: {{word}}\nContext: {{context}}',
-    defaultVersion: 1,
+    defaultVersion: 2,
   },
   {
     key: 'sentence_explain',

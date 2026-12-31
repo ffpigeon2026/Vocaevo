@@ -61,6 +61,7 @@ export type ReaderWordDto = {
   id: string;
   lemma: string;
   definition: string | null;
+  confusables: string | null;
   phonetic: string | null;
   pos: string | null;
   status: string;
@@ -75,6 +76,7 @@ export type WordLookupDto = {
   phonetic: string;
   pos: string;
   definition: string;
+  confusables: string;
   level: string;
   sense: string;
   example: string;
@@ -171,6 +173,7 @@ export type NotebookWordDto = {
   phonetic: string | null;
   pos: string | null;
   definition: string | null;
+  confusables: string | null;
   level: string | null;
   status: string;
   userDefinition: string | null;

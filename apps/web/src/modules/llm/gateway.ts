@@ -22,6 +22,7 @@ export type WordLookup = {
   sense: string;
   example: string;
   collocations: string;
+  confusables: string;
   source: 'ai' | 'demo';
 };
 
@@ -62,6 +63,7 @@ const lookupSchema = z.object({
   sense: flexibleText(' '),
   example: flexibleText('\n'),
   collocations: flexibleText(' · '),
+  confusables: flexibleText('\n'),
 });
 
 const translateSchema = z.object({ translation: z.string().min(1) });
@@ -97,7 +99,10 @@ const knowledgeSchema = z.object({
     .min(1),
 });
 
-const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
+const LOCAL_DICT: Record<
+  string,
+  Omit<WordLookup, 'word' | 'source' | 'confusables'> & { confusables?: string }
+> = {
   rigid: {
     phonetic: '/ˈrɪdʒɪd/',
     pos: 'adj.',
@@ -106,6 +111,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“the brain becomes too rigid” 指大脑在童年之后变得过于僵化、不再灵活。',
     example: 'The rules were too rigid to allow any creativity.',
     collocations: 'rigid rules · rigid structure · become rigid',
+    confusables: 'rigid（僵硬的）vs ridged（有脊纹的）：拼写只差一个 e\nrigid vs rigor（严格）：词性不同',
   },
   acquisition: {
     phonetic: '/ˌækwɪˈzɪʃn/',
@@ -115,6 +121,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“second-language acquisition” 指二语习得研究领域，即研究人如何学会第二语言。',
     example: 'Language acquisition is fastest in early childhood.',
     collocations: 'language acquisition · information acquisition',
+    confusables: 'acquisition（习得；收购）vs accusation（指控）：拼写相近、词义不同\nacquisition vs requisition（征用）：词根相近',
   },
   plateau: {
     phonetic: '/ˈplætəʊ/',
@@ -124,6 +131,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“the plateau that arrives a few months in” 指学习几个月后出现的进步停滞期。',
     example: 'My progress hit a plateau after three months.',
     collocations: 'hit a plateau · reach a plateau',
+    confusables: 'plateau（高原；平台期）vs plate（盘子）：词尾不同\nplateau vs platter（大盘子）：词形相近',
   },
   immersion: {
     phonetic: '/ɪˈmɜːʃn/',
@@ -133,6 +141,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“Immersion helps” 指身处目标语言环境（沉浸式学习）有帮助。',
     example: 'Total immersion is not the only way to learn a language.',
     collocations: 'language immersion · total immersion',
+    confusables: 'immersion（沉浸）vs dimension（维度）：拼写相近\nimmersion vs submersion（浸没）：前缀不同',
   },
   deliberate: {
     phonetic: '/dɪˈlɪbərət/',
@@ -142,6 +151,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“deliberate practice” 指有目的、有反馈、针对弱点的刻意练习。',
     example: 'Deliberate practice matters more than raw hours.',
     collocations: 'deliberate practice · deliberate choice',
+    confusables: 'deliberate（刻意的）vs elaborate（详尽的）：前缀不同\ndeliberate vs liberate（解放）：拼写相近',
   },
   retention: {
     phonetic: '/rɪˈtenʃn/',
@@ -151,6 +161,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“Retention depends on using new vocabulary” 指词汇能否被记住、保持下来。',
     example: 'Spacing improves long-term retention.',
     collocations: 'vocabulary retention · memory retention',
+    confusables: 'retention（保持）vs detention（拘留）：前缀不同\nretention vs attention（注意）：拼写相近',
   },
   subtle: {
     phonetic: '/ˈsʌtl/',
@@ -160,6 +171,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“subtle differences in sound” 指语音中很细微的差别。',
     example: 'Learners often miss subtle differences in stress.',
     collocations: 'subtle difference · subtle change',
+    confusables: 'subtle（微妙的）vs shuttle（穿梭；航天飞机）：拼写相近\nsubtle vs supple（柔软的）：辅音不同',
   },
   awkward: {
     phonetic: '/ˈɔːkwəd/',
@@ -169,6 +181,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“It feels awkward at first” 表示一开始做某事会觉得别扭、不自然。',
     example: 'It felt awkward to record my own voice at first.',
     collocations: 'feel awkward · an awkward moment',
+    confusables: 'awkward（尴尬的）vs award（奖励）：拼写相近\naward vs reward（回报）：都有奖励之义',
   },
   resilience: {
     phonetic: '/rɪˈzɪliəns/',
@@ -178,6 +191,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“rewards resilience more than talent” 指长期坚持更奖励韧性而非天赋。',
     example: 'Learning a language takes resilience.',
     collocations: 'build resilience · show resilience',
+    confusables: 'resilience（韧性）vs resistance（抵抗）：拼写相近\nresilience vs resilient（有韧性的）：词性不同',
   },
   fluency: {
     phonetic: '/ˈfluːənsi/',
@@ -187,6 +201,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“fluency is not a straight line” 指流利度不是一条直线上升的路。',
     example: 'Fluency grows faster with daily practice.',
     collocations: 'language fluency · achieve fluency',
+    confusables: 'fluency（流利）vs frequency（频率）：拼写相近\nfluency vs affluent（富裕的）：词形相近',
   },
   odds: {
     phonetic: '/ɒdz/',
@@ -196,6 +211,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“the odds improve dramatically” 中 the odds 指成功的可能性、几率。',
     example: 'The odds of success improve with consistent practice.',
     collocations: 'the odds of · against all odds',
+    confusables: 'odds（几率）vs odd（奇怪的；奇数的）：单复数含义不同\nodds vs adds（增加，动词）：拼写相近',
   },
   discouraged: {
     phonetic: '/dɪsˈkʌrɪdʒd/',
@@ -205,6 +221,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“feel discouraged and quit” 指看不到进步时感到气馁、想放弃。',
     example: 'Don’t get discouraged by a slow week.',
     collocations: 'feel discouraged · be discouraged by',
+    confusables: 'discouraged（气馁的）vs encouraged（受鼓舞的）：前缀相反\ndiscouraged vs discourteous（无礼的）：拼写相近',
   },
   foolish: {
     phonetic: '/ˈfuːlɪʃ/',
@@ -214,6 +231,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“sound foolish” 指听起来很傻、可能出洋相。',
     example: 'You have to be willing to sound foolish when learning a language.',
     collocations: 'sound foolish · feel foolish',
+    confusables: 'foolish（愚蠢的）vs polish（抛光；润色）：拼写相近\nfoolish vs foolhardy（鲁莽的）：词义相近但程度更重',
   },
   compound: {
     phonetic: '/kəmˈpaʊnd/',
@@ -223,6 +241,7 @@ const LOCAL_DICT: Record<string, Omit<WordLookup, 'word' | 'source'>> = {
     sense: '“the results to compound” 指成果不断累积、互相放大。',
     example: 'Small daily improvements quickly compound.',
     collocations: 'compound the problem · compound interest',
+    confusables: 'compound（复合；加剧）vs component（组成部分）：词尾不同\ncompound vs compose（组成）：拼写相近',
   },
 };
 
@@ -471,7 +490,12 @@ export async function lookupWordDetailed(
   const result = await callChatJson(messages.system, messages.user, lookupSchema);
   if (result.ok) return { lookup: { ...result.data, word: clean, source: 'ai' }, failure: null };
   const local = LOCAL_DICT[clean.toLowerCase()];
-  if (local) return { lookup: { word: clean, ...local, source: 'demo' }, failure: result.failure };
+  if (local) {
+    return {
+      lookup: { word: clean, ...local, confusables: local.confusables ?? '', source: 'demo' },
+      failure: result.failure,
+    };
+  }
   return {
     lookup: {
       word: clean,
@@ -482,6 +506,7 @@ export async function lookupWordDetailed(
       sense: context ? `语境：${context.slice(0, 120)}` : '',
       example: '',
       collocations: '',
+      confusables: '',
       source: 'demo',
     },
     failure: result.failure,

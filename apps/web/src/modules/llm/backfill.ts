@@ -162,6 +162,7 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
         phonetic: string | null;
         pos: string | null;
         definition: string;
+        confusables: string | null;
         level: string;
       }> = [];
       for (const word of words) {
@@ -192,6 +193,7 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
           phonetic: lookup.phonetic.trim() || word.phonetic,
           pos: lookup.pos.trim() || word.pos,
           definition: lookup.definition.trim() || word.definition || lookup.definition,
+          confusables: lookup.confusables.trim() || null,
           level: lookup.level.trim() || '通用',
         });
       }
@@ -204,6 +206,7 @@ export async function runAiBackfillBatch(userId: string): Promise<AiBackfillBatc
                 phonetic: update.phonetic,
                 pos: update.pos,
                 definition: update.definition,
+                confusables: update.confusables,
                 level: update.level,
                 updatedAt: new Date(),
               })

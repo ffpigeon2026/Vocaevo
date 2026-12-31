@@ -114,7 +114,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     return data.words.filter((w) => {
       if (statusFilter !== 'all' && w.status !== statusFilter) return false;
       if (!q) return true;
-      return `${w.lemma} ${w.definition ?? ''} ${w.tags.map((t) => t.name).join(' ')}`.toLowerCase().includes(q);
+      return `${w.lemma} ${w.definition ?? ''} ${w.confusables ?? ''} ${w.tags.map((t) => t.name).join(' ')}`.toLowerCase().includes(q);
     });
   }, [data.words, statusFilter, wordQuery]);
 
@@ -791,6 +791,12 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 {word.sourceTitle ? <div className="small muted mt-8">来源：{word.sourceTitle}</div> : null}
                 {word.level ? <div className="small muted mt-8">单词等级：{word.level}</div> : null}
               </div>
+              {word.confusables ? (
+                <div className="modal-section">
+                  <div className="modal-section-title">易混形近词</div>
+                  <div className="word-preview-text">{word.confusables}</div>
+                </div>
+              ) : null}
               <div className="modal-section">
                 <TagRow
                   tags={word.tags}

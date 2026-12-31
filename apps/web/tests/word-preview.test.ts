@@ -54,6 +54,7 @@ describe('word preview before adding to lexicon', () => {
     expect(preview.existing).toBeNull();
     expect(preview.lookup).toMatchObject({ word: 'plateau', source: 'demo' });
     expect(preview.lookup?.definition).toContain('平台期');
+    expect(preview.lookup?.confusables).toContain('plate');
 
     const lexiconBefore = await ownerDb
       .select()
@@ -109,6 +110,7 @@ describe('word preview before adding to lexicon', () => {
       phonetic: '/prəʊb/',
       pos: 'n.',
       definition: 'AI 探测；探针',
+      confusables: 'prove（证明）vs probe（探针）：拼写相近',
       level: 'CET6',
       sense: '语境中的探测',
       example: 'The probe recovered.',
@@ -159,6 +161,7 @@ describe('word preview before adding to lexicon', () => {
       expect(second.lookup).toMatchObject({
         source: 'ai',
         definition: 'AI 探测；探针',
+        confusables: 'prove（证明）vs probe（探针）：拼写相近',
         level: 'CET6',
       });
 
@@ -183,6 +186,7 @@ describe('word preview before adding to lexicon', () => {
         id: savedDuringOutage.id,
         lemma: 'probe outage',
         definition: 'AI 探测；探针',
+        confusables: 'prove（证明）vs probe（探针）：拼写相近',
         level: 'CET6',
         status: 'learning',
       });

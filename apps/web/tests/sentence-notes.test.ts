@@ -4,7 +4,13 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as schema from '@/db/schema';
-import { cohesionItems, contents, sentenceItems, users } from '@/db/schema';
+import {
+  cohesionItems,
+  contents,
+  sentenceItems,
+  understandingItems,
+  users,
+} from '@/db/schema';
 import { withUserTx } from '@/db/tenant';
 import {
   addCohesion,
@@ -284,6 +290,17 @@ describe('sentence notes with second-level cohesions', () => {
     expect(saved?.explanation).toBe(explanation);
     expect(saved?.focus).toBe(focus);
     expect(saved?.focusText).toBe(focus);
+    const [understandingRow] = await ownerDb
+      .select()
+      .from(understandingItems)
+      .where(eq(understandingItems.sentenceId, created.id));
+    expect(understandingRow).toMatchObject({
+      sentenceId: created.id,
+      text,
+      focus,
+      focusText: focus,
+      explanation,
+    });
 
     const again = await addSentence(userA, {
       contentId: contentA,
@@ -309,11 +326,21 @@ describe('sentence notes with second-level cohesions', () => {
     expect(updated.focusText).toBe('saved from sentence understanding');
     const cleared = await updateSentence(userA, created.id, { explanation: '   ' });
     expect(cleared.explanation).toBeNull();
+    const [clearedUnderstanding] = await ownerDb
+      .select()
+      .from(understandingItems)
+      .where(eq(understandingItems.sentenceId, created.id));
+    expect(clearedUnderstanding?.explanation).toBeNull();
     await expect(
       updateSentence(userA, created.id, { explanation: 'x'.repeat(10001) }),
     ).rejects.toThrow('句子理解太长');
 
     await deleteSentence(userA, created.id);
+    const understandingAfterDelete = await ownerDb
+      .select()
+      .from(understandingItems)
+      .where(eq(understandingItems.sentenceId, created.id));
+    expect(understandingAfterDelete).toEqual([]);
   });
 
   it('stores focused tense analyses as independent notebook entries', async () => {
