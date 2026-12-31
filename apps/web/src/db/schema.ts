@@ -137,11 +137,11 @@ export const sentenceItems = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('sentences_user_idx').on(t.userId, t.createdAt)],
+  (t) => [index('sentence_items_user_idx').on(t.userId, t.createdAt)],
 );
 
 export const understandingItems = pgTable(
-  'understanding_items',
+  'sentence_understanding_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -159,14 +159,14 @@ export const understandingItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('understanding_items_user_idx').on(t.userId, t.createdAt),
-    index('understanding_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('understanding_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_understanding_items_user_idx').on(t.userId, t.createdAt),
+    index('sentence_understanding_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('sentence_understanding_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 
 export const cohesionItems = pgTable(
-  'cohesion_items',
+  'sentence_cohesion_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -183,14 +183,14 @@ export const cohesionItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('cohesions_user_idx').on(t.userId, t.createdAt),
-    index('cohesions_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('cohesions_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_cohesion_items_user_idx').on(t.userId, t.createdAt),
+    index('sentence_cohesion_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('sentence_cohesion_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 
 export const segmentationItems = pgTable(
-  'segmentation_items',
+  'sentence_segmentation_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -206,14 +206,14 @@ export const segmentationItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('segmentations_user_idx').on(t.userId, t.createdAt),
-    index('segmentations_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('segmentations_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_segmentation_items_user_idx').on(t.userId, t.createdAt),
+    index('sentence_segmentation_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('sentence_segmentation_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 
 export const tenseItems = pgTable(
-  'tense_items',
+  'sentence_tense_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -231,9 +231,9 @@ export const tenseItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('tense_items_user_idx').on(t.userId, t.createdAt),
-    index('tense_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('tense_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_tense_items_user_idx').on(t.userId, t.createdAt),
+    index('sentence_tense_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('sentence_tense_items_sentence_idx').on(t.userId, t.sentenceId),
   ],
 );
 
@@ -275,7 +275,7 @@ export const dictionaryItems = pgTable(
 );
 
 export const chunkItems = pgTable(
-  'chunk_items',
+  'sentence_chunk_items',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -294,10 +294,10 @@ export const chunkItems = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('chunk_items_user_idx').on(t.userId, t.createdAt),
-    index('chunk_items_content_idx').on(t.userId, t.contentId, t.createdAt),
-    index('chunk_items_sentence_idx').on(t.userId, t.sentenceId),
-    index('chunk_items_category_idx').on(t.userId, t.categoryId),
+    index('sentence_chunk_items_user_idx').on(t.userId, t.createdAt),
+    index('sentence_chunk_items_content_idx').on(t.userId, t.contentId, t.createdAt),
+    index('sentence_chunk_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('sentence_chunk_items_category_idx').on(t.userId, t.categoryId),
   ],
 );
 
