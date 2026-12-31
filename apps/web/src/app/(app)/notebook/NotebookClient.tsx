@@ -1,9 +1,9 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { clientFetch } from '@/components/client-fetch';
+import { Pagination } from '@/components/Pagination';
 import {
   SegmentationNoteModal,
   SentenceUnderstandingModal,
@@ -13,10 +13,21 @@ import { Markdown } from '@/components/Markdown';
 import { TagPicker } from '@/components/TagPicker';
 import { toast } from '@/components/toast';
 import type {
-  NotebookDataDto,
-  NotebookSegmentationDto,
+  NotebookCountsDto,
+  NotebookKnowledgeDto,
+  NotebookKnowledgePageDto,
+  NotebookSegmentationEntryDto,
+  NotebookSegmentationPageDto,
+  NotebookTenseAnalysisDto,
+  NotebookTensePageDto,
+  NotebookUnderstandingDetailDto,
+  NotebookUnderstandingPageDto,
+  NotebookWordDto,
+  NotebookWordPageDto,
   TagItemDto,
 } from '@/shared/dto';
+
+const PAGE_SIZE = 15;
 
 const STATUS_META: Record<string, { label: string; cls: string }> = {
   new: { label: '新词', cls: 'badge-outline' },
@@ -55,8 +66,19 @@ function TagRow({ tags, source, onEdit }: { tags: TagItemDto[]; source: 'ai' | '
   );
 }
 
-export function NotebookClient({ data }: { data: NotebookDataDto }) {
-  const router = useRouter();
+export function NotebookClient({
+  initialWords,
+  initialUnderstandings,
+  initialSegmentations,
+  initialTense,
+  initialKnowledge,
+}: {
+  initialWords: NotebookWordPageDto;
+  initialUnderstandings: NotebookUnderstandingPageDto;
+  initialSegmentations: NotebookSegmentationPageDto;
+  initialTense: NotebookTensePageDto;
+  initialKnowledge: NotebookKnowledgePageDto;
+}) {
   const [tab, setTab] = useState<'words' | 'sentences' | 'knowledge'>('words');
   const [wordQuery, setWordQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -66,105 +88,264 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
   >('sentences');
   const [knowledgeQuery, setKnowledgeQuery] = useState('');
   const [knowledgeTagFilter, setKnowledgeTagFilter] = useState('all');
-  const [wordId, setWordId] = useState<string | null>(null);
-  const [understandingViewId, setUnderstandingViewId] = useState<string | null>(null);
-  const [segmentationViewId, setSegmentationViewId] = useState<string | null>(null);
-  const [tenseViewId, setTenseViewId] = useState<string | null>(null);
-  const [knowledgeId, setKnowledgeId] = useState<string | null>(null);
+
+  const [wordsData, setWordsData] = useState(initialWords);
+  const [understandingsData, setUnderstandingsData] = useState(initialUnderstandings);
+  const [segmentationsData, setSegmentationsData] = useState(initialSegmentations);
+  const [tenseData, setTenseData] = useState(initialTense);
+  const [knowledgeData, setKnowledgeData] = useState(initialKnowledge);
+  const [counts, setCounts] = useState<NotebookCountsDto>(initialWords.counts);
+  const [wordPage, setWordPage] = useState(1);
+  const [understandingPage, setUnderstandingPage] = useState(1);
+  const [segmentationPage, setSegmentationPage] = useState(1);
+  const [tensePage, setTensePage] = useState(1);
+  const [knowledgePage, setKnowledgePage] = useState(1);
+  const [loadingWords, setLoadingWords] = useState(false);
+  const [loadingUnderstandings, setLoadingUnderstandings] = useState(false);
+  const [loadingSegmentations, setLoadingSegmentations] = useState(false);
+  const [loadingTense, setLoadingTense] = useState(false);
+  const [loadingKnowledge, setLoadingKnowledge] = useState(false);
+
+  const [wordView, setWordView] = useState<NotebookWordDto | null>(null);
+  const [understandingView, setUnderstandingView] =
+    useState<NotebookUnderstandingDetailDto | null>(null);
+  const [segmentationView, setSegmentationView] =
+    useState<NotebookSegmentationEntryDto | null>(null);
+  const [tenseView, setTenseView] = useState<NotebookTenseAnalysisDto | null>(null);
+  const [knowledgeView, setKnowledgeView] = useState<NotebookKnowledgeDto | null>(null);
   const [picker, setPicker] = useState<PickerTarget>(null);
   const [savingStatus, setSavingStatus] = useState(false);
 
-  const word = data.words.find((w) => w.id === wordId) ?? null;
-  const knowledge = data.knowledge.find((k) => k.id === knowledgeId) ?? null;
+  const loadWords = useCallback(async (page: number, status: string, query: string) => {
+    setLoadingWords(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        status,
+        q: query,
+      });
+      const data = await clientFetch<NotebookWordPageDto>(
+        `/api/notebook/words?${params.toString()}`,
+      );
+      setWordsData(data);
+      setCounts(data.counts);
+      if (data.page !== page) setWordPage(data.page);
+      return data;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载词条失败', 'warn');
+      return null;
+    } finally {
+      setLoadingWords(false);
+    }
+  }, []);
 
-  const segmentationEntries = useMemo(
-    () =>
-      data.sentences.flatMap((parent) =>
-        parent.segmentations.map((segmentation) => ({ segmentation, parent })),
-      ),
-    [data.sentences],
-  );
-  const segmentationView =
-    segmentationEntries.find(({ segmentation }) => segmentation.id === segmentationViewId) ??
-    null;
-  const tenseView = data.tenseAnalyses.find((item) => item.id === tenseViewId) ?? null;
-  const understandingView =
-    data.understandings.find((item) => item.id === understandingViewId) ?? null;
-  const understandingSiblings = understandingView
-    ? (data.sentences.find((s) => s.id === understandingView.sentenceId)?.understandings ?? [])
-    : [];
+  const loadUnderstandings = useCallback(async (page: number, query: string) => {
+    setLoadingUnderstandings(true);
+    try {
+      const params = new URLSearchParams({
+        category: 'sentences',
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        q: query,
+      });
+      const data = await clientFetch<NotebookUnderstandingPageDto>(
+        `/api/notebook/sentences?${params.toString()}`,
+      );
+      setUnderstandingsData(data);
+      setCounts(data.counts);
+      if (data.page !== page) setUnderstandingPage(data.page);
+      return data;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载句子理解失败', 'warn');
+      return null;
+    } finally {
+      setLoadingUnderstandings(false);
+    }
+  }, []);
 
-  const filteredWords = useMemo(() => {
-    const q = wordQuery.trim().toLowerCase();
-    return data.words.filter((w) => {
-      if (statusFilter !== 'all' && w.status !== statusFilter) return false;
-      if (!q) return true;
-      return `${w.lemma} ${w.definition ?? ''} ${w.confusables ?? ''} ${w.tags.map((t) => t.name).join(' ')}`.toLowerCase().includes(q);
-    });
-  }, [data.words, statusFilter, wordQuery]);
+  const loadSegmentations = useCallback(async (page: number, query: string) => {
+    setLoadingSegmentations(true);
+    try {
+      const params = new URLSearchParams({
+        category: 'segmentations',
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        q: query,
+      });
+      const data = await clientFetch<NotebookSegmentationPageDto>(
+        `/api/notebook/sentences?${params.toString()}`,
+      );
+      setSegmentationsData(data);
+      setCounts(data.counts);
+      if (data.page !== page) setSegmentationPage(data.page);
+      return data;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载断句失败', 'warn');
+      return null;
+    } finally {
+      setLoadingSegmentations(false);
+    }
+  }, []);
 
-  const filteredUnderstandings = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return data.understandings;
-    return data.understandings.filter((item) =>
-      `${item.text} ${item.translation ?? ''} ${item.focus} ${item.category ?? ''} ${item.explanation ?? ''} ${item.sourceTitle ?? ''} ${item.tags.map((tag) => tag.name).join(' ')}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [data.understandings, sentenceQuery]);
+  const loadTense = useCallback(async (page: number, query: string) => {
+    setLoadingTense(true);
+    try {
+      const params = new URLSearchParams({
+        category: 'tense',
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        q: query,
+      });
+      const data = await clientFetch<NotebookTensePageDto>(
+        `/api/notebook/sentences?${params.toString()}`,
+      );
+      setTenseData(data);
+      setCounts(data.counts);
+      if (data.page !== page) setTensePage(data.page);
+      return data;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载时态分析失败', 'warn');
+      return null;
+    } finally {
+      setLoadingTense(false);
+    }
+  }, []);
 
-  const filteredSegmentationEntries = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    return segmentationEntries.filter(({ segmentation, parent }) => {
-      if (!q) return true;
-      return `${segmentation.text} ${segmentation.parts.join(' ')} ${segmentation.context ?? ''} ${parent.text} ${segmentation.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [segmentationEntries, sentenceQuery]);
+  const loadKnowledge = useCallback(async (page: number, query: string, tagId: string) => {
+    setLoadingKnowledge(true);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        q: query,
+      });
+      if (tagId && tagId !== 'all') params.set('tagId', tagId);
+      const data = await clientFetch<NotebookKnowledgePageDto>(
+        `/api/notebook/knowledge?${params.toString()}`,
+      );
+      setKnowledgeData(data);
+      setCounts(data.counts);
+      if (data.page !== page) setKnowledgePage(data.page);
+      return data;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载小知识失败', 'warn');
+      return null;
+    } finally {
+      setLoadingKnowledge(false);
+    }
+  }, []);
 
-  const filteredTenseEntries = useMemo(() => {
-    const q = sentenceQuery.trim().toLowerCase();
-    if (!q) return data.tenseAnalyses;
-    return data.tenseAnalyses.filter((item) =>
-      `${item.text} ${item.focus} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
-        .toLowerCase()
-        .includes(q),
-    );
-  }, [data.tenseAnalyses, sentenceQuery]);
+  const wordsMounted = useRef(false);
+  useEffect(() => {
+    if (!wordsMounted.current) {
+      wordsMounted.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadWords(wordPage, statusFilter, wordQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [wordPage, statusFilter, wordQuery, loadWords]);
 
-  const knowledgeTags = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const k of data.knowledge) for (const t of k.tags) map.set(t.id, t.name);
-    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
-  }, [data.knowledge]);
+  const knowledgeMounted = useRef(false);
+  useEffect(() => {
+    if (!knowledgeMounted.current) {
+      knowledgeMounted.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadKnowledge(knowledgePage, knowledgeQuery, knowledgeTagFilter);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [knowledgePage, knowledgeQuery, knowledgeTagFilter, loadKnowledge]);
 
-  const filteredKnowledge = useMemo(() => {
-    const q = knowledgeQuery.trim().toLowerCase();
-    return data.knowledge.filter((k) => {
-      if (knowledgeTagFilter !== 'all' && !k.tags.some((t) => t.id === knowledgeTagFilter)) return false;
-      if (!q) return true;
-      return `${k.content} ${k.quote ?? ''} ${k.supplement ?? ''} ${k.source} ${k.aiOptions.join(' ')}`.toLowerCase().includes(q);
-    });
-  }, [data.knowledge, knowledgeQuery, knowledgeTagFilter]);
+  const understandingMounted = useRef(false);
+  useEffect(() => {
+    if (sentenceCategory !== 'sentences') return;
+    if (!understandingMounted.current) {
+      understandingMounted.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      void loadUnderstandings(understandingPage, sentenceQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [sentenceCategory, understandingPage, sentenceQuery, loadUnderstandings]);
+
+  useEffect(() => {
+    if (sentenceCategory !== 'segmentations') return;
+    const timer = setTimeout(() => {
+      void loadSegmentations(segmentationPage, sentenceQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [sentenceCategory, segmentationPage, sentenceQuery, loadSegmentations]);
+
+  useEffect(() => {
+    if (sentenceCategory !== 'tense') return;
+    const timer = setTimeout(() => {
+      void loadTense(tensePage, sentenceQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [sentenceCategory, tensePage, sentenceQuery, loadTense]);
+
+  async function refreshAll() {
+    await Promise.all([
+      loadWords(wordPage, statusFilter, wordQuery),
+      loadUnderstandings(understandingPage, sentenceQuery),
+      loadSegmentations(segmentationPage, sentenceQuery),
+      loadTense(tensePage, sentenceQuery),
+      loadKnowledge(knowledgePage, knowledgeQuery, knowledgeTagFilter),
+    ]);
+  }
 
   async function saveTagSelection(ids: string[]) {
     if (!picker) return;
-    await clientFetch(`/api/materials/${picker.kind}/${picker.id}/tags`, {
+    const target = picker;
+    await clientFetch(`/api/materials/${target.kind}/${target.id}/tags`, {
       method: 'PATCH',
       body: JSON.stringify({ tagIds: ids }),
     });
     toast('已保存标签');
-    router.refresh();
+    if (target.kind === 'word') {
+      const data = await loadWords(wordPage, statusFilter, wordQuery);
+      if (data && wordView) {
+        setWordView(data.items.find((item) => item.id === wordView.id) ?? wordView);
+      }
+    } else if (target.kind === 'knowledge') {
+      const data = await loadKnowledge(knowledgePage, knowledgeQuery, knowledgeTagFilter);
+      if (data && knowledgeView) {
+        setKnowledgeView(data.items.find((item) => item.id === knowledgeView.id) ?? knowledgeView);
+      }
+    } else if (target.kind === 'segmentation') {
+      const data = await loadSegmentations(segmentationPage, sentenceQuery);
+      if (data && segmentationView) {
+        setSegmentationView(
+          data.items.find((item) => item.id === segmentationView.id) ?? segmentationView,
+        );
+      }
+    } else if (target.kind === 'tense') {
+      const data = await loadTense(tensePage, sentenceQuery);
+      if (data && tenseView) {
+        setTenseView(data.items.find((item) => item.id === tenseView.id) ?? tenseView);
+      }
+    }
   }
 
   async function setWordStatus(next: string) {
-    if (!word) return;
+    if (!wordView) return;
     setSavingStatus(true);
     try {
-      await clientFetch(`/api/words/${word.id}`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+      await clientFetch(`/api/words/${wordView.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: next }),
+      });
       toast('已更新词条状态');
-      router.refresh();
+      setWordView((current) => (current ? { ...current, status: next } : current));
+      const data = await loadWords(wordPage, statusFilter, wordQuery);
+      if (data) {
+        setWordView(data.items.find((item) => item.id === wordView.id) ?? wordView);
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : '更新失败', 'warn');
     } finally {
@@ -172,20 +353,31 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     }
   }
 
-  function openWord(id: string) {
-    setWordId(id);
+  function openWord(item: NotebookWordDto) {
+    setWordView(item);
   }
 
   function closeWord() {
-    setWordId(null);
+    setWordView(null);
   }
 
-  function openKnowledgeItem(id: string) {
-    setKnowledgeId(id);
+  function openKnowledgeItem(item: NotebookKnowledgeDto) {
+    setKnowledgeView(item);
   }
 
   function closeKnowledgeItem() {
-    setKnowledgeId(null);
+    setKnowledgeView(null);
+  }
+
+  async function openUnderstanding(id: string) {
+    try {
+      const data = await clientFetch<NotebookUnderstandingDetailDto>(
+        `/api/understandings/${id}`,
+      );
+      setUnderstandingView(data);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '加载句子理解失败', 'warn');
+    }
   }
 
   async function saveUnderstandingNote(
@@ -202,20 +394,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       body: JSON.stringify(input),
     });
     toast('已保存句子理解');
-    router.refresh();
+    await loadUnderstandings(understandingPage, sentenceQuery);
   }
 
   async function deleteUnderstandingNote(id: string) {
     await clientFetch(`/api/understandings/${id}`, { method: 'DELETE' });
-    setUnderstandingViewId(null);
+    setUnderstandingView(null);
     toast('已删除句子理解');
-    router.refresh();
+    await loadUnderstandings(understandingPage, sentenceQuery);
   }
 
-  async function deleteSegmentationForSentence(segmentation: NotebookSegmentationDto) {
+  async function deleteSegmentationForSentence(segmentation: NotebookSegmentationEntryDto) {
     await clientFetch(`/api/segmentations/${segmentation.id}`, { method: 'DELETE' });
+    setSegmentationView(null);
     toast('已删除断句');
-    router.refresh();
+    await loadSegmentations(segmentationPage, sentenceQuery);
   }
 
   async function saveTenseNote(
@@ -227,14 +420,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
       body: JSON.stringify(input),
     });
     toast('已保存时态分析');
-    router.refresh();
+    const data = await loadTense(tensePage, sentenceQuery);
+    if (data && tenseView) {
+      setTenseView(data.items.find((item) => item.id === tenseView.id) ?? tenseView);
+    }
   }
 
   async function deleteTenseNote(id: string) {
     await clientFetch(`/api/tense-analyses/${id}`, { method: 'DELETE' });
-    setTenseViewId(null);
+    setTenseView(null);
     toast('已删除时态分析');
-    router.refresh();
+    await loadTense(tensePage, sentenceQuery);
+  }
+
+  async function refreshAfterTagChange() {
+    await refreshAll();
   }
 
   return (
@@ -248,13 +448,13 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
       <div className="tabs mb-16">
         <button type="button" className={`tab${tab === 'words' ? ' active' : ''}`} onClick={() => setTab('words')}>
-          词条 <span className="badge">{data.words.length}</span>
+          词条 <span className="badge">{counts.words}</span>
         </button>
         <button type="button" className={`tab${tab === 'sentences' ? ' active' : ''}`} onClick={() => setTab('sentences')}>
-          句子 <span className="badge">{data.sentences.length}</span>
+          句子 <span className="badge">{counts.sentences}</span>
         </button>
         <button type="button" className={`tab${tab === 'knowledge' ? ' active' : ''}`} onClick={() => setTab('knowledge')}>
-          小知识 <span className="badge">{data.knowledge.length}</span>
+          小知识 <span className="badge">{counts.knowledge}</span>
         </button>
       </div>
 
@@ -269,14 +469,14 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 ['mastered', '已掌握'],
                 ['ignored', '已忽略'],
               ] as const).map(([key, label]) => (
-                <button key={key} type="button" className={`tab${statusFilter === key ? ' active' : ''}`} onClick={() => setStatusFilter(key)}>
+                <button key={key} type="button" className={`tab${statusFilter === key ? ' active' : ''}`} onClick={() => { setStatusFilter(key); setWordPage(1); }}>
                   {label}
                 </button>
               ))}
             </div>
             <div className="search-box" style={{ width: 260 }}>
               <Search size={14} />
-              <input className="input" type="search" placeholder="搜索词条、词义或标签…" value={wordQuery} onChange={(e) => setWordQuery(e.target.value)} />
+              <input className="input" type="search" placeholder="搜索词条、词义或标签…" value={wordQuery} onChange={(e) => { setWordQuery(e.target.value); setWordPage(1); }} />
             </div>
           </div>
           <div className="table-wrap">
@@ -292,10 +492,10 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 </tr>
               </thead>
               <tbody>
-                {filteredWords.map((w) => {
+                {wordsData.items.map((w) => {
                   const st = STATUS_META[w.status] ?? STATUS_META.learning!;
                   return (
-                    <tr key={w.id} className="lex-item" tabIndex={0} onClick={() => openWord(w.id)} onKeyDown={(e) => { if (e.key === 'Enter') openWord(w.id); }}>
+                    <tr key={w.id} className="lex-item" tabIndex={0} onClick={() => openWord(w)} onKeyDown={(e) => { if (e.key === 'Enter') openWord(w); }}>
                       <td>
                         <div className="cell-main">{w.lemma}</div>
                         <div className="cell-sub">{w.phonetic || '—'} · {w.pos || '—'}</div>
@@ -318,8 +518,20 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               </tbody>
             </table>
           </div>
-          {filteredWords.length === 0 ? (
-            <div className="lib-empty">暂无内容</div>
+          {wordsData.items.length === 0 ? (
+            <div className="lib-empty">
+              {wordQuery.trim() || statusFilter !== 'all' ? '没有符合条件的内容' : '暂无内容'}
+            </div>
+          ) : null}
+          {wordsData.total > 0 ? (
+            <Pagination
+              page={wordsData.page}
+              totalPages={wordsData.totalPages}
+              total={wordsData.total}
+              pageSize={wordsData.pageSize}
+              loading={loadingWords}
+              onPageChange={setWordPage}
+            />
           ) : null}
         </section>
       ) : null}
@@ -333,21 +545,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                 className={`tab${sentenceCategory === 'sentences' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('sentences')}
               >
-                句子理解 <span className="badge">{data.understandings.length}</span>
+                句子理解 <span className="badge">{counts.understandings}</span>
               </button>
               <button
                 type="button"
                 className={`tab${sentenceCategory === 'segmentations' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('segmentations')}
               >
-                断句 <span className="badge">{segmentationEntries.length}</span>
+                断句 <span className="badge">{counts.segmentations}</span>
               </button>
               <button
                 type="button"
                 className={`tab${sentenceCategory === 'tense' ? ' active' : ''}`}
                 onClick={() => setSentenceCategory('tense')}
               >
-                时态分析 <span className="badge">{data.tenseAnalyses.length}</span>
+                时态分析 <span className="badge">{counts.tense}</span>
               </button>
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 280 }}>
@@ -363,23 +575,29 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                         : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
-                onChange={(e) => setSentenceQuery(e.target.value)}
+                onChange={(e) => {
+                  setSentenceQuery(e.target.value);
+                  setUnderstandingPage(1);
+                  setSegmentationPage(1);
+                  setTensePage(1);
+                }}
               />
             </div>
           </div>
 
           {sentenceCategory === 'sentences' ? (
-            data.understandings.length === 0 ? (
-              <div className="card card-pad lib-empty">暂无内容</div>
-            ) : filteredUnderstandings.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的内容</div>
-            ) : (
-              <div className="col gap-12">
-                {filteredUnderstandings.map((item) => (
+            <>
+              {understandingsData.items.length === 0 ? (
+                <div className="card card-pad lib-empty">
+                  {sentenceQuery.trim() ? '没有符合条件的内容' : '暂无内容'}
+                </div>
+              ) : (
+                <div className="col gap-12">
+                {understandingsData.items.map((item) => (
                   <article
                     key={item.id}
                     className="card card-pad sentence-note-card sentence-child-card"
-                    onClick={() => setUnderstandingViewId(item.id)}
+                    onClick={() => void openUnderstanding(item.id)}
                   >
                     <div className="sentence-note-quote">{item.text}</div>
                     {item.translation ? (
@@ -410,23 +628,33 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     </div>
                   </article>
                 ))}
-              </div>
-            )
+                </div>
+              )}
+              {understandingsData.total > 0 ? (
+                <Pagination
+                  page={understandingsData.page}
+                  totalPages={understandingsData.totalPages}
+                  total={understandingsData.total}
+                  pageSize={understandingsData.pageSize}
+                  loading={loadingUnderstandings}
+                  onPageChange={setUnderstandingPage}
+                />
+              ) : null}
+            </>
           ) : null}
           {sentenceCategory === 'segmentations' ? (
-            segmentationEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">
-                暂无内容
-              </div>
-            ) : filteredSegmentationEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的内容</div>
-            ) : (
-              <div className="col gap-12">
-                {filteredSegmentationEntries.map(({ segmentation, parent }) => (
+            <>
+              {segmentationsData.items.length === 0 ? (
+                <div className="card card-pad lib-empty">
+                  {sentenceQuery.trim() ? '没有符合条件的内容' : '暂无内容'}
+                </div>
+              ) : (
+                <div className="col gap-12">
+                {segmentationsData.items.map((segmentation) => (
                   <article
                     key={segmentation.id}
                     className="card card-pad segmentation-card sentence-child-card"
-                    onClick={() => setSegmentationViewId(segmentation.id)}
+                    onClick={() => setSegmentationView(segmentation)}
                   >
                     <div className="segmentation-card-text">
                       {segmentation.parts.length
@@ -442,7 +670,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                           ))
                         : segmentation.text}
                     </div>
-                    <div className="sentence-parent-line">所属句子：“{parent.text}”</div>
+                    <div className="sentence-parent-line">所属句子：“{segmentation.parentText}”</div>
                     <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                       <span className="badge badge-outline">断句</span>
                       <span className="small muted">{segmentation.sourceTitle ?? '来源未知'}</span>
@@ -452,21 +680,33 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     </div>
                   </article>
                 ))}
-              </div>
-            )
+                </div>
+              )}
+              {segmentationsData.total > 0 ? (
+                <Pagination
+                  page={segmentationsData.page}
+                  totalPages={segmentationsData.totalPages}
+                  total={segmentationsData.total}
+                  pageSize={segmentationsData.pageSize}
+                  loading={loadingSegmentations}
+                  onPageChange={setSegmentationPage}
+                />
+              ) : null}
+            </>
           ) : null}
           {sentenceCategory === 'tense' ? (
-            data.tenseAnalyses.length === 0 ? (
-              <div className="card card-pad lib-empty">暂无内容</div>
-            ) : filteredTenseEntries.length === 0 ? (
-              <div className="card card-pad lib-empty">没有符合条件的内容</div>
-            ) : (
-              <div className="col gap-12">
-                {filteredTenseEntries.map((item) => (
+            <>
+              {tenseData.items.length === 0 ? (
+                <div className="card card-pad lib-empty">
+                  {sentenceQuery.trim() ? '没有符合条件的内容' : '暂无内容'}
+                </div>
+              ) : (
+                <div className="col gap-12">
+                {tenseData.items.map((item) => (
                   <article
                     key={item.id}
                     className="card card-pad sentence-child-card"
-                    onClick={() => setTenseViewId(item.id)}
+                    onClick={() => setTenseView(item)}
                   >
                     <div className="sentence-note-quote">{item.text}</div>
                     {item.focus ? (
@@ -488,8 +728,19 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     </div>
                   </article>
                 ))}
-              </div>
-            )
+                </div>
+              )}
+              {tenseData.total > 0 ? (
+                <Pagination
+                  page={tenseData.page}
+                  totalPages={tenseData.totalPages}
+                  total={tenseData.total}
+                  pageSize={tenseData.pageSize}
+                  loading={loadingTense}
+                  onPageChange={setTensePage}
+                />
+              ) : null}
+            </>
           ) : null}
         </section>
       ) : null}
@@ -498,22 +749,24 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         <section>
           <div className="row wrap gap-8" style={{ marginBottom: 12, alignItems: 'center' }}>
             <div className="row wrap gap-6">
-              <button type="button" className={`chip${knowledgeTagFilter === 'all' ? ' active' : ''}`} onClick={() => setKnowledgeTagFilter('all')}>全部</button>
-              {knowledgeTags.map((t) => (
-                <button key={t.id} type="button" className={`chip${knowledgeTagFilter === t.id ? ' active' : ''}`} onClick={() => setKnowledgeTagFilter(t.id)}>{t.name}</button>
+              <button type="button" className={`chip${knowledgeTagFilter === 'all' ? ' active' : ''}`} onClick={() => { setKnowledgeTagFilter('all'); setKnowledgePage(1); }}>全部</button>
+              {knowledgeData.tags.map((t) => (
+                <button key={t.id} type="button" className={`chip${knowledgeTagFilter === t.id ? ' active' : ''}`} onClick={() => { setKnowledgeTagFilter(t.id); setKnowledgePage(1); }}>{t.name}</button>
               ))}
             </div>
             <div className="search-box" style={{ marginLeft: 'auto', width: 240 }}>
               <Search size={14} />
-              <input className="input" type="search" placeholder="搜索小知识…" value={knowledgeQuery} onChange={(e) => setKnowledgeQuery(e.target.value)} />
+              <input className="input" type="search" placeholder="搜索小知识…" value={knowledgeQuery} onChange={(e) => { setKnowledgeQuery(e.target.value); setKnowledgePage(1); }} />
             </div>
           </div>
-          {filteredKnowledge.length === 0 ? (
-            <div className="card card-pad lib-empty">暂无内容</div>
+          {knowledgeData.items.length === 0 ? (
+            <div className="card card-pad lib-empty">
+              {knowledgeQuery.trim() || knowledgeTagFilter !== 'all' ? '没有符合条件的内容' : '暂无内容'}
+            </div>
           ) : (
             <div className="col gap-12">
-              {filteredKnowledge.map((k) => (
-                <article key={k.id} className="card card-pad knowledge-card" onClick={() => openKnowledgeItem(k.id)}>
+              {knowledgeData.items.map((k) => (
+                <article key={k.id} className="card card-pad knowledge-card" onClick={() => openKnowledgeItem(k)}>
                   <div className="kb-head" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                     {k.aiOptions.map((opt) => (
                       <span className="badge badge-outline" key={opt}>{opt}</span>
@@ -533,11 +786,21 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               ))}
             </div>
           )}
+          {knowledgeData.total > 0 ? (
+            <Pagination
+              page={knowledgeData.page}
+              totalPages={knowledgeData.totalPages}
+              total={knowledgeData.total}
+              pageSize={knowledgeData.pageSize}
+              loading={loadingKnowledge}
+              onPageChange={setKnowledgePage}
+            />
+          ) : null}
         </section>
       ) : null}
 
       {/* Word modal */}
-      {word ? (
+      {wordView ? (
         <div
           className="modal-backdrop"
           role="dialog"
@@ -557,33 +820,33 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               <div className="word-modal-head">
                 <div className="grow">
                   <div className="word-title-row">
-                    <span className="word-modal-word">{word.lemma}</span>
-                    <span className="badge badge-outline word-encounter-badge">遇见 {word.encounterCount} 次</span>
+                    <span className="word-modal-word">{wordView.lemma}</span>
+                    <span className="badge badge-outline word-encounter-badge">遇见 {wordView.encounterCount} 次</span>
                   </div>
-                  <div className="word-modal-phon">{word.phonetic || '（短语无音标）'} · {word.pos || '—'}</div>
+                  <div className="word-modal-phon">{wordView.phonetic || '（短语无音标）'} · {wordView.pos || '—'}</div>
                 </div>
-                <span className={`badge ${(STATUS_META[word.status] ?? STATUS_META.learning!).cls}`}>
-                  {(STATUS_META[word.status] ?? STATUS_META.learning!).label}
+                <span className={`badge ${(STATUS_META[wordView.status] ?? STATUS_META.learning!).cls}`}>
+                  {(STATUS_META[wordView.status] ?? STATUS_META.learning!).label}
                 </span>
               </div>
               <div className="modal-section">
                 <div className="modal-section-title">词义</div>
-                <div className="modal-def">{word.userDefinition || word.definition || '待 AI 释义'}</div>
-                {word.context ? <div className="small muted mt-8" style={{ lineHeight: 1.7 }}>语境：{word.context}</div> : null}
-                {word.sourceTitle ? <div className="small muted mt-8">来源：{word.sourceTitle}</div> : null}
-                {word.level ? <div className="small muted mt-8">单词等级：{word.level}</div> : null}
+                <div className="modal-def">{wordView.userDefinition || wordView.definition || '待 AI 释义'}</div>
+                {wordView.context ? <div className="small muted mt-8" style={{ lineHeight: 1.7 }}>语境：{wordView.context}</div> : null}
+                {wordView.sourceTitle ? <div className="small muted mt-8">来源：{wordView.sourceTitle}</div> : null}
+                {wordView.level ? <div className="small muted mt-8">单词等级：{wordView.level}</div> : null}
               </div>
-              {word.confusables ? (
+              {wordView.confusables ? (
                 <div className="modal-section">
                   <div className="modal-section-title">易混形近词</div>
-                  <div className="word-preview-text">{word.confusables}</div>
+                  <div className="word-preview-text">{wordView.confusables}</div>
                 </div>
               ) : null}
               <div className="modal-section">
                 <TagRow
-                  tags={word.tags}
-                  source={word.tagSource}
-                  onEdit={() => setPicker({ kind: 'word', id: word.id, title: '为词条选择标签', selectedIds: word.tags.map((t) => t.id) })}
+                  tags={wordView.tags}
+                  source={wordView.tagSource}
+                  onEdit={() => setPicker({ kind: 'word', id: wordView.id, title: '为词条选择标签', selectedIds: wordView.tags.map((t) => t.id) })}
                 />
               </div>
               <div className="modal-section">
@@ -597,11 +860,11 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                     <button
                       key={key}
                       type="button"
-                      className={`btn btn-sm ${word.status === key ? 'btn-primary' : 'btn-ghost'}`}
+                      className={`btn btn-sm ${wordView.status === key ? 'btn-primary' : 'btn-ghost'}`}
                       disabled={savingStatus}
                       onClick={() => setWordStatus(key)}
                     >
-                      {word.status === key ? '✓ ' : ''}{label}
+                      {wordView.status === key ? '✓ ' : ''}{label}
                     </button>
                   ))}
                 </div>
@@ -613,18 +876,18 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
       {understandingView ? (
         <SentenceUnderstandingModal
-          key={`${understandingView.sentenceId}-${understandingView.id}`}
+          key={`${understandingView.item.sentenceId}-${understandingView.item.id}`}
           mode="view"
-          sentence={understandingView.text}
-          initialFocus={understandingView.focus}
-          initialFocusText={understandingView.focusText ?? ''}
-          initialTranslation={understandingView.translation ?? ''}
-          initialExplanation={understandingView.explanation ?? ''}
-          initialCategory={understandingView.category ?? null}
-          items={understandingSiblings}
-          onSelectItem={(itemId) => setUnderstandingViewId(itemId)}
+          sentence={understandingView.item.text}
+          initialFocus={understandingView.item.focus}
+          initialFocusText={understandingView.item.focusText ?? ''}
+          initialTranslation={understandingView.item.translation ?? ''}
+          initialExplanation={understandingView.item.explanation ?? ''}
+          initialCategory={understandingView.item.category ?? null}
+          items={understandingView.siblings}
+          onSelectItem={(itemId) => { const sibling = understandingView.siblings.find((item) => item.id === itemId); if (sibling) setUnderstandingView({ ...understandingView, item: sibling }); }}
           onSave={async (draft) => {
-            await saveUnderstandingNote(understandingView.id, {
+            await saveUnderstandingNote(understandingView.item.id, {
               translation: draft.translation || null,
               explanation: draft.explanation || null,
               focus: draft.focus,
@@ -632,23 +895,22 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             });
           }}
           onDelete={async () => {
-            await deleteUnderstandingNote(understandingView.id);
+            await deleteUnderstandingNote(understandingView.item.id);
           }}
           deleteLabel="删除句子理解"
-          onClose={() => setUnderstandingViewId(null)}
+          onClose={() => setUnderstandingView(null)}
         />
       ) : null}
 
       {segmentationView ? (
         <SegmentationNoteModal
           mode="view"
-          sentence={segmentationView.segmentation.text}
-          parts={segmentationView.segmentation.parts}
+          sentence={segmentationView.text}
+          parts={segmentationView.parts}
           onDelete={async () => {
-            await deleteSegmentationForSentence(segmentationView.segmentation);
-            setSegmentationViewId(null);
+            await deleteSegmentationForSentence(segmentationView);
           }}
-          onClose={() => setSegmentationViewId(null)}
+          onClose={() => setSegmentationView(null)}
         />
       ) : null}
 
@@ -670,12 +932,12 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
               selectedIds: tenseView.tags.map((t) => t.id),
             })
           }
-          onClose={() => setTenseViewId(null)}
+          onClose={() => setTenseView(null)}
         />
       ) : null}
 
       {/* Knowledge modal */}
-      {knowledge ? (
+      {knowledgeView ? (
         <div
           className="modal-backdrop"
           role="dialog"
@@ -693,34 +955,34 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
             </div>
             <div className="modal-body">
               <div className="row wrap gap-6" style={{ marginBottom: 10 }}>
-                {knowledge.aiOptions.map((opt) => (
+                {knowledgeView.aiOptions.map((opt) => (
                   <span className="badge badge-outline" key={opt}>{opt}</span>
                 ))}
                 <span className="badge badge-ai">AI 已生成</span>
-                <span className="small muted">{knowledge.source}</span>
+                <span className="small muted">{knowledgeView.source}</span>
               </div>
-              {knowledge.aiBlocks.map((b, idx) => (
+              {knowledgeView.aiBlocks.map((b, idx) => (
                 <div className="kb-view-block" key={`${b.type}-${idx}`}>
                   <div className="k">{b.type} <span className="badge badge-ai">AI</span></div>
                   <div>{b.text}</div>
                 </div>
               ))}
-              {knowledge.supplement ? (
+              {knowledgeView.supplement ? (
                 <div className="kb-view-supplement">
                   <div className="k">我的补充</div>
-                  <div>{knowledge.supplement}</div>
+                  <div>{knowledgeView.supplement}</div>
                 </div>
               ) : null}
               <div className="modal-section">
                 <TagRow
-                  tags={knowledge.tags}
-                  source={knowledge.tagSource}
-                  onEdit={() => setPicker({ kind: 'knowledge', id: knowledge.id, title: '为小知识选择标签', selectedIds: knowledge.tags.map((t) => t.id) })}
+                  tags={knowledgeView.tags}
+                  source={knowledgeView.tagSource}
+                  onEdit={() => setPicker({ kind: 'knowledge', id: knowledgeView.id, title: '为小知识选择标签', selectedIds: knowledgeView.tags.map((t) => t.id) })}
                 />
               </div>
-              {knowledge.quote ? (
+              {knowledgeView.quote ? (
                 <div className="kb-view-quote" style={{ marginTop: 12 }}>
-                  <div className="k">原文摘录</div>“{knowledge.quote}”
+                  <div className="k">原文摘录</div>“{knowledgeView.quote}”
                 </div>
               ) : null}
             </div>
@@ -735,7 +997,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
         selectedIds={picker?.selectedIds ?? []}
         onClose={() => setPicker(null)}
         onSave={saveTagSelection}
-        onChanged={() => router.refresh()}
+        onChanged={() => void refreshAfterTagChange()}
       />
     </>
   );

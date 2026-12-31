@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { createEmptyCard } from 'ts-fsrs';
 import {
   cards,
@@ -54,6 +54,17 @@ import type {
   ReaderWordDto,
   SentenceExplanationDto,
   SentenceTenseAnalysisDto,
+  NotebookCountsDto,
+  NotebookKnowledgeDto,
+  NotebookKnowledgePageDto,
+  NotebookSegmentationEntryDto,
+  NotebookSegmentationPageDto,
+  NotebookTensePageDto,
+  NotebookUnderstandingDetailDto,
+  NotebookUnderstandingDto,
+  NotebookUnderstandingPageDto,
+  NotebookWordDto,
+  NotebookWordPageDto,
 } from '@/shared/dto';
 import { normalizeFocusText } from '@/shared/focus-text';
 import type { LexiconStatus, MaterialType, TagSource } from '@/shared/types';
@@ -1905,6 +1916,378 @@ export async function listNotebook(userId: string) {
         tagSource: knowledgeTags.get(k.id)?.source ?? ('ai' as TagSource),
       })),
     };
+  });
+}
+
+const DEFAULT_NOTEBOOK_PAGE_SIZE = 15;
+const MAX_NOTEBOOK_PAGE_SIZE = 100;
+
+function normalizeNotebookPage(input: { page?: number; pageSize?: number }) {
+  const page = Number.isFinite(input.page)
+    ? Math.max(1, Math.trunc(input.page!))
+    : 1;
+  const rawPageSize = Number.isFinite(input.pageSize)
+    ? Math.trunc(input.pageSize!)
+    : DEFAULT_NOTEBOOK_PAGE_SIZE;
+  const pageSize = Math.min(MAX_NOTEBOOK_PAGE_SIZE, Math.max(1, rawPageSize));
+  return { page, pageSize };
+}
+
+function notebookPageMeta(total: number, page: number, pageSize: number) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  return {
+    total,
+    page: Math.min(page, totalPages),
+    pageSize,
+    totalPages,
+  };
+}
+
+function searchPattern(query: string): string {
+  return `%${query.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+async function notebookCounts(tx: Tx, userId: string): Promise<NotebookCountsDto> {
+  const [words, sentences, understandings, segmentations, tense, knowledge] = await Promise.all([
+    tx.select({ value: count() }).from(lexiconItems).where(eq(lexiconItems.userId, userId)),
+    tx.select({ value: count() }).from(sentenceItems).where(eq(sentenceItems.userId, userId)),
+    tx
+      .select({ value: count() })
+      .from(understandingItems)
+      .where(eq(understandingItems.userId, userId)),
+    tx
+      .select({ value: count() })
+      .from(segmentationItems)
+      .where(eq(segmentationItems.userId, userId)),
+    tx.select({ value: count() }).from(tenseItems).where(eq(tenseItems.userId, userId)),
+    tx.select({ value: count() }).from(knowledgeItems).where(eq(knowledgeItems.userId, userId)),
+  ]);
+  const value = (row: Array<{ value: number }> | undefined) => Number(row?.[0]?.value ?? 0);
+  return {
+    words: value(words),
+    sentences: value(sentences),
+    understandings: value(understandings),
+    segmentations: value(segmentations),
+    tense: value(tense),
+    knowledge: value(knowledge),
+  };
+}
+
+function mapUnderstandingRow(
+  row: typeof understandingItems.$inferSelect,
+  translation: string | null,
+  categoryName: string | null,
+  tagInfo: { tags: MaterialTagItem[]; source: TagSource } | undefined,
+): NotebookUnderstandingDto {
+  return {
+    id: row.id,
+    contentId: row.contentId,
+    sentenceId: row.sentenceId,
+    text: row.text,
+    translation,
+    focus: row.focus,
+    focusText: row.focusText,
+    categoryId: row.categoryId ?? null,
+    category: categoryName ?? null,
+    explanation: row.explanation,
+    context: row.context,
+    sourceTitle: row.sourceTitle,
+    tags: tagInfo?.tags ?? [],
+    tagSource: tagInfo?.source ?? 'ai',
+  };
+}
+
+export async function listNotebookWordsPage(
+  userId: string,
+  input: { page?: number; pageSize?: number; status?: string; query?: string },
+): Promise<NotebookWordPageDto> {
+  const { page, pageSize } = normalizeNotebookPage(input);
+  return withUserTx(userId, async (tx) => {
+    const q = (input.query ?? '').trim().toLowerCase();
+    const pattern = searchPattern(q);
+    const conditions = [eq(lexiconItems.userId, userId)];
+    if (
+      input.status &&
+      input.status !== 'all' &&
+      ['new', 'learning', 'mastered', 'ignored'].includes(input.status)
+    ) {
+      conditions.push(eq(lexiconItems.status, input.status));
+    }
+    if (q) {
+      const search = or(
+        ilike(lexiconItems.lemma, pattern),
+        ilike(lexiconItems.definition, pattern),
+        ilike(lexiconItems.confusables, pattern),
+        sql<boolean>`exists (select 1 from "material_tags" mt join "tags" tg on tg.id = mt.tag_id where mt.material_type = 'word' and mt.material_id = ${lexiconItems.id} and tg.name ilike ${pattern})`,
+      );
+      if (search) conditions.push(search);
+    }
+    const where = and(...conditions);
+    const [[totalRow], counts] = await Promise.all([
+      tx.select({ value: count() }).from(lexiconItems).where(where),
+      notebookCounts(tx, userId),
+    ]);
+    const meta = notebookPageMeta(Number(totalRow?.value ?? 0), page, pageSize);
+    const rows = await tx
+      .select()
+      .from(lexiconItems)
+      .where(where)
+      .orderBy(desc(lexiconItems.updatedAt))
+      .limit(meta.pageSize)
+      .offset((meta.page - 1) * meta.pageSize);
+    const wordTags = await materialTagsMap(tx, userId, 'word');
+    const items: NotebookWordDto[] = rows.map((word) => ({
+      ...word,
+      tags: wordTags.get(word.id)?.tags ?? [],
+      tagSource: wordTags.get(word.id)?.source ?? ('ai' as TagSource),
+    }));
+    return { items, ...meta, counts };
+  });
+}
+
+export async function listNotebookKnowledgePage(
+  userId: string,
+  input: { page?: number; pageSize?: number; query?: string; tagId?: string },
+): Promise<NotebookKnowledgePageDto> {
+  const { page, pageSize } = normalizeNotebookPage(input);
+  return withUserTx(userId, async (tx) => {
+    const q = (input.query ?? '').trim().toLowerCase();
+    const pattern = searchPattern(q);
+    const conditions = [eq(knowledgeItems.userId, userId)];
+    if (input.tagId && input.tagId !== 'all') {
+      conditions.push(
+        sql<boolean>`exists (select 1 from "material_tags" mt where mt.material_type = 'knowledge' and mt.material_id = ${knowledgeItems.id} and mt.tag_id = ${input.tagId})`,
+      );
+    }
+    if (q) {
+      const search = or(
+        ilike(knowledgeItems.content, pattern),
+        ilike(knowledgeItems.quote, pattern),
+        ilike(knowledgeItems.supplement, pattern),
+        ilike(knowledgeItems.source, pattern),
+        sql<boolean>`${knowledgeItems.aiOptions}::text ilike ${pattern}`,
+        sql<boolean>`exists (select 1 from "material_tags" mt join "tags" tg on tg.id = mt.tag_id where mt.material_type = 'knowledge' and mt.material_id = ${knowledgeItems.id} and tg.name ilike ${pattern})`,
+      );
+      if (search) conditions.push(search);
+    }
+    const where = and(...conditions);
+    const [[totalRow], counts, tagRows] = await Promise.all([
+      tx.select({ value: count() }).from(knowledgeItems).where(where),
+      notebookCounts(tx, userId),
+      tx
+        .selectDistinct({ id: tags.id, name: tags.name })
+        .from(materialTags)
+        .innerJoin(tags, eq(materialTags.tagId, tags.id))
+        .where(
+          and(eq(materialTags.userId, userId), eq(materialTags.materialType, 'knowledge')),
+        )
+        .orderBy(asc(tags.name)),
+    ]);
+    const meta = notebookPageMeta(Number(totalRow?.value ?? 0), page, pageSize);
+    const rows = await tx
+      .select()
+      .from(knowledgeItems)
+      .where(where)
+      .orderBy(desc(knowledgeItems.createdAt))
+      .limit(meta.pageSize)
+      .offset((meta.page - 1) * meta.pageSize);
+    const knowledgeTags = await materialTagsMap(tx, userId, 'knowledge');
+    const items: NotebookKnowledgeDto[] = rows.map((item) => ({
+      ...item,
+      tags: knowledgeTags.get(item.id)?.tags ?? [],
+      tagSource: knowledgeTags.get(item.id)?.source ?? ('ai' as TagSource),
+    }));
+    return { items, ...meta, counts, tags: tagRows };
+  });
+}
+
+export async function listNotebookSentencePage(
+  userId: string,
+  input: {
+    category?: string;
+    page?: number;
+    pageSize?: number;
+    query?: string;
+  },
+): Promise<NotebookUnderstandingPageDto | NotebookSegmentationPageDto | NotebookTensePageDto> {
+  const { page, pageSize } = normalizeNotebookPage(input);
+  const category = input.category === 'segmentations' || input.category === 'tense'
+    ? input.category
+    : 'sentences';
+  return withUserTx(userId, async (tx) => {
+    const q = (input.query ?? '').trim().toLowerCase();
+    const pattern = searchPattern(q);
+    const counts = await notebookCounts(tx, userId);
+    if (category === 'segmentations') {
+      const conditions = [eq(segmentationItems.userId, userId)];
+      if (q) {
+        const search = or(
+          ilike(segmentationItems.text, pattern),
+          sql<boolean>`${segmentationItems.parts}::text ilike ${pattern}`,
+          ilike(segmentationItems.context, pattern),
+          ilike(segmentationItems.sourceTitle, pattern),
+          ilike(sentenceItems.text, pattern),
+          sql<boolean>`exists (select 1 from "material_tags" mt join "tags" tg on tg.id = mt.tag_id where mt.material_type = 'segmentation' and mt.material_id = ${segmentationItems.id} and tg.name ilike ${pattern})`,
+        );
+        if (search) conditions.push(search);
+      }
+      const where = and(...conditions);
+      const [totalRow] = await tx
+        .select({ value: count() })
+        .from(segmentationItems)
+        .innerJoin(sentenceItems, eq(segmentationItems.sentenceId, sentenceItems.id))
+        .where(where);
+      const meta = notebookPageMeta(Number(totalRow?.value ?? 0), page, pageSize);
+      const rows = await tx
+        .select({ row: segmentationItems, parentText: sentenceItems.text })
+        .from(segmentationItems)
+        .innerJoin(sentenceItems, eq(segmentationItems.sentenceId, sentenceItems.id))
+        .where(where)
+        .orderBy(desc(segmentationItems.createdAt))
+        .limit(meta.pageSize)
+        .offset((meta.page - 1) * meta.pageSize);
+      const segmentationTags = await materialTagsMap(tx, userId, 'segmentation');
+      const items: NotebookSegmentationEntryDto[] = rows.map(({ row, parentText }) => ({
+        ...row,
+        parentText,
+        tags: segmentationTags.get(row.id)?.tags ?? [],
+        tagSource: segmentationTags.get(row.id)?.source ?? ('ai' as TagSource),
+      }));
+      return { category: 'segmentations', items, ...meta, counts };
+    }
+    if (category === 'tense') {
+      const conditions = [eq(tenseItems.userId, userId)];
+      if (q) {
+        const search = or(
+          ilike(tenseItems.text, pattern),
+          ilike(tenseItems.focus, pattern),
+          ilike(tenseItems.analysis, pattern),
+          ilike(tenseItems.sourceTitle, pattern),
+          sql<boolean>`exists (select 1 from "material_tags" mt join "tags" tg on tg.id = mt.tag_id where mt.material_type = 'tense' and mt.material_id = ${tenseItems.id} and tg.name ilike ${pattern})`,
+        );
+        if (search) conditions.push(search);
+      }
+      const where = and(...conditions);
+      const [totalRow] = await tx
+        .select({ value: count() })
+        .from(tenseItems)
+        .where(where);
+      const meta = notebookPageMeta(Number(totalRow?.value ?? 0), page, pageSize);
+      const rows = await tx
+        .select()
+        .from(tenseItems)
+        .where(where)
+        .orderBy(desc(tenseItems.createdAt))
+        .limit(meta.pageSize)
+        .offset((meta.page - 1) * meta.pageSize);
+      const tenseTags = await materialTagsMap(tx, userId, 'tense');
+      const items = rows.map((item) => ({
+        ...item,
+        tags: tenseTags.get(item.id)?.tags ?? [],
+        tagSource: tenseTags.get(item.id)?.source ?? ('ai' as TagSource),
+      }));
+      return { category: 'tense', items, ...meta, counts };
+    }
+    const conditions = [eq(understandingItems.userId, userId)];
+    if (q) {
+      const search = or(
+        ilike(understandingItems.text, pattern),
+        ilike(understandingItems.focus, pattern),
+        ilike(understandingItems.explanation, pattern),
+        ilike(sentenceItems.translation, pattern),
+        ilike(dictionaryItems.name, pattern),
+        ilike(understandingItems.sourceTitle, pattern),
+        sql<boolean>`exists (select 1 from "material_tags" mt join "tags" tg on tg.id = mt.tag_id where mt.material_type = 'sentence' and mt.material_id = ${understandingItems.sentenceId} and tg.name ilike ${pattern})`,
+      );
+      if (search) conditions.push(search);
+    }
+    const where = and(...conditions);
+    const understandingFrom = () =>
+      tx
+        .select({
+          row: understandingItems,
+          translation: sentenceItems.translation,
+          categoryName: dictionaryItems.name,
+        })
+        .from(understandingItems)
+        .innerJoin(sentenceItems, eq(understandingItems.sentenceId, sentenceItems.id))
+        .leftJoin(dictionaryItems, eq(understandingItems.categoryId, dictionaryItems.id));
+    const [totalRow] = await tx
+      .select({ value: count() })
+      .from(understandingItems)
+      .innerJoin(sentenceItems, eq(understandingItems.sentenceId, sentenceItems.id))
+      .leftJoin(dictionaryItems, eq(understandingItems.categoryId, dictionaryItems.id))
+      .where(where);
+    const meta = notebookPageMeta(Number(totalRow?.value ?? 0), page, pageSize);
+    const rows = await understandingFrom()
+      .where(where)
+      .orderBy(desc(understandingItems.createdAt))
+      .limit(meta.pageSize)
+      .offset((meta.page - 1) * meta.pageSize);
+    const sentenceTags = await materialTagsMap(tx, userId, 'sentence');
+    const items = rows.map((row) =>
+      mapUnderstandingRow(
+        row.row,
+        row.translation,
+        row.categoryName,
+        sentenceTags.get(row.row.sentenceId),
+      ),
+    );
+    return { category: 'sentences', items, ...meta, counts };
+  });
+}
+
+export async function getNotebookUnderstanding(
+  userId: string,
+  id: string,
+): Promise<NotebookUnderstandingDetailDto> {
+  return withUserTx(userId, async (tx) => {
+    const [target] = await tx
+      .select({
+        row: understandingItems,
+        translation: sentenceItems.translation,
+        categoryName: dictionaryItems.name,
+      })
+      .from(understandingItems)
+      .innerJoin(sentenceItems, eq(understandingItems.sentenceId, sentenceItems.id))
+      .leftJoin(dictionaryItems, eq(understandingItems.categoryId, dictionaryItems.id))
+      .where(and(eq(understandingItems.id, id), eq(understandingItems.userId, userId)))
+      .limit(1);
+    if (!target) throw new Error('句子理解不存在');
+    const rows = await tx
+      .select({
+        row: understandingItems,
+        translation: sentenceItems.translation,
+        categoryName: dictionaryItems.name,
+      })
+      .from(understandingItems)
+      .innerJoin(sentenceItems, eq(understandingItems.sentenceId, sentenceItems.id))
+      .leftJoin(dictionaryItems, eq(understandingItems.categoryId, dictionaryItems.id))
+      .where(
+        and(
+          eq(understandingItems.userId, userId),
+          eq(understandingItems.sentenceId, target.row.sentenceId),
+        ),
+      )
+      .orderBy(asc(understandingItems.createdAt));
+    const sentenceTags = await materialTagsMap(tx, userId, 'sentence');
+    const siblings = rows.map((row) =>
+      mapUnderstandingRow(
+        row.row,
+        row.translation,
+        row.categoryName,
+        sentenceTags.get(row.row.sentenceId),
+      ),
+    );
+    const item =
+      siblings.find((sibling) => sibling.id === id) ??
+      mapUnderstandingRow(
+        target.row,
+        target.translation,
+        target.categoryName,
+        sentenceTags.get(target.row.sentenceId),
+      );
+    return { item, siblings };
   });
 }
 

@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { apiError, apiUser, parseBody, unauthorized } from '@/shared/api';
-import { deleteUnderstanding, updateUnderstanding } from '@/modules/annotations/service';
+import {
+  deleteUnderstanding,
+  getNotebookUnderstanding,
+  updateUnderstanding,
+} from '@/modules/annotations/service';
 
 const updateSchema = z
   .object({
@@ -22,6 +26,18 @@ const updateSchema = z
   );
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+export async function GET(_request: Request, context: RouteContext) {
+  const user = await apiUser();
+  if (!user) return unauthorized();
+  try {
+    const { id } = await context.params;
+    const result = await getNotebookUnderstanding(user.id, id);
+    return NextResponse.json(result);
+  } catch (error) {
+    return apiError(error);
+  }
+}
 
 export async function PATCH(request: Request, context: RouteContext) {
   const user = await apiUser();

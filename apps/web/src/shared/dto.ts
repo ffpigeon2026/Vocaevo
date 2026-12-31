@@ -277,3 +277,58 @@ export type NotebookDataDto = {
   tenseAnalyses: NotebookTenseAnalysisDto[];
   knowledge: NotebookKnowledgeDto[];
 };
+
+export type PaginatedDto<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+export type NotebookCountsDto = {
+  words: number;
+  sentences: number;
+  understandings: number;
+  segmentations: number;
+  tense: number;
+  knowledge: number;
+};
+
+export type NotebookWordPageDto = PaginatedDto<NotebookWordDto> & {
+  counts: NotebookCountsDto;
+};
+
+export type NotebookSegmentationEntryDto = NotebookSegmentationDto & {
+  parentText: string;
+};
+
+export type NotebookUnderstandingPageDto = PaginatedDto<NotebookUnderstandingDto> & {
+  category: 'sentences';
+  counts: NotebookCountsDto;
+};
+
+export type NotebookSegmentationPageDto = PaginatedDto<NotebookSegmentationEntryDto> & {
+  category: 'segmentations';
+  counts: NotebookCountsDto;
+};
+
+export type NotebookTensePageDto = PaginatedDto<NotebookTenseAnalysisDto> & {
+  category: 'tense';
+  counts: NotebookCountsDto;
+};
+
+export type NotebookKnowledgeTagDto = {
+  id: string;
+  name: string;
+};
+
+export type NotebookKnowledgePageDto = PaginatedDto<NotebookKnowledgeDto> & {
+  counts: NotebookCountsDto;
+  tags: NotebookKnowledgeTagDto[];
+};
+
+export type NotebookUnderstandingDetailDto = {
+  item: NotebookUnderstandingDto;
+  siblings: NotebookUnderstandingDto[];
+};
