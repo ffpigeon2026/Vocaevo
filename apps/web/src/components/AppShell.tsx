@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bell,
   BookOpen,
+  BookMarked,
   FileText,
   Home,
   Library,
@@ -87,6 +88,7 @@ const NAV_GROUPS = [
     label: '系统',
     items: [
       { href: '/prompts', label: '提示词管理', icon: MessageSquareText },
+      { href: '/dictionaries', label: '字典管理', icon: BookMarked },
       { href: '/tags', label: '标签管理', icon: Tags },
       { href: '/logs', label: '运行日志', icon: FileText },
     ],
@@ -100,6 +102,7 @@ const TITLES: Array<{ match: RegExp; title: string; crumb: string }> = [
   { match: /^\/review/, title: '复习', crumb: 'FSRS · 认词卡' },
   { match: /^\/notebook/, title: '笔记本', crumb: '词条 · 句子（语篇衔接 / 断句 / 时态分析 / 语块） · 小知识' },
   { match: /^\/prompts/, title: '提示词管理', crumb: '统一维护各功能的 AI 提示词' },
+  { match: /^\/dictionaries/, title: '字典管理', crumb: '统一维护系统字典与语块细分类' },
   { match: /^\/tags/, title: '标签管理', crumb: '统一标签树' },
   { match: /^\/logs/, title: '运行日志', crumb: '关键运行事件与失败原因' },
   { match: /^\/stats/, title: '统计', crumb: '阅读沉淀与标签分析' },

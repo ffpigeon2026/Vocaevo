@@ -6,8 +6,9 @@ import { saveChunkAnalysis } from '@/modules/annotations/service';
 const schema = z.object({
   contentId: z.string().uuid(),
   text: z.string().trim().min(1).max(2000),
-  focus: z.string().max(200).optional(),
+  focus: z.string().max(500).optional(),
   focusText: z.string().max(2000).nullable().optional(),
+  category: z.string().max(60).nullable().optional(),
   analysis: z.string().trim().min(1).max(10000),
   context: z.string().max(20000).optional(),
 });

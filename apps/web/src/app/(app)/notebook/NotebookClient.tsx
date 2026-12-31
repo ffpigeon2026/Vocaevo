@@ -167,7 +167,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
     const q = sentenceQuery.trim().toLowerCase();
     if (!q) return data.chunkAnalyses;
     return data.chunkAnalyses.filter((item) =>
-      `${item.text} ${item.focus} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
+      `${item.text} ${item.focus} ${item.category ?? ''} ${item.analysis} ${item.sourceTitle ?? ''} ${item.tags.map((t) => t.name).join(' ')}`
         .toLowerCase()
         .includes(q),
     );
@@ -334,7 +334,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
 
   async function saveChunkNote(
     id: string,
-    input: { focus: string; focusText: string | null; analysis: string },
+    input: { focus: string; analysis: string },
   ) {
     await clientFetch(`/api/chunk-analyses/${id}`, {
       method: 'PATCH',
@@ -491,7 +491,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                       : sentenceCategory === 'tense'
                         ? '搜索时态分析、焦点、原句或解析…'
                         : sentenceCategory === 'chunk'
-                          ? '搜索语块、焦点、原句或解析…'
+                          ? '搜索语块、细分类、焦点、原句或解析…'
                           : '搜索断句、切分或所属句子…'
                 }
                 value={sentenceQuery}
@@ -693,6 +693,7 @@ export function NotebookClient({ data }: { data: NotebookDataDto }) {
                   </div>
                   <div className="sb-meta" style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <span className="badge badge-green">语块</span>
+                    <span className="badge badge-outline">语块细分类：{item.category ?? '未分类'}</span>
                     <span className="small muted">{item.sourceTitle ?? '来源未知'}</span>
                     {item.tags.map((t) => (
                       <span className="tag-pill" key={t.id} title={t.path}>{t.name}</span>

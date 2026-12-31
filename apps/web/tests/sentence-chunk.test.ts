@@ -25,6 +25,7 @@ describe('sentence chunk analysis via LLM', () => {
       };
       sentMessages = body.messages;
       return llmResponse({
+        category: '固定表达',
         analysis: '**语块：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
         focusText: 'its systems were breached',
       });
@@ -35,18 +36,23 @@ describe('sentence chunk analysis via LLM', () => {
       '  The company   said its systems were breached in an incident. ',
       'The company said its systems were breached in an incident.',
       '定语从句',
+      undefined,
+      ['词汇搭配', '固定表达', '其他'],
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.failure).toBeNull();
     expect(result.chunk).toEqual({
+      category: '固定表达',
       analysis: '**语块：定语从句**\n- 主干：The company said...\n- 模板：S + V + that-clause',
       focusText: 'its systems were breached',
     });
     expect(sentMessages[0]?.content).toContain('语块');
     expect(sentMessages[0]?.content).toContain('Markdown');
+    expect(sentMessages[0]?.content).toContain('词汇搭配、固定表达、其他');
     expect(sentMessages[1]?.content).toContain('The company said its systems were breached in an incident.');
     expect(sentMessages[1]?.content).toContain('语块：定语从句');
+    expect(sentMessages[1]?.content).toContain('语块细分类候选：词汇搭配、固定表达、其他');
   });
 
   it('falls back to a generic chunk question when no focus is given', async () => {

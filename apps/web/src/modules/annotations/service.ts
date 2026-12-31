@@ -5,6 +5,7 @@ import {
   cohesionItems,
   contentAnnotations,
   contents,
+  dictionaryItems,
   knowledgeItems,
   lexiconItems,
   materialTags,
@@ -17,6 +18,11 @@ import {
 import { withUserTx, type Tx } from '@/db/tenant';
 import { splitParagraphs } from '@/modules/contents/paragraphs';
 import { deriveSentenceFromContext } from '@/modules/contents/sentences';
+import {
+  listChunkCategoryItemsTx,
+  matchChunkCategory,
+  resolveChunkCategoryTx,
+} from '@/modules/dictionaries/init';
 import {
   generateKnowledge,
   analyzeSentenceChunkDetailed,
@@ -1259,8 +1265,8 @@ export async function analyzeSentenceTense(
 }
 
 /**
- * Directly asks the LLM to break down the sentence framework of a selected
- * sentence, focused on the learner's requested framework. Cached briefly so
+ * Directly asks the LLM to explain a selected sentence chunk in context and
+ * classify it with one entry of the 语块细分类 dictionary. Cached briefly so
  * re-adding the same analysis does not call the model twice.
  */
 export async function analyzeSentenceChunk(
@@ -1271,16 +1277,26 @@ export async function analyzeSentenceChunk(
   if (!sentence) throw new Error('请选择要分析语块的句子');
   if (sentence.length > 2000) throw new Error('句子太长，最多 2000 个字符');
   const focus = (input.focus ?? '').replace(/\s+/g, ' ').trim();
-  if (focus.length > 200) throw new Error('语块焦点太长，最多 200 个字符');
+  if (focus.length > 500) throw new Error('语块焦点太长，最多 500 个字符');
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = (input.context?.replace(/\s+/g, ' ').trim() || sentence).slice(0, 2000);
+  const categoryItems = await withUserTx(userId, (tx) =>
+    listChunkCategoryItemsTx(tx, userId),
+  );
+  const categoryNames = categoryItems.map((item) => item.name);
   const prompt = await resolvePrompt(userId, 'sentence_chunk');
-  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}`;
+  const cacheKey = `${prompt.version}|${userId}|${input.contentId}|${sentence}|${context}|${focus}|${categoryNames.join(',')}`;
   const cached = sentenceChunkCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.result;
 
-  const { chunk, failure } = await analyzeSentenceChunkDetailed(sentence, context, focus, prompt);
+  const { chunk, failure } = await analyzeSentenceChunkDetailed(
+    sentence,
+    context,
+    focus,
+    prompt,
+    categoryNames,
+  );
   if (failure) {
     if (failure.code !== 'missing_api_key') {
       await writeRuntimeLog(userId, {
@@ -1300,10 +1316,12 @@ export async function analyzeSentenceChunk(
     throw new Error(failure.message);
   }
   if (!chunk) throw new Error('AI 未能生成语块分析，请稍后重试');
+  const category = matchChunkCategory(chunk.category, categoryItems);
   const result: SentenceChunkAnalysisDto = {
     sentence,
     focus,
-    focusText: chunk.focusText,
+    focusText: chunk.focusText ?? normalizeFocusText(focus, sentence),
+    category: category?.name ?? null,
     analysis: chunk.analysis,
   };
   cacheSentenceChunk(cacheKey, result);
@@ -1473,6 +1491,7 @@ const chunkItemSelect = {
   text: chunkItems.text,
   focus: chunkItems.focus,
   focusText: chunkItems.focusText,
+  categoryId: chunkItems.categoryId,
   analysis: chunkItems.analysis,
   context: chunkItems.context,
   sourceTitle: chunkItems.sourceTitle,
@@ -1480,7 +1499,7 @@ const chunkItemSelect = {
 
 function normalizeChunkFocus(raw: string | null | undefined): string {
   const focus = (raw ?? '').replace(/\s+/g, ' ').trim();
-  if (focus.length > 200) throw new Error('语块焦点太长，最多 200 个字符');
+  if (focus.length > 500) throw new Error('语块焦点太长，最多 500 个字符');
   return focus;
 }
 
@@ -1503,6 +1522,7 @@ export async function saveChunkAnalysis(
     text: string;
     focus?: string;
     focusText?: string | null;
+    category?: string | null;
     analysis: string;
     context?: string;
   },
@@ -1511,13 +1531,18 @@ export async function saveChunkAnalysis(
   if (!text) throw new Error('请选择要保存语块的句子');
   if (text.length > 2000) throw new Error('句子太长，最多 2000 个字符');
   const focus = normalizeChunkFocus(input.focus);
-  const focusText = normalizeFocusText(input.focusText, text);
+  const focusText =
+    normalizeFocusText(input.focusText, text) ?? normalizeFocusText(focus, text);
   const analysis = normalizeChunkAnalysis(input.analysis);
   const content = await withUserTx(userId, async (tx) => findContent(tx, userId, input.contentId));
   if (!content) throw new Error('文章不存在');
   const context = input.context?.replace(/\s+/g, ' ').trim().slice(0, 2000) || text;
 
   return withUserTx(userId, async (tx) => {
+    const resolvedCategory =
+      input.category === undefined
+        ? null
+        : await resolveChunkCategoryTx(tx, userId, input.category);
     const [existing] = await tx
       .select(chunkItemSelect)
       .from(chunkItems)
@@ -1531,17 +1556,22 @@ export async function saveChunkAnalysis(
       )
       .limit(1);
     if (existing) {
+      const categoryId =
+        input.category === undefined
+          ? existing.categoryId
+          : (resolvedCategory?.id ?? null);
       if (
         existing.analysis !== analysis ||
         existing.focusText !== focusText ||
+        existing.categoryId !== categoryId ||
         (existing.context ?? '') !== context
       ) {
         await tx
           .update(chunkItems)
-          .set({ analysis, focusText, context, updatedAt: new Date() })
+          .set({ analysis, focusText, categoryId, context, updatedAt: new Date() })
           .where(and(eq(chunkItems.id, existing.id), eq(chunkItems.userId, userId)));
       }
-      return { ...existing, analysis, focusText, context, existed: true };
+      return { ...existing, analysis, focusText, categoryId, context, existed: true };
     }
 
     const sentence = await ensureParentSentence(tx, userId, content, {
@@ -1558,6 +1588,7 @@ export async function saveChunkAnalysis(
         text,
         focus,
         focusText,
+        categoryId: resolvedCategory?.id ?? null,
         analysis,
         context,
         sourceTitle: content.title,
@@ -1576,11 +1607,17 @@ export async function saveChunkAnalysis(
 export async function updateChunkAnalysis(
   userId: string,
   id: string,
-  input: { focus?: string; focusText?: string | null; analysis?: string },
+  input: {
+    focus?: string;
+    focusText?: string | null;
+    category?: string | null;
+    analysis?: string;
+  },
 ) {
   if (
     input.focus === undefined &&
     input.focusText === undefined &&
+    input.category === undefined &&
     input.analysis === undefined
   ) {
     throw new Error('没有可保存的修改');
@@ -1596,12 +1633,21 @@ export async function updateChunkAnalysis(
       .limit(1);
     if (!existing) throw new Error('语块分析不存在');
     const focusText =
-      input.focusText === undefined ? undefined : normalizeFocusText(input.focusText, existing.text);
+      input.focusText !== undefined
+        ? normalizeFocusText(input.focusText, existing.text)
+        : focus !== undefined
+          ? normalizeFocusText(focus, existing.text)
+          : undefined;
+    const category =
+      input.category === undefined
+        ? undefined
+        : await resolveChunkCategoryTx(tx, userId, input.category);
     const [row] = await tx
       .update(chunkItems)
       .set({
         ...(focus !== undefined ? { focus } : {}),
         ...(focusText !== undefined ? { focusText } : {}),
+        ...(category !== undefined ? { categoryId: category?.id ?? null } : {}),
         ...(analysis !== undefined ? { analysis } : {}),
         updatedAt: new Date(),
       })
@@ -1738,14 +1784,19 @@ async function buildSentenceNotes(
   tenseAnalyses: Array<typeof tenseItems.$inferSelect>,
   chunkAnalyses: Array<typeof chunkItems.$inferSelect>,
 ) {
-  const [sentenceTags, cohesionTags, segmentationTags, tenseTags, chunkTags] =
+  const [sentenceTags, cohesionTags, segmentationTags, tenseTags, chunkTags, categoryRows] =
     await Promise.all([
       materialTagsMap(tx, userId, 'sentence'),
       materialTagsMap(tx, userId, 'cohesion'),
       materialTagsMap(tx, userId, 'segmentation'),
       materialTagsMap(tx, userId, 'tense'),
       materialTagsMap(tx, userId, 'chunk'),
+      tx
+        .select({ id: dictionaryItems.id, name: dictionaryItems.name })
+        .from(dictionaryItems)
+        .where(eq(dictionaryItems.userId, userId)),
     ]);
+  const categoryNames = new Map(categoryRows.map((row) => [row.id, row.name]));
   const cohesionDtos = cohesions.map((c) => ({
     ...c,
     tags: cohesionTags.get(c.id)?.tags ?? [],
@@ -1763,6 +1814,8 @@ async function buildSentenceNotes(
   }));
   const chunkDtos = chunkAnalyses.map((item) => ({
     ...item,
+    categoryId: item.categoryId ?? null,
+    category: item.categoryId ? (categoryNames.get(item.categoryId) ?? null) : null,
     tags: chunkTags.get(item.id)?.tags ?? [],
     tagSource: chunkTags.get(item.id)?.source ?? ('ai' as TagSource),
   }));

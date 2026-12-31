@@ -77,6 +77,7 @@ const tenseAnalysisSchema = z.object({
 });
 
 const chunkAnalysisSchema = z.object({
+  category: flexibleText(' ', false),
   analysis: flexibleText('\n', true),
   focusText: flexibleText(' ', false),
 });
@@ -601,6 +602,7 @@ export async function analyzeSentenceTenseDetailed(
 }
 
 export type SentenceChunkAnalysis = {
+  category: string;
   analysis: string;
   focusText: string | null;
 };
@@ -620,15 +622,18 @@ export async function analyzeSentenceChunkDetailed(
   context = '',
   focus = '',
   prompt?: PromptTemplateConfig,
+  categories: string[] = [],
 ): Promise<SentenceChunkAnalysisDetailedResult> {
   const sentence = rawSentence.replace(/\s+/g, ' ').trim();
   if (!sentence) throw new Error('请选择要分析语块的句子');
   const cleanContext = context.replace(/\s+/g, ' ').trim();
   const cleanFocus = focus.replace(/\s+/g, ' ').trim() || '这句话的语块';
+  const categoryList = categories.map((item) => item.trim()).filter(Boolean);
   const messages = buildPromptMessages('sentence_chunk', prompt, {
     sentence,
     context: cleanContext,
     focus: cleanFocus,
+    categories: categoryList.length ? categoryList.join('、') : '（字典暂无细分类）',
   });
   const result = await callChatJson(
     messages.system,
@@ -639,6 +644,7 @@ export async function analyzeSentenceChunkDetailed(
   if (!result.ok) return { chunk: null, failure: result.failure };
   return {
     chunk: {
+      category: result.data.category.trim(),
       analysis: result.data.analysis,
       focusText: normalizeFocusText(result.data.focusText, sentence),
     },

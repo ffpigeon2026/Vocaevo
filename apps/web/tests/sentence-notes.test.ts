@@ -392,11 +392,13 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '定语从句',
+      category: '固定表达',
       analysis,
       context: `Context for ${text}`,
     });
     expect(created.existed).toBe(false);
     expect(created.focus).toBe('定语从句');
+    expect(created.categoryId).toBeTruthy();
     expect(created.analysis).toBe(analysis);
 
     // 同一文章 + 同一句 + 同一焦点重复保存时更新而不是新增
@@ -408,6 +410,7 @@ describe('sentence notes with second-level cohesions', () => {
     });
     expect(again.id).toBe(created.id);
     expect(again.existed).toBe(true);
+    expect(again.categoryId).toBe(created.categoryId);
     expect(again.analysis).toContain('补充说明');
 
     // 同一句换一个语块焦点会生成独立条目
@@ -415,6 +418,7 @@ describe('sentence notes with second-level cohesions', () => {
       contentId: contentA,
       text,
       focus: '强调句',
+      category: '句型框架',
       analysis: '**语块：强调句**\n- It is/was ... that ...',
     });
     expect(emphatic.id).not.toBe(created.id);
@@ -424,6 +428,7 @@ describe('sentence notes with second-level cohesions', () => {
     const entries = notebook.chunkAnalyses.filter((item) => item.text === text);
     expect(entries).toHaveLength(2);
     expect(entries.map((item) => item.focus).sort()).toEqual(['定语从句', '强调句']);
+    expect(entries.map((item) => item.category).sort()).toEqual(['固定表达', '句型框架'].sort());
 
     // 阅读器加载句子时也带出语块条目，供点击句子弹窗使用
     const contentSentences = await listSentenceNotesForContent(userA, contentA);
@@ -432,6 +437,9 @@ describe('sentence notes with second-level cohesions', () => {
       '定语从句',
       '强调句',
     ]);
+    expect(readerSentence?.chunkAnalyses.map((item) => item.category).sort()).toEqual(
+      ['固定表达', '句型框架'].sort(),
+    );
 
     // 保存句子理解 / 时态分析不会影响独立的语块条目
     const sentence = await addSentence(userA, {
@@ -455,6 +463,10 @@ describe('sentence notes with second-level cohesions', () => {
     });
     expect(updated.focus).toBe('定语从句（更新）');
     expect(updated.analysis).toBe('更新后的语块');
+    const updatedForHighlight = await updateChunkAnalysis(userA, created.id, {
+      focus: 'its systems were breached',
+    });
+    expect(updatedForHighlight.focusText).toBe('its systems were breached');
     await expect(
       updateChunkAnalysis(userA, created.id, { analysis: 'x'.repeat(10001) }),
     ).rejects.toThrow('语块分析太长');

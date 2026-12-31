@@ -106,6 +106,7 @@ export type SentenceChunkAnalysisDto = {
   sentence: string;
   focus: string;
   focusText: string | null;
+  category: string | null;
   analysis: string;
 };
 
@@ -243,6 +244,8 @@ export type NotebookChunkAnalysisDto = {
   text: string;
   focus: string;
   focusText: string | null;
+  categoryId: string | null;
+  category: string | null;
   analysis: string;
   context: string | null;
   sourceTitle: string | null;

@@ -5,14 +5,16 @@ import { deleteChunkAnalysis, updateChunkAnalysis } from '@/modules/annotations/
 
 const updateSchema = z
   .object({
-    focus: z.string().max(200).optional(),
+    focus: z.string().max(500).optional(),
     focusText: z.string().max(2000).nullable().optional(),
+    category: z.string().max(60).nullable().optional(),
     analysis: z.string().trim().min(1).max(10000).optional(),
   })
   .refine(
     (value) =>
       value.focus !== undefined ||
       value.focusText !== undefined ||
+      value.category !== undefined ||
       value.analysis !== undefined,
     { message: '没有可保存的修改' },
   );

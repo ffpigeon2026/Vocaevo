@@ -7,7 +7,7 @@ const schema = z.object({
   contentId: z.string().uuid(),
   sentence: z.string().trim().min(1).max(2000),
   context: z.string().max(20000).optional(),
-  focus: z.string().trim().max(200).optional(),
+  focus: z.string().trim().max(500).optional(),
 });
 
 export async function POST(request: Request) {

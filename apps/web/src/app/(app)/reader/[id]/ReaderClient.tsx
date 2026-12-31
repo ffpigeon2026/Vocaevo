@@ -129,6 +129,7 @@ type ChunkAnalysisState = {
   context: string;
   focus: string;
   focusText: string;
+  category: string | null;
   loading: boolean;
   error: string;
   analysis: string;
@@ -641,7 +642,7 @@ export function ReaderClient({
         });
       }
       for (const item of sentence.chunkAnalyses) {
-        const textValue = (item.focusText ?? '').trim();
+        const textValue = (item.focusText ?? '').trim() || (item.focus ?? '').trim();
         if (!textValue) continue;
         list.push({
           id: `chunk-${item.id}`,
@@ -1457,6 +1458,7 @@ export function ReaderClient({
         context,
         focus: result.focus || focus,
         focusText: result.focusText ?? '',
+        category: result.category ?? null,
         loading: false,
         error: '',
         analysis: result.analysis,
@@ -1486,10 +1488,12 @@ export function ReaderClient({
       context,
       focus,
       focusText: '',
-      loading: false,
+      category: null,
+      loading: true,
       error: '',
       analysis: '',
     });
+    void requestChunkAnalysis(sentence, context, focus);
   }
 
   function analyzeChunk(focus: string) {
@@ -1499,6 +1503,7 @@ export function ReaderClient({
       ...chunkAnalysis,
       focus,
       focusText: '',
+      category: null,
       loading: true,
       error: '',
       analysis: '',
@@ -1513,7 +1518,7 @@ export function ReaderClient({
 
   async function saveChunkToNotebook(draft: ChunkAnalysisDraft) {
     if (!chunkAnalysis) return;
-    const { sentence, context, focus } = chunkAnalysis;
+    const { sentence, context, focus, category } = chunkAnalysis;
     try {
       const result = await clientFetch<{ id: string; existed: boolean }>('/api/chunk-analyses', {
         method: 'POST',
@@ -1523,6 +1528,7 @@ export function ReaderClient({
           context,
           focus,
           focusText: draft.focusText,
+          category: draft.category ?? category,
           analysis: draft.analysis,
         }),
       });
@@ -1535,7 +1541,7 @@ export function ReaderClient({
 
   async function saveChunkNote(
     id: string,
-    input: { focus: string; focusText: string | null; analysis: string },
+    input: { focus: string; analysis: string },
   ) {
     await clientFetch(`/api/chunk-analyses/${id}`, {
       method: 'PATCH',
@@ -2798,6 +2804,7 @@ export function ReaderClient({
           sentence={chunkAnalysis.sentence}
           initialFocus={chunkAnalysis.focus}
           initialFocusText={chunkAnalysis.focusText}
+          initialCategory={chunkAnalysis.category ?? ''}
           initialAnalysis={chunkAnalysis.analysis}
           loading={chunkAnalysis.loading}
           error={chunkAnalysis.error}

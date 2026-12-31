@@ -1385,12 +1385,14 @@ export function TenseAnalysisNoteModal({
 export type ChunkAnalysisDraft = {
   analysis: string;
   focusText: string | null;
+  category: string | null;
 };
 
 type ChunkAnalysisModalProps = {
   sentence: string;
   initialFocus: string;
   initialFocusText: string;
+  initialCategory: string;
   initialAnalysis: string;
   loading?: boolean;
   error?: string;
@@ -1400,7 +1402,7 @@ type ChunkAnalysisModalProps = {
 };
 
 export function ChunkAnalysisModal(props: ChunkAnalysisModalProps) {
-  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialAnalysis}`;
+  const key = `${props.sentence}|${props.loading ? 'loading' : 'ready'}|${props.initialFocus}|${props.initialFocusText}|${props.initialCategory}|${props.initialAnalysis}`;
   return <ChunkAnalysisModalInner key={key} {...props} />;
 }
 
@@ -1408,6 +1410,7 @@ function ChunkAnalysisModalInner({
   sentence,
   initialFocus,
   initialFocusText,
+  initialCategory,
   initialAnalysis,
   loading = false,
   error,
@@ -1416,7 +1419,6 @@ function ChunkAnalysisModalInner({
   onClose,
 }: ChunkAnalysisModalProps) {
   const [focusInput, setFocusInput] = useState(initialFocus);
-  const [focusText, setFocusText] = useState(initialFocusText);
   const [analysis, setAnalysis] = useState(initialAnalysis);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -1442,7 +1444,8 @@ function ChunkAnalysisModalInner({
     try {
       await onAdd({
         analysis: cleanAnalysis,
-        focusText: focusText.trim() || null,
+        focusText: initialFocusText.trim() || null,
+        category: initialCategory.trim() || null,
       });
       setDone(true);
     } catch (err) {
@@ -1493,7 +1496,7 @@ function ChunkAnalysisModalInner({
                 id="chunk-analysis-focus"
                 className="input"
                 value={focusInput}
-                maxLength={200}
+                maxLength={500}
                 disabled={loading || busy}
                 onChange={(e) => setFocusInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -1532,16 +1535,12 @@ function ChunkAnalysisModalInner({
           {hasResult ? (
             <>
               <div className="field mt-12">
-                <label htmlFor="chunk-analysis-focus-text">高亮片段（原句中的焦点部分）</label>
-                <input
-                  id="chunk-analysis-focus-text"
-                  className="input"
-                  value={focusText}
-                  maxLength={2000}
-                  onChange={(e) => setFocusText(e.target.value)}
-                  placeholder="原句中被高亮的片段，例如：in an incident that；留空则不高亮"
-                />
-                <div className="hint">阅读器中会在原句里高亮这段文字，可手动修改或清空。</div>
+                <label>语块细分类</label>
+                <div>
+                  <span className={`badge ${initialCategory.trim() ? 'badge-outline' : 'badge-amber'}`}>
+                    {initialCategory.trim() || '未分类'}
+                  </span>
+                </div>
               </div>
               <MarkdownExplanationField
                 id="chunk-analysis-explanation"
@@ -1592,7 +1591,6 @@ type ChunkAnalysisNoteModalProps = {
   onSelect?: (id: string) => void;
   onSave: (input: {
     focus: string;
-    focusText: string | null;
     analysis: string;
   }) => Promise<void>;
   onDelete?: () => Promise<void>;
@@ -1612,7 +1610,6 @@ export function ChunkAnalysisNoteModal({
   onClose,
 }: ChunkAnalysisNoteModalProps) {
   const [focus, setFocus] = useState(item.focus);
-  const [focusText, setFocusText] = useState(item.focusText ?? '');
   const [analysis, setAnalysis] = useState(item.analysis);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1630,7 +1627,6 @@ export function ChunkAnalysisNoteModal({
     try {
       await onSave({
         focus: focus.trim(),
-        focusText: focusText.trim() || null,
         analysis: cleanAnalysis,
       });
       onClose();
@@ -1720,21 +1716,18 @@ export function ChunkAnalysisNoteModal({
               id="chunk-analysis-note-focus"
               className="input"
               value={focus}
-              maxLength={200}
+              maxLength={500}
               onChange={(e) => setFocus(e.target.value)}
               placeholder="语块焦点…"
             />
           </div>
           <div className="field mt-12">
-            <label htmlFor="chunk-analysis-note-focus-text">高亮片段（原句中的焦点部分）</label>
-            <input
-              id="chunk-analysis-note-focus-text"
-              className="input"
-              value={focusText}
-              maxLength={2000}
-              onChange={(e) => setFocusText(e.target.value)}
-              placeholder="原句中被高亮的片段；留空则不高亮"
-            />
+            <label>语块细分类</label>
+            <div>
+              <span className={`badge ${item.category ? 'badge-outline' : 'badge-amber'}`}>
+                {item.category || '未分类'}
+              </span>
+            </div>
           </div>
           <MarkdownExplanationField
             id="chunk-analysis-note-analysis"

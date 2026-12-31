@@ -212,6 +212,43 @@ export const tenseItems = pgTable(
   ],
 );
 
+export const dictionaries = pgTable(
+  'dictionaries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('dictionaries_user_key_idx').on(t.userId, t.key),
+    index('dictionaries_user_idx').on(t.userId),
+  ],
+);
+
+export const dictionaryItems = pgTable(
+  'dictionary_items',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    dictionaryId: uuid('dictionary_id')
+      .notNull()
+      .references(() => dictionaries.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('dictionary_items_user_dict_name_idx').on(t.userId, t.dictionaryId, t.name),
+    index('dictionary_items_user_dict_idx').on(t.userId, t.dictionaryId, t.sortOrder),
+  ],
+);
+
 export const chunkItems = pgTable(
   'chunk_items',
   {
@@ -224,6 +261,7 @@ export const chunkItems = pgTable(
     text: text('text').notNull(),
     focus: text('focus').notNull().default(''),
     focusText: text('focus_text'),
+    categoryId: uuid('category_id').references(() => dictionaryItems.id, { onDelete: 'set null' }),
     analysis: text('analysis').notNull(),
     context: text('context'),
     sourceTitle: text('source_title'),
@@ -234,6 +272,7 @@ export const chunkItems = pgTable(
     index('chunk_items_user_idx').on(t.userId, t.createdAt),
     index('chunk_items_content_idx').on(t.userId, t.contentId, t.createdAt),
     index('chunk_items_sentence_idx').on(t.userId, t.sentenceId),
+    index('chunk_items_category_idx').on(t.userId, t.categoryId),
   ],
 );
 

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { users } from '@/db/schema';
+import { ensureDefaultDictionaries } from '@/modules/dictionaries/init';
 import { initializeDefaultTagTree } from '@/modules/tags/init';
 import { hashPassword } from '@/shared/password';
 
@@ -30,8 +31,9 @@ export async function setupFirstUser(input: SetupInput): Promise<{ id: string; n
       .values({ name, email, passwordHash })
       .returning({ id: users.id, name: users.name, email: users.email });
     if (!user) throw new Error('创建账号失败');
+    await tx.execute(sql`select set_config('app.user_id', ${user.id}, true)`);
+    await ensureDefaultDictionaries(tx, user.id);
     if (process.env.INITIALIZE_DEFAULT_TAGS === 'true') {
-      await tx.execute(sql`select set_config('app.user_id', ${user.id}, true)`);
       await initializeDefaultTagTree(tx, user.id);
     }
     return user;
